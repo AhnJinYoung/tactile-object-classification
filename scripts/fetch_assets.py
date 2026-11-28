@@ -2,12 +2,15 @@
 
 Run once before using `tacfind.envs`: `python scripts/fetch_assets.py`. Idempotent: a repository that is already at
 its pinned commit is left alone. Only the needed files are fetched (shallow, sparse, blob-filtered clones).
+`--all` also fetches every other object of the YCB mesh repository (`ycb.CATALOGUE`, 78 objects, about 170 MB with
+the git objects twice that) for the object gallery and the lift check; training needs only the library objects.
 """
 
+import argparse
 import subprocess
 from pathlib import Path
 
-from tacfind.envs.ycb import OBJECTS
+from tacfind.envs.ycb import CATALOGUE, OBJECTS
 
 ROOT = Path(__file__).resolve().parents[1] / "third_party"
 
@@ -57,6 +60,11 @@ def fetch(name: str, url: str, sha: str, patterns: list[str]) -> None:
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--all", action="store_true",
+                        help="every YCB object of the mesh repository, not only the library")
+    if parser.parse_args().all:
+        ASSETS["ycb"][2].extend(f"/ycb/{name}/" for name in CATALOGUE if name not in OBJECTS)
     for name, (url, sha, patterns, license_) in ASSETS.items():
         fetch(name, url, sha, patterns)
         print(f"  license: {license_} (see {url})")

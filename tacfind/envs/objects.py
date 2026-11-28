@@ -221,14 +221,39 @@ def build_library(cfg, root: Path = REPO / "third_party") -> list[LibObject]:
     return _CACHE[key]
 
 
+def ycb_object(root: Path, name: str, mass: float, material: str, n_points: int,
+               rng: np.random.Generator) -> LibObject:
+    """One YCB object: its mass (kg), material friction and a cloud of `n_points` sampled from the visual scan."""
+    verts, faces, _ = ycb.load_mesh(root, name)
+    cloud = ycb.sample_mesh(verts, faces, n_points, rng)
+    return LibObject(name, (), mass, cloud, mesh=name, material=material, friction=ycb.FRICTION[material])
+
+
 def _build_ycb(cfg, root: Path) -> list[LibObject]:
     """YCB library: measured masses, material friction, clouds sampled from the visual scans."""
-    rng, lib = np.random.default_rng(cfg.seed), []
-    for name, (mass, material, _) in ycb.OBJECTS.items():
-        verts, faces, _ = ycb.load_mesh(root, name)
-        cloud = ycb.sample_mesh(verts, faces, cfg.n_points, rng)
-        lib.append(LibObject(name, (), mass, cloud, mesh=name, material=material, friction=ycb.FRICTION[material]))
-    return lib
+    rng = np.random.default_rng(cfg.seed)
+    return [ycb_object(root, name, mass, material, cfg.n_points, rng)
+            for name, (mass, material, _) in ycb.OBJECTS.items()]
+
+
+def catalogue_object(cfg, name: str, root: Path = REPO / "third_party") -> LibObject | None:
+    """One object of `ycb.CATALOGUE` (diagnostics: gallery and lift check, not training worlds).
+
+    Args:
+        cfg: `env.objects` config node (seed, n_points).
+        name: catalogue name.
+        root: fetched assets (`scripts/fetch_assets.py --all`).
+
+    Returns:
+        The object (cloud seeded by its catalogue index, so it differs from the training library's cloud of the same
+        object), or None when its mesh is missing or does not load.
+    """
+    material, i = ycb.CATALOGUE[name][0], list(ycb.CATALOGUE).index(name)
+    try:
+        return ycb_object(root, name, ycb.catalogue_masses(root)[name], material, cfg.n_points,
+                          np.random.default_rng([cfg.seed, i]))
+    except (ValueError, KeyError, FileNotFoundError):  # MuJoCo raises ValueError on a missing or bad mesh
+        return None
 
 
 def _build_procedural(cfg) -> list[LibObject]:

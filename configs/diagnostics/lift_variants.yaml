@@ -1,0 +1,20 @@
+# Scripted lift variants of the grasp check (tacfind/envs/lift_variants.py), tried on every YCB catalogue object.
+# Not a training config. Each variant changes the committed pinch (env.explorer: close, grasp_pre, grasp_tilt,
+# grasp_shift) in one stated way; no per-object tuning. An object counts as lifted by a variant when it is lifted
+# lift_height and held hold_time (env success rule) in at least 2 of `trials` trials.
+trials: 3
+seed: 0
+max_penetration: 0.003         # m; a hold whose rigid hand links (not the soft pads) go deeper into the object is
+                               # flagged as non-physical
+flex_joints: [2, 4, 5, 7, 8, 9, 11, 12, 13, 15, 16, 18, 20, 21]   # posture indices of the flexion joints (FE, PIP,
+                               # DIP, thumb MCP_FE and IP; explorer posture order), used by `wrap`
+variants:                      # pre: pinch (grasp_pre x close) | open (explorer.open, widest pre-shape);
+                               # align: yaw the wrist so the pinch closes across the shortest horizontal extent;
+                               # shift_up: added to grasp_shift's up component, m; wrap: added to every flexion
+                               # joint of `close`, rad (the hand curls further: an all-finger power grasp)
+  pinch: {}                                                   # the committed script
+  pinch_yaw: {align: true}
+  pinch_low: {shift_up: -0.015}
+  pinch_high: {shift_up: 0.015}
+  wide: {pre: open}
+  power: {pre: open, wrap: 0.4}                               # wide pre-shape, all fingers curl further

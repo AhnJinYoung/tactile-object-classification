@@ -1,7 +1,8 @@
-"""Build the report page: docs/report/build/index.html (+ videos/), from runs/, configs/ and docs/report/notes.yaml.
+"""Build the report page: docs/report/build/index.html (+ side files), from runs/, configs/ and docs/report/notes.yaml.
 
-    python scripts/report.py                 # then publish docs/report/build/index.html with its videos
-    python scripts/report.py --objects       # first render the object gallery into runs/dev/objects/ (CPU, minutes)
+    python scripts/report.py                 # then publish docs/report/build/index.html with its side files
+    python scripts/report.py --objects       # first render the object gallery into runs/dev/objects/ (CPU, minutes;
+                                             # python -m tacfind.envs.lift_variants before it adds the lift results)
 """
 
 import argparse
@@ -36,7 +37,7 @@ def main() -> None:
     gallery = data["gallery"]
     print(f"object gallery: {len(gallery['objects'])} objects" if gallery
           else "object gallery: not rendered (run with --objects)")
-    print(f"videos ({len(copied)}), publish each next to the page at the path on the left:")
+    print(f"side files ({len(copied)}: videos and hold images), publish each next to the page at the path on the left:")
     for published, path in copied.items():
         print(f"  {published} <- {rel(path)}")
 

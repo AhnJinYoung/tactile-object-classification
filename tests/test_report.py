@@ -14,7 +14,7 @@ from omegaconf import OmegaConf
 
 from tacfind.networks.model import TacFind
 from tacfind.report.configs import CONFIGS, compose_preset, config_sources
-from tacfind.report.page import build, object_gallery
+from tacfind.report.page import build, gallery_files, object_gallery
 from tacfind.report.runs import downsample, parse_overrides
 from tacfind.report.specs import active_modules, expand_steps, load_specs, shape_numbers, symbol_values
 from tacfind.spec import EnvSpec
@@ -171,16 +171,54 @@ def test_parse_overrides():
                                                                     {"train.stages.joint.lr": 1e-4})
 
 
-def test_object_gallery_inlines_the_cached_images(tmp_path):
-    cache = tmp_path / "objects"
-    cache.mkdir()
-    objects = [{"name": "plum", "split": "heldout"}, {"name": "lemon", "split": "train"}]
+def test_object_gallery_inlines_the_views_and_lists_the_hold_images(tmp_path):
+    cache = tmp_path / "dev" / "objects"
+    cache.mkdir(parents=True)
+    objects = [{"name": "plum", "split": "heldout", "grasp": {"views": ["grasp_side", "grasp_wide"]}},
+               {"name": "lemon", "split": "train", "grasp": None}]
     (cache / "objects.json").write_text(json.dumps({"views": ["top", "hand"], "objects": objects}))
     (cache / "plum_top.webp").write_bytes(b"RIFF")
-    gallery = object_gallery(cache)
-    plum, lemon = gallery["objects"]
+    (cache / "plum_grasp_side.webp").write_bytes(b"RIFF")  # grasp_wide is missing: not listed
+    data = {"gallery": object_gallery(cache)}
+    plum, lemon = data["gallery"]["objects"]
     assert plum["images"] == {"top": "data:image/webp;base64,UklGRg=="} and lemon["images"] == {}
-    assert object_gallery(tmp_path / "missing") is None
+    assert plum["grasp"]["images"] == {"grasp_side": "objects/plum_grasp_side.webp"}
+    assert gallery_files(data, tmp_path) == {"objects/plum_grasp_side.webp": cache / "plum_grasp_side.webp"}
+    assert object_gallery(tmp_path / "missing") is None and gallery_files({"gallery": None}, tmp_path) == {}
+
+
+def test_selection_rule_reasons():
+    from tacfind.envs import ycb
+
+    assert ycb.unused_reasons("apple", 0.068, [0.071, 0.075, 0.075]) == []
+    assert ycb.unused_reasons("hammer", 0.665, [0.032, 0.126, 0.336]) == ["too heavy", "too long"]
+    assert ycb.unused_reasons("dice", 0.0052, [0.017, 0.017, 0.018]) == ["too small"]
+    assert ycb.unused_reasons("sponge", 0.0062, [0.03, 0.05, 0.08]) == ["soft or deformable"]
+    assert ycb.unused_reasons("padlock", 0.1, [0.03, 0.05, 0.07]) == ["articulated"]
+    assert ycb.unused_reasons("c_toy_airplane", 0.114, [0.03, 0.03, 0.07]) == ["part of a set"]
+    assert ycb.unused_reasons("apple", 0.068, None) == ["mesh missing or broken"]
+    assert set(ycb.OBJECTS) <= set(ycb.CATALOGUE) and len(ycb.CATALOGUE) == 78
+    assert {m for m, _ in ycb.CATALOGUE.values()} <= set(ycb.FRICTION)
+
+
+def test_lift_verdict_and_variant_args():
+    from tacfind.envs.lift_variants import VARIANTS, variant_args, verdict
+
+    lv = OmegaConf.load(VARIANTS)
+    env = OmegaConf.load(REPO / "configs" / "env" / "bin.yaml")
+    ex = env.explorer
+    base = variant_args(env, lv, {})
+    assert np.allclose(base["pre"], ex.grasp_pre * np.asarray(ex.close)) and not base["align"]
+    power = variant_args(env, lv, lv.variants.power)
+    assert np.allclose(power["pre"], ex.open) and np.allclose(power["close"][lv.flex_joints] - 0.4,
+                                                              np.asarray(ex.close)[lv.flex_joints])
+    assert np.allclose(variant_args(env, lv, {"shift_up": -0.015})["shift"], np.asarray(ex.grasp_shift) - [0, 0, 0.015])
+    v = lambda k, depth=0.001: {"successes": k, "trials": 3, "penetration_m": [[0.004, depth]] * k}  # noqa: E731
+    entry = {"variants": {"pinch": v(1), "wide": v(2, 0.005)}, "best": "wide"}
+    assert verdict(entry, lv) == {"status": "grabbable", "variant": "wide", "successes": 2, "trials": 3,
+                                  "pad_depth_mm": 4.0, "link_depth_mm": 5.0, "nonphysical": True}
+    assert verdict({"variants": {"pinch": v(0)}, "best": "pinch"}, lv)["status"] == "not lifted"
+    assert verdict({"name": "x", "error": "mesh missing or broken"}, lv)["status"] == "mesh missing"
 
 
 def test_pca_extents_of_a_rotated_box():

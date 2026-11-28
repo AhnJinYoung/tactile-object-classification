@@ -47,7 +47,8 @@ def ycb_objects(path: Path = YCB_FILE) -> dict:
 
 def object_gallery(cache: Path) -> dict | None:
     """The rendered object gallery (objects.json of `tacfind.report.gallery`) with each object's images inlined as
-    data URIs under `images` ({view: uri}); None when it has not been rendered."""
+    data URIs under `images` ({view: uri}) and its hold images as page-relative side files under `grasp.images`
+    ({view: "objects/<file>"}, see `gallery_files`); None when it has not been rendered."""
     if not (cache / "objects.json").is_file():
         return None
     gallery = json.loads((cache / "objects.json").read_text())
@@ -55,7 +56,16 @@ def object_gallery(cache: Path) -> dict | None:
         files = {view: cache / f"{obj['name']}_{view}.webp" for view in gallery["views"]}
         obj["images"] = {view: f"data:image/webp;base64,{base64.b64encode(f.read_bytes()).decode()}"
                          for view, f in files.items() if f.is_file()}
+        if obj.get("grasp"):
+            obj["grasp"]["images"] = {v: f"{GALLERY}/{obj['name']}_{v}.webp" for v in obj["grasp"].get("views", [])
+                                      if (cache / f"{obj['name']}_{v}.webp").is_file()}
     return gallery
+
+
+def gallery_files(data: dict, runs_dir: Path) -> dict[str, Path]:
+    """{published path: source file} of the gallery's side files (hold images)."""
+    objects = data["gallery"]["objects"] if data["gallery"] else []
+    return {rel: runs_dir / "dev" / rel for o in objects for rel in (o.get("grasp") or {}).get("images", {}).values()}
 
 
 def videos_to_copy(data: dict, runs_dir: Path) -> dict[str, Path]:
@@ -78,17 +88,18 @@ def render_html(data: dict, src: Path = SRC) -> str:
 
 
 def build(runs_dir: Path, out_dir: Path, notes_path: Path, configs: Path = CONFIGS) -> tuple[Path, dict, dict]:
-    """Write out_dir/index.html and copy the videos to out_dir/videos/.
+    """Write out_dir/index.html and copy the side files next to it (videos/, objects/ hold images).
 
     Returns:
         (page path, page data, {published path: copied file}).
     """
     data = page_data(runs_dir, notes_path, configs)
     out_dir.mkdir(parents=True, exist_ok=True)
-    if (out_dir / "videos").is_dir():
-        shutil.rmtree(out_dir / "videos")
+    for side in ("videos", GALLERY):
+        if (out_dir / side).is_dir():
+            shutil.rmtree(out_dir / side)
     copied = {}
-    for rel, source in videos_to_copy(data, runs_dir).items():
+    for rel, source in {**videos_to_copy(data, runs_dir), **gallery_files(data, runs_dir)}.items():
         if source.is_file():
             (out_dir / rel).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(source, out_dir / rel)

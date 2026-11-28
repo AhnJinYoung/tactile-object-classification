@@ -12,24 +12,32 @@ _Updated after every change or finished experiment. Last update: 2026-11-29._
 
 ### Previous work done
 
-- **What:** An "Objects" tab on the report page: one card per YCB object (training split first, then held out) with
-  four CPU renders (three-quarter, orthographic side and top, the flat-open Sharpa hand beside it from above), mass,
-  extents along the PCA axes of the target cloud and along the scan's own axes, height at rest, and warnings when
-  the object was still moving after settling or the scan dips below the table. Scale in every image: 1 cm grid paper
-  (bold every 5 cm) on the table and on a backdrop, plus a ruler of 1 cm segments. Renders are cached in
-  `runs/dev/objects/` by `tacfind/report/gallery.py` (`python scripts/report.py --objects`).
-- **Why:** The user wanted to check every object of the dataset by eye, with its size next to the hand.
-- **Results:** Flat-open hand on the model: thumb-to-index pad distance 12.4 cm, 23.4 cm long, 17.8 cm wide. The
-  convex collision hulls of the round objects sit inside the scans: at rest the scans of the baseball,
-  racquetball, pear, tennis ball and golf ball dip 4-5 mm below the table top (they rest that much lower than
-  they look). PCA extents overstate the size of objects without a dominant axis (Rubik's cube 8.2-9.4 cm by PCA,
-  5.8 cm along its scan axes; mug). Page size 250 KiB -> 2.0 MiB (84 embedded WebP images, 1.6 MB). Report tests
-  22/22 and Node tests 15/15 pass.
+- **What:** The Objects tab now shows all 78 YCB objects of the pinned mesh repository (the YCB download list has 103
+  entries; the other 25 have no Google 16k scan there). Per card: status (training split, or not used with the reason
+  computed from the selection rule in `tacfind/envs/ycb.py`), the scripted lift result and, for lifted objects, three
+  hold images (side and palm close-ups, a wide view of the arm). Filters (in use / not used / grabbable / sometimes /
+  not lifted) and a count line. The lift check (`tacfind/envs/lift_variants.py`,
+  `configs/diagnostics/lift_variants.yaml`) runs 3 trials of 6 scripted variants per object: the committed pinch,
+  yawed to the narrowest horizontal extent, 1.5 cm lower, 1.5 cm higher, wide pre-shape, power wrap.
+  `python scripts/fetch_assets.py --all` fetches the whole catalogue (about 170 MB). Training set unchanged.
+- **Why:** The user wants at least 50 training objects and to see every candidate held by the hand.
+- **Results:** Lifted and held in at least 2 of 3 trials by some variant: 59 of 78 objects (8 sometimes, 11 never).
+  20 of these 59 are flagged: a rigid finger link goes more than 3 mm into the object's collision hulls during the
+  hold (nine cups, mug, plum, strawberry, gelatin box, a Duplo brick, soccer ball, foam brick, marbles, wood blocks;
+  3.1-7.1 mm, the large marble 11.1 mm, the boxed wood-block set 22.6 mm). All 21 training objects are held; 7 of
+  them are flagged. 13 more objects pass the selection rule (34 in total), all held. Under a relaxed rule (rigid,
+  middle extent within the 12.4 cm hand span, shortest at least 2 cm, up to 0.5 kg and 25 cm long) 43 objects pass
+  and all 43 are held, 28 without a flag. YCB alone does not reach 50 under physically sensible limits. The finger
+  contacts use MuJoCo's default sliding friction of 1.0 (the Sharpa MJCF sets none), so heavy objects lift (bleach
+  bottle 1.13 kg, power variant); real pads may hold less. Page 3.3 MB with 312 inlined thumbnails (320 x 240, WebP
+  quality 60); the 201 hold images are side files.
 
 ### Ongoing
 
-- **What:** Waiting for a free GPU on the shared server. The isolated workspace there is ready: code, Python
-  environment and assets in one private directory, 82 unit tests passing on its CPU.
+- **What:** The user chooses the training object set from the Objects tab (YCB alone gives at most about 43 under
+  physical limits; other datasets would be needed for 50). Waiting for a free GPU on the shared server. The isolated
+  workspace there is ready: code, Python environment and assets in one private directory, 82 unit tests passing on
+  its CPU.
 - **Why:** No smoke test or training can start before a GPU is free and the run is approved.
 - **Predicted outcomes:** A preflight check, then a smoke test of every stage, which is expected to surface GPU-only
   problems (memory per world, throughput, headless rendering).

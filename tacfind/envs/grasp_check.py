@@ -64,6 +64,8 @@ class LiftTrial:
         self.hand_q = m.jnt_qposadr[m.actuator_trnid[6:, 0]]
         self.tcp = m.site(f"{HAND}tcp").id
         self.obj_body, self.obj_q = m.body("obj0").id, m.jnt_qposadr[m.joint("obj0").id]
+        self.hand_bodies = {b for b in range(m.nbody) if m.body(b).name.startswith(HAND)}
+        self.pads = {g for g in range(m.ngeom) if m.geom(g).name.endswith("_elastomer")}
         self.dt = cfg.timestep * cfg.substeps
         home = np.asarray(cfg.arm_home)
         self.q_lo, self.q_hi = home - np.asarray(cfg.arm_range), home + np.asarray(cfg.arm_range)
@@ -98,14 +100,50 @@ class LiftTrial:
         dq = jac.T @ np.linalg.solve(jac @ jac.T + 1e-4 * np.eye(6), np.clip(err, -0.05, 0.05))
         return np.clip(d.qpos[self.arm_q] + dq, self.q_lo, self.q_hi)
 
+    def closing_axis(self, pre, rot_goal: np.ndarray) -> np.ndarray:
+        """Horizontal unit vector (3,), base frame, from the index / middle pads to the thumb pad in posture `pre`
+        with the tcp at rotation `rot_goal`: the direction along which the pinch closes."""
+        m, d = self.m, mujoco.MjData(self.m)
+        d.qpos[self.arm_q], d.qpos[self.hand_q] = self.cfg.arm_home, pre
+        mujoco.mj_kinematics(m, d)
+        pad = lambda f: d.geom_xpos[m.geom(f"{HAND}right_{f}_elastomer").id]  # noqa: E731
+        axis = rot_goal @ d.site_xmat[self.tcp].reshape(3, 3).T @ (pad("thumb") - 0.5 * (pad("index") + pad("middle")))
+        return axis * [1.0, 1.0, 0.0] / np.linalg.norm(axis[:2])
+
+    def align_yaw(self, pre, rot_goal: np.ndarray) -> float:
+        """Yaw (rad, about base z, in (-pi/2, pi/2]) that turns the closing axis onto the object's shortest horizontal
+        extent (principal axes of the settled cloud's xy)."""
+        xy = (self.obj.cloud[:, :3] @ self.d.xmat[self.obj_body].reshape(3, 3).T)[:, :2]
+        _, axes = np.linalg.eigh(np.cov(xy.T))
+        narrow = min(axes.T, key=lambda a: np.ptp(xy @ a))
+        c = self.closing_axis(pre, rot_goal)
+        yaw = np.arctan2(narrow[1], narrow[0]) - np.arctan2(c[1], c[0])
+        return float((yaw + np.pi / 2) % np.pi - np.pi / 2)
+
+    def penetration(self) -> np.ndarray:
+        """Deepest hand-object contact penetration now (2,) m >= 0: [elastomer pads, rigid hand links]. The pads are
+        soft by design (Sharpa MJCF solref 0.06 s), so only the rigid links' depth says a contact is non-physical."""
+        d, m, deepest = self.d, self.m, np.zeros(2)
+        for c in range(d.ncon):
+            g = d.contact.geom[c]
+            if self.obj_body in m.geom_bodyid[g] and self.hand_bodies & set(m.geom_bodyid[g]):
+                pad = any(g_ in self.pads for g_ in g)
+                deepest[int(not pad)] = max(deepest[int(not pad)], -float(d.contact.dist[c]))
+        return deepest
+
     def run(self, rng: np.random.Generator, pre, close, tilt: float, shift=(0.0, 0.0, 0.0),
-            clearance: float = 0.008) -> dict:
+            clearance: float = 0.008, align: bool = False) -> dict:
         """One trial with the object alone at the zone centre (random orientation in half the trials).
+
+        Args:
+            align: yaw the hand so the pinch closes across the object's shortest horizontal extent (`align_yaw`).
 
         Returns:
             {"success": lowest point >= lift_height above the table during the whole final hold of `hold_time` s,
              "max_height": highest lift of the lowest point above the table (m; ~0: never lifted, else slipped),
-             "reach_err": largest tcp error at the end of a phase (m)}.
+             "reach_err": largest tcp error at the end of a phase (m), "yaw": wrist yaw used (rad),
+             "penetration": deepest hand-object contact penetration during the hold, [pads, rigid links] (m),
+             "qpos": the state at the end of the hold (list, nq)}.
         """
         cfg, m, d = self.cfg, self.m, self.d
         ex, top = cfg.explorer, cfg.table.top_z
@@ -117,13 +155,17 @@ class LiftTrial:
         mujoco.mj_step(m, d, nstep=round(0.8 / cfg.timestep))
         rot_home = d.site_xmat[self.tcp].reshape(3, 3).copy()
         rot_goal = tilt_rotation(tilt, rot_home) @ rot_home
+        yaw = self.align_yaw(pre, rot_goal) if align else 0.0
+        rot_yaw = np.array([[np.cos(yaw), -np.sin(yaw), 0], [np.sin(yaw), np.cos(yaw), 0], [0, 0, 1]])
+        rot_goal = rot_yaw @ rot_goal
         pinch, _ = self.hand_points(close)
         _, verts = self.hand_points(pre)
-        low = d.xpos[self.obj_body] + palm_frame(rot_home) @ np.asarray(shift) - rot_goal @ pinch  # pinch target
+        low = d.xpos[self.obj_body] + rot_yaw @ palm_frame(rot_home) @ np.asarray(shift) - rot_goal @ pinch
         low[2] = max(low[2], top + clearance - (verts @ rot_goal.T)[:, 2].min())
         above, high = low + [0, 0, ex.hover_z - low[2]], low + [0, 0, ex.pull_z - low[2]]
         plan = [(1.5, above, pre), (1.5, low, pre), (1.0, low, close), (2.0, high, close), (cfg.hold_time, high, close)]
         start, hand0, reach, best, held = d.site_xpos[self.tcp].copy(), np.asarray(pre, float), 0.0, 0.0, True
+        deep = np.zeros(2)
         for phase, (duration, goal, hand) in enumerate(plan):
             n = round(duration / self.dt)
             for k in range(1, n + 1):  # linear interpolation of tcp goal and hand posture over the phase
@@ -133,9 +175,11 @@ class LiftTrial:
                 mujoco.mj_step(m, d, nstep=cfg.substeps)
                 best = max(best, self.lowest() - top)
                 held &= phase < 4 or self.lowest() - top >= cfg.lift_height
+                deep = np.maximum(deep, self.penetration()) if phase == 4 else deep
             reach = max(reach, float(np.linalg.norm(d.site_xpos[self.tcp] - goal)))
             start, hand0 = goal, np.asarray(hand, float)
-        return {"success": held, "max_height": best, "reach_err": reach}
+        return {"success": held, "max_height": best, "reach_err": reach, "yaw": yaw, "penetration": deep.tolist(),
+                "qpos": d.qpos.tolist()}
 
 
 def lift_table(cfg, trials: int = 3, seed: int = 0) -> dict:

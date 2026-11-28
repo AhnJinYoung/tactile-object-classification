@@ -1,12 +1,16 @@
-"""Object gallery for the report page: renders every library object alone on the table (CPU MuJoCo, EGL) and writes
-its facts, so the page can show each object with its size.
+"""Object gallery for the report page: renders every YCB catalogue object alone on the table (CPU MuJoCo, EGL) and
+writes its facts, so the page can show each object with its size, whether it is used and why not, and whether the
+scripted lift holds it.
 
     MUJOCO_GL=egl python -m tacfind.report.gallery      # or: python scripts/report.py --objects
+    (run `python -m tacfind.envs.lift_variants` first for the lift results and the hold images)
 
 Output (git-ignored): runs/dev/objects/<name>_<view>.webp and objects.json. Per object: a three-quarter view
 (perspective), a side and a top view (orthographic), and the Sharpa hand lying flat open beside it (orthographic, from
-above). Scale reference in every image: a paper sheet with grid lines `GRID` m apart (bolder every `MAJOR` m) and a
-vertical ruler of alternating `GRID` m segments, all geoms placed at exact positions in the scene.
+above), saved at `THUMB` px to keep the page small. Scale reference in every image: a paper sheet with grid lines
+`GRID` m apart (bolder every `MAJOR` m) and a vertical ruler of alternating `GRID` m segments, all geoms placed at
+exact positions in the scene. Objects the lift holds also get the hold images of `grasp_views` (published next to the
+page, not inlined).
 """
 
 import json
@@ -19,8 +23,10 @@ from PIL import Image
 
 from tacfind.envs import ycb
 from tacfind.envs.bin_env import REPO, plain
-from tacfind.envs.objects import build_library
+from tacfind.envs.lift_variants import VARIANTS, verdict
+from tacfind.envs.objects import catalogue_object
 from tacfind.envs.scene import FINGERS, HAND, add_object, add_table, hand_spec
+from tacfind.report import grasp_views
 
 OUT = REPO / "runs" / "dev" / "objects"
 GRID, MAJOR, SHEET = 0.01, 0.05, 0.40   # grid spacing, bold-line spacing, sheet side, m
@@ -28,7 +34,8 @@ SIZE = (480, 360)                       # image width, height, px
 VIEWS = ("threequarter", "side", "top", "hand")
 HAND_GAP = 0.02                         # gap between the object and the hand, m
 DROP, SETTLE, REST = 0.005, 5.0, 1e-3   # drop height (m), longest settling time (s), resting speed (|qvel|, SI)
-QUALITY = 72                            # WebP quality
+THUMB, QUALITY = (320, 240), 60        # saved size (px) and WebP quality of the inlined views
+GRASP_QUALITY = 70                      # WebP quality of the hold images (side files)
 
 
 def pca_extents(cloud: np.ndarray, verts: np.ndarray) -> list[float]:
@@ -173,8 +180,8 @@ def shoot(m: mujoco.MjModel, d: mujoco.MjData, renderer: mujoco.Renderer, view: 
     return Image.fromarray(renderer.render())
 
 
-def render_object(cfg, obj, split: str, hand: tuple, out: Path) -> dict:
-    """Render the four images of one object into `out` and return its facts."""
+def render_object(cfg, obj, hand: tuple, out: Path) -> dict:
+    """Render the four images of one object into `out` and return its measured facts."""
     verts, _, _ = ycb.load_mesh(REPO / cfg.assets, obj.mesh)
     at = np.asarray(cfg.zone.center, float)
     extent = float(np.ptp(verts, 0).max())
@@ -199,42 +206,68 @@ def render_object(cfg, obj, split: str, hand: tuple, out: Path) -> dict:
     with mujoco.Renderer(mh, SIZE[1], SIZE[0]) as r:
         shots["hand"] = shoot(mh, dh, r, frame_views(both.min(0), both.max(0))["top"])
     for name, img in shots.items():
-        img.save(out / f"{obj.family}_{name}.webp", quality=QUALITY, method=6)
-    return {"name": obj.family, "split": split, "material": obj.material, "mass_g": 1000 * obj.mass,
-            "mass_estimate": ycb.MASS_NOTE.get(obj.family) == "E",
-            "dims_cm": [100 * v for v in pca_extents(obj.cloud[:, :3], verts)],
+        img.resize(THUMB, Image.LANCZOS).save(out / f"{obj.family}_{name}.webp", quality=QUALITY, method=6)
+    return {"dims_cm": [100 * v for v in pca_extents(obj.cloud[:, :3], verts)],
             "box_cm": sorted(100 * float(v) for v in np.ptp(verts, 0)),
             "rest_height_cm": 100 * float(hi[2] - top), "sink_mm": 1000 * max(0.0, float(top - lo[2])),
             "rest_speed": float(np.linalg.norm(d.qvel[:6]))}
 
 
+def object_entry(cfg, name: str, hand: tuple, lift: dict, lv, out: Path) -> dict:
+    """Facts, use status and lift result of one catalogue object; renders its images (and hold images if held)."""
+    material, kind = ycb.CATALOGUE[name]
+    mass = ycb.catalogue_masses(REPO / cfg.assets)[name]
+    split = ycb.OBJECTS[name][2] if name in ycb.OBJECTS else None
+    entry = {"name": name, "split": split, "material": material, "kind": kind, "mass_g": 1000 * mass,
+             "mass_estimate": ycb.CATALOGUE_MASS_NOTE.get(name) == "E"}
+    obj = catalogue_object(cfg.objects, name, REPO / cfg.assets)
+    if obj is not None:
+        entry.update(render_object(cfg, obj, hand, out))
+    entry["unused_reasons"] = ycb.unused_reasons(name, mass, None if obj is None else
+                                                 [v / 100 for v in entry["box_cm"]])
+    entry["grasp"] = verdict(lift[name], lv) if name in lift else None
+    hold = lift.get(name, {}).get("hold")
+    if obj is not None and hold and entry["grasp"]["status"] != "not lifted":
+        entry["grasp"]["views"] = grasp_views.render_hold(cfg, obj, hold["qpos"], out, GRASP_QUALITY)
+    return entry
+
+
 def render_gallery(cfg, out: Path = OUT) -> Path:
-    """Render every YCB library object and write `out/objects.json`.
+    """Render every YCB catalogue object and write `out/objects.json`.
 
     Args:
         cfg: `env` config node (objects.set must be ycb).
-        out: cache directory.
+        out: cache directory; `out/lift.json` (lift_variants) adds the lift results when present.
 
     Returns:
         Path of objects.json: {scale: {grid_cm, major_cm, sheet_cm}, rest: {drop_mm, settle_s, speed}, hand_gap_cm,
-        n_points (cloud size), hand: {thumb_index_cm, length_cm, width_cm},
-        views, objects: [{name, split, material, mass_g, mass_estimate, dims_cm (PCA extents), box_cm (extents along
-        the scan's own axes, the centred bounding box of the YCB file), both smallest first, rest_height_cm,
-        sink_mm (how far the visual scan dips below the table top at rest: the collision hulls do not reach the
-        scan's surface there), rest_speed (m/s, settling check)}]} in library order.
+        n_points (cloud size), hand: {thumb_index_cm, length_cm, width_cm}, limits (ycb.LIMITS), views,
+        grasp_views: {view: label}, lift: {variants, trials, max_penetration_m, finger_gains, lift_height_m,
+        hold_time_s} or None,
+        objects: [{name, split (train | heldout | null: not in the training library), material, kind, mass_g,
+        mass_estimate, unused_reasons (selection rule; [] passes), grasp (lift_variants.verdict plus the hold
+        views, or null), and when the mesh loads: dims_cm (PCA extents), box_cm (extents along the scan's own axes,
+        the centred bounding box of the YCB file), both smallest first, rest_height_cm, sink_mm (how far the visual
+        scan dips below the table top at rest: the collision hulls do not reach the scan's surface there),
+        rest_speed (m/s, settling check)}]} in catalogue order.
     """
     assert cfg.objects.set == "ycb", "the gallery renders the YCB scans"
     out.mkdir(parents=True, exist_ok=True)
-    hand = hand_flat(cfg)
-    split = {name: s for name, (*_, s) in ycb.OBJECTS.items()}
+    hand, lv = hand_flat(cfg), OmegaConf.load(VARIANTS)
+    lift_file = json.loads((out / "lift.json").read_text()) if (out / "lift.json").is_file() else None
+    lift = lift_file["objects"] if lift_file else {}
     objects = []
-    for obj in build_library(cfg.objects, REPO / cfg.assets):
-        objects.append(render_object(cfg, obj, split[obj.family], hand, out))
-        print(f"  {obj.family:15s} {objects[-1]['dims_cm']} cm", flush=True)
+    for name in ycb.CATALOGUE:
+        objects.append(object_entry(cfg, name, hand, lift, lv, out))
+        print(f"  {name:24s} {objects[-1].get('box_cm')} {objects[-1]['grasp'] and objects[-1]['grasp']['status']}",
+              flush=True)
     facts = {"scale": {"grid_cm": 100 * GRID, "major_cm": 100 * MAJOR, "sheet_cm": 100 * SHEET},
              "rest": {"drop_mm": 1000 * DROP, "settle_s": SETTLE, "speed": REST}, "hand_gap_cm": 100 * HAND_GAP,
-             "n_points": cfg.objects.n_points,
-             "hand": hand[2], "views": list(VIEWS), "objects": objects}
+             "n_points": cfg.objects.n_points, "hand": hand[2], "limits": ycb.LIMITS, "views": list(VIEWS),
+             "grasp_views": grasp_views.LABELS,
+             "lift": {**{k: lift_file[k] for k in ("variants", "trials", "max_penetration_m", "finger_gains")},
+                      "lift_height_m": cfg.lift_height, "hold_time_s": cfg.hold_time} if lift_file else None,
+             "objects": objects}
     (out / "objects.json").write_text(json.dumps(facts, indent=1))
     return out / "objects.json"
 

@@ -13,13 +13,17 @@ Sources of the numbers below:
       wood/wood 0.25-0.5, wood/clean metal 0.2-0.6, polystyrene/steel 0.3-0.35, nylon/steel 0.4, leather/wood 0.3-0.4,
       rubber/cardboard 0.5-0.8, rubber/dry concrete 0.6-0.85, paper/cast iron 0.2. No table gives plastic on wood or
       rubber on wood directly, so every class value is an estimate (E) inside or next to those ranges.
-Selection rule (stated limits): longest extent <= 0.11 m (the Sharpa pinch closes on ~2-9 cm), mass <= 0.2 kg,
-shortest extent >= 0.02 m, rigid single objects only. Excluded from the candidates fetched for the check: banana,
-scissors, large_marker, large_clamp, pudding_box (too long), softball, mini_soccer_ball (too large), padlock,
-potted_meat_can (too heavy), dice (too small), sponge, foam_brick (soft), toy airplane / wood block sets (mass is for
-the whole set).
+Selection rule (stated limits, `LIMITS`; `unused_reasons` applies it): longest extent <= 0.11 m (the Sharpa pinch
+closes on ~2-9 cm), mass <= 0.2 kg, shortest extent >= 0.02 m, rigid single objects only (`CATALOGUE` kind). Extents
+are those of the scan's own axes (the YCB files are centred on their oriented bounding box). `OBJECTS` (the training
+library) predates the computed rule and is not changed by it; the object gallery shows where they differ.
+
+`CATALOGUE` lists every object of the pinned mesh repository (78 of the 103 entries of the YCB download list,
+ycb-benchmarks.s3-website-us-east-1.amazonaws.com/data/objects.json; the other 25 have no Google 16k scan). Masses of
+catalogue objects come from the repository's `scripts/ycb_mass.json` (`catalogue_masses`).
 """
 
+import json
 from pathlib import Path
 
 import mujoco
@@ -27,7 +31,9 @@ import numpy as np
 
 MESH_DIR = "ycb/ycb"  # under third_party/
 
-FRICTION = {"plastic": 0.35, "rubber": 0.7, "leather": 0.35, "metal": 0.4, "cardboard": 0.35}  # [F], all (E)
+FRICTION = {"plastic": 0.35, "rubber": 0.7, "leather": 0.35, "metal": 0.4, "cardboard": 0.35,  # [F], all (E)
+            "wood": 0.35, "glass": 0.4}  # wood: inside wood/wood 0.25-0.5; glass: no table entry (E)
+LIMITS = {"longest_m": 0.11, "mass_kg": 0.2, "shortest_m": 0.02}
 
 # name: (mass kg [M], material class, split)
 OBJECTS = {
@@ -54,6 +60,61 @@ OBJECTS = {
     "e_cups": (0.021, "plastic", "heldout"),
 }
 MASS_NOTE = {"a_lego_duplo": "E", "d_lego_duplo": "E", "e_lego_duplo": "E"}
+
+# Every object of the mesh repository: name: (material class, kind). kind: rigid | soft (foam) | deformable (chain) |
+# articulated (parts move freely when handled: blades, shackle) | set (a part whose listed mass is the whole set's, a
+# scan of the whole set: a_colored_wood_blocks is the boxed pile, 14 x 14 x 17 cm at 10.8 g; or a board with pegs).
+# Spring clamps are closed at rest and stay closed when grasped from outside: rigid.
+_C = {
+    "rigid": {
+        "plastic": "a_cups b_cups c_cups d_cups e_cups f_cups g_cups h_cups i_cups j_cups a_lego_duplo b_lego_duplo "
+                   "c_lego_duplo d_lego_duplo e_lego_duplo f_lego_duplo g_lego_duplo apple banana lemon orange peach "
+                   "pear plum strawberry golf_ball rubiks_cube dice mug bowl plate pitcher_base bleach_cleanser "
+                   "mustard_bottle windex_bottle power_drill fork spoon knife spatula large_marker flat_screwdriver "
+                   "phillips_screwdriver medium_clamp large_clamp extra_large_clamp",
+        "rubber": "racquetball tennis_ball",
+        "leather": "baseball softball mini_soccer_ball",
+        "metal": "tuna_fish_can tomato_soup_can master_chef_can potted_meat_can adjustable_wrench hammer skillet_lid",
+        "cardboard": "gelatin_box pudding_box sugar_box cracker_box",
+        "wood": "b_colored_wood_blocks wood_block",
+    },
+    "soft": {"rubber": "sponge foam_brick"},
+    "deformable": {"metal": "chain"},
+    "articulated": {"metal": "scissors padlock"},
+    "set": {"plastic": "a_toy_airplane b_toy_airplane c_toy_airplane d_toy_airplane e_toy_airplane",
+            "glass": "a_marbles b_marbles", "wood": "a_colored_wood_blocks nine_hole_peg_test"},
+}
+CATALOGUE = {n: (mat, kind) for kind, by_mat in _C.items() for mat, names in by_mat.items() for n in names.split()}
+CATALOGUE_MASS_NOTE = {**MASS_NOTE, **{n: "E" for n in CATALOGUE if "lego" in n or "toy_airplane" in n},
+                       "a_marbles": "E", "b_marbles": "E"}  # per bag / whole set / 1 g for a glass marble
+
+
+def catalogue_masses(root: Path) -> dict[str, float]:
+    """{name: mass kg} of the mesh repository (`scripts/ycb_mass.json`, the YCB object list's values)."""
+    return json.loads((root / "ycb" / "scripts" / "ycb_mass.json").read_text())
+
+
+def unused_reasons(name: str, mass: float, extents: list[float] | None) -> list[str]:
+    """Why the selection rule rejects an object; [] when it passes.
+
+    Args:
+        name: catalogue name.
+        mass: kg.
+        extents: (3,) scan-axis extents in m, or None when the mesh is missing or does not load.
+    """
+    kind, out = CATALOGUE[name][1], []
+    if extents is None:
+        return ["mesh missing or broken"]
+    if kind != "rigid":
+        out.append({"soft": "soft or deformable", "deformable": "soft or deformable", "articulated": "articulated",
+                    "set": "part of a set"}[kind])
+    if mass > LIMITS["mass_kg"]:
+        out.append("too heavy")
+    if max(extents) > LIMITS["longest_m"]:
+        out.append("too long")
+    if min(extents) < LIMITS["shortest_m"]:
+        out.append("too small")
+    return out
 
 
 def load_mesh(root: Path, name: str) -> tuple[np.ndarray, np.ndarray, float]:
