@@ -21,18 +21,26 @@ _Updated after every change or finished experiment. Last update: 2026-11-29._
 - **Why:** The user decided to replace the scripted explorer as the collector of stage 1-2 touch data by a blind PPO
   policy rewarded for touching, grabbing and lifting any object, and to check the settings visually before the start.
 - **Results:** Unit tests pass on the laptop CPU (collect task, env, objects, report, networks, launch, losses, train,
-  viz; 17 page script tests); the two slow MuJoCo Warp tests were not rerun there (the full run ran out of laptop
-  memory). Server tests and the settings preview: see "Ongoing".
+  viz; 17 page script tests; the full run at once ran out of laptop memory, so it was split) and on the server CPU
+  (87 passed, report tests skipped there for the old Node). Settings preview on the server CPU only (no GPU free;
+  software OpenGL, `MUJOCO_GL=osmesa`; 16 worlds, CPU MuJoCo, 8 cores): obs 192, action 28, privileged 80; 40
+  training objects; settled bank of 32 scenes with 1-8 objects (mostly 2-3); no contact or buffer overflow. Random
+  actions, 105 steps x 16 worlds: all reward terms 0 except a few sense steps in one preview scene where the fingers
+  brushed a power drill. Scripted explorer, 12 s x 4 scenes: sense fired in all 4, grab in 2 (skillet-lid handle,
+  window-cleaner bottle), no success (the lid was pinched, lifted a little, slipped and slid off the table; the bottle
+  was pinched while lying on the table). Seen in the videos: the skillet lid and the window-cleaner bottle lack their
+  transparent parts in the YCB scans (lid = rim and handle only, bottle neck missing); grab fires for a pinch of an
+  object that still rests on the table. Videos: `runs/dev/collector_preview/` (not in git).
 
 ### Ongoing
 
-- **What:** Settings preview of the collector on the server CPU (all GPUs are in use by teammates): random reset
-  scenes of the 40 training objects under random actions and under the scripted explorer, with the reward terms and
-  pad contacts drawn under three camera views. The training itself has not started.
-- **Why:** The user asked to see the simulation before the genuine start; no GPU is free.
-- **Predicted outcomes (predictions):** objects lie apart on the table, 1-8 per scene (mean about 3.5 by the
-  geometry of the sampler); sense fires only on pad-object contact; under random actions grab and lift almost never
-  fire; under the explorer's planned pulls some grabs and lifts appear.
+- **What:** Waiting for a free GPU and the user's approval to start the collector (all 8 GPUs on the shared server
+  are in use by teammates). Open question for the user: should "held" also require the object off the table (a pinch
+  on a resting object now earns the grab reward)?
+- **Why:** Training runs only on a free GPU after approval; the grab definition decides what the policy learns first.
+- **Predicted outcomes (predictions):** about 10-20 GB of GPU memory and roughly 10-30 k env steps/s at 4096 worlds
+  (estimates, not measured: the preview ran on the CPU), so 5.2 M steps in about 5-15 min of simulation plus the PPO
+  updates per run.
 
 ### Future works
 
