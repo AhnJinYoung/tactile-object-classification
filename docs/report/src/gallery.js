@@ -1,8 +1,10 @@
 // Objects tab: one card per YCB catalogue object with its renders, sizes, use status and scripted lift result, from
 // runs/dev/objects/objects.json (tacfind/report/gallery.py) as inlined by tacfind/report/page.py. Nothing here is
-// typed by hand.
+// typed by hand. The user's own training / evaluation / not used choice per card lives in selection.js.
 (function (root) {
   'use strict';
+  if (typeof module === 'object' && module.exports && !(root.TF && root.TF.selection)) require('./selection.js');
+  const S = root.TF.selection;
   const VIEWS = {
     threequarter: 'Three-quarter view (perspective)',
     side: 'Side view (orthographic)',
@@ -15,8 +17,8 @@
   };
   const FILTERS = [
     ['all', 'All', () => true],
-    ['inuse', 'In use', (c) => c.inUse],
-    ['notused', 'Not used', (c) => !c.inUse],
+    ['inuse', 'In use', (c) => c.choice !== 'unused'],  // by the user's current choice
+    ['notused', 'Not used', (c) => c.choice === 'unused'],
     ['grabbable', 'Grabbable', (c) => c.grasp === 'grabbable'],
     ['sometimes', 'Sometimes', (c) => c.grasp === 'sometimes'],
     ['notgrabbable', 'Not lifted', (c) => c.grasp !== 'grabbable' && c.grasp !== 'sometimes'],
@@ -28,9 +30,9 @@
   const group = (o) => (o.split === 'train' ? 0 : o.split === 'heldout' ? 1 : o.unused_reasons.length ? 3 : 2);
 
   function status(o) {
-    if (o.split) return { label: `in training set (${o.split === 'heldout' ? 'held out' : 'train'})`, cls: `sp-${o.split}` };
-    if (!o.unused_reasons.length) return { label: 'not used: passes the selection rule, not selected', cls: 'sp-candidate' };
-    return { label: `not used: ${o.unused_reasons.join(', ')}`, cls: 'sp-unused' };
+    if (o.split) return `in training set (${o.split === 'heldout' ? 'held out' : 'train'})`;
+    if (!o.unused_reasons.length) return 'not used: passes the selection rule, not selected';
+    return `not used: ${o.unused_reasons.join(', ')}`;
   }
 
   function graspText(o, lift) {
@@ -63,7 +65,7 @@
       .map(({ o }) => {
         const s = status(o), g = o.grasp;
         const facts = [
-          ['Status', s.label],
+          ['Repository status', s],
           ['Scripted lift', graspText(o, gallery.lift)],
           ['Mass', `${num(o.mass_g)} g${o.mass_estimate ? ' (estimate)' : ''}`],
           ['Size (PCA)', dims(o.dims_cm)],
@@ -75,8 +77,8 @@
         const images = [...Object.keys(VIEWS).filter((v) => o.images && o.images[v]).map((v) => ({ view: v, label: labels[v], src: o.images[v] })),
           ...Object.keys((g && g.images) || {}).map((v) => ({ view: v, label: labels[v] || v, src: g.images[v] }))];
         return {
-          name: o.name, title: o.name.replace(/_/g, ' '), split: o.split, splitLabel: s.label, statusClass: s.cls,
-          inUse: Boolean(o.split), grasp: g ? g.status : 'untested', facts, warn: warnings(o, gallery), images,
+          name: o.name, title: o.name.replace(/_/g, ' '), split: o.split, splitLabel: s,
+          inUse: Boolean(o.split), repo: S.repoState(o.split), choice: S.repoState(o.split), grasp: g ? g.status : 'untested', facts, warn: warnings(o, gallery), images,
         };
       });
   }
@@ -111,9 +113,24 @@
     return notes;
   }
 
+  function cardEl(h, c, onChange) {
+    const facts = h('dl', 'kv');
+    for (const [k, v] of c.facts) facts.append(h('dt', '', k), h('dd', '', v));
+    const figs = h('div', 'objviews');
+    for (const im of c.images) {
+      const img = root.document.createElement('img');
+      Object.assign(img, { src: im.src, alt: `${c.title}: ${im.label}`, loading: 'lazy', width: 480, height: 360 });
+      figs.append(h('figure', '', img, h('figcaption', '', im.label)));
+    }
+    const tri = S.control(h, c, onChange), tag = h('span', 'pill changed', `changed, repository: ${S.LABEL[c.repo]}`);
+    const card = h('article', 'panel objcard', h('div', 'objhead', h('h3', '', c.title), h('div', 'row', tag, tri)), facts,
+      ...c.warn.map((w) => h('p', 'warn', w)), figs);
+    card.id = `obj-${c.name}`;
+    return { card, paint: () => { S.paintControl(tri, c); tag.hidden = c.choice === c.repo; } };
+  }
+
   function render(container, data) {
-    const doc = root.document;
-    const h = (tag, cls, ...kids) => { const e = doc.createElement(tag); if (cls) e.className = cls; e.append(...kids); return e; };
+    const h = (tag, cls, ...kids) => { const e = root.document.createElement(tag); if (cls) e.className = cls; e.append(...kids); return e; };
     const g = data.gallery;
     if (!g) {
       container.replaceChildren(h('h2', '', 'Objects'), h('p', 'empty', 'The object gallery has not been rendered yet: run python scripts/report.py --objects.'));
@@ -121,43 +138,55 @@
     }
     const notes = h('dl', 'kv');
     for (const [k, v] of galleryNotes(g)) notes.append(h('dt', '', k), h('dd', '', v));
-    const grid = h('div', 'objgrid'), cards = objectCards(g), els = [];
-    for (const c of cards) {
-      const facts = h('dl', 'kv');
-      for (const [k, v] of c.facts) facts.append(h('dt', '', k), h('dd', '', v));
-      const figs = h('div', 'objviews');
-      for (const im of c.images) {
-        const img = doc.createElement('img');
-        Object.assign(img, { src: im.src, alt: `${c.title}: ${im.label}`, loading: 'lazy', width: 480, height: 360 });
-        figs.append(h('figure', '', img, h('figcaption', '', im.label)));
-      }
-      const card = h('article', 'panel objcard', h('div', 'objhead', h('h3', '', c.title), h('span', `pill ${c.statusClass}`, c.inUse ? c.splitLabel.replace('in training set ', '') : 'not used')), facts,
-        ...c.warn.map((w) => h('p', 'warn', w)), figs);
-      card.id = `obj-${c.name}`;
-      els.push([c, card]);
-      grid.append(card);
-    }
-    const bar = h('div', 'objfilters');
+    const cards = objectCards(g), store = S.viewerStore();
+    let key = 'all', touched = false;
+    const sections = Object.fromEntries(S.STATES.map((st) => [st, { head: h('h3', ''), empty: h('p', 'muted', 'No object of this section passes the filter.'), grid: h('div', 'objgrid') }]));
+    const els = cards.map((c) => [c, cardEl(h, c, (cc, st) => { touched = true; move(cc, st); })]);
+    const bar = h('div', 'objfilters'), shown = h('span', 'objcount');
     bar.setAttribute('role', 'group');
     bar.setAttribute('aria-label', 'Filter objects');
-    const shown = h('span', 'objcount');
-    const apply = (key) => {
+    const sel = S.summaryBar(h, cards, () => { touched = true; for (const c of cards) c.choice = c.repo; paint(); save(); });
+    const save = () => store.save(Object.fromEntries(cards.filter((c) => c.choice !== c.repo).map((c) => [c.name, c.choice])));
+    function paint() {  // cards to their section (card order kept), counts, filter state
       const f = FILTERS.find((x) => x[0] === key)[2];
-      let k = 0;
-      for (const [c, card] of els) { card.hidden = !f(c); k += f(c) ? 1 : 0; }
-      for (const b of bar.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.key === key));
-      shown.textContent = `${k} shown`;
-    };
-    for (const [key, label, f] of FILTERS) {
-      const b = h('button', '', `${label} (${cards.filter(f).length})`);
+      for (const [c, el] of els) { el.paint(); el.card.hidden = !f(c); sections[c.choice].grid.append(el.card); }
+      for (const st of S.STATES) {
+        const mine = cards.filter((c) => c.choice === st);
+        sections[st].head.textContent = `${S.LABEL[st]} (${mine.length})`;
+        sections[st].empty.hidden = mine.some(f);
+      }
+      for (const b of bar.querySelectorAll('button')) {
+        const [k, label, bf] = FILTERS.find((x) => x[0] === b.dataset.key);
+        b.textContent = `${label} (${cards.filter(bf).length})`;
+        b.setAttribute('aria-pressed', String(k === key));
+      }
+      shown.textContent = `${cards.filter(f).length} shown`;
+      sel.paint();
+    }
+    function move(c, st) {
+      c.choice = st;
+      const btn = els.find(([x]) => x === c)[1].card.querySelector('.tri');
+      paint();
+      btn.focus({ preventScroll: true });  // moving the card drops the focus
+      save();
+    }
+    for (const [k, label] of FILTERS) {
+      const b = h('button', '', label);
       b.type = 'button';
-      b.dataset.key = key;
-      b.addEventListener('click', () => apply(key));
+      b.dataset.key = k;
+      b.addEventListener('click', () => { key = k; paint(); });
       bar.append(b);
     }
     bar.append(shown);
-    container.replaceChildren(h('h2', '', 'Objects'), h('p', 'objsummary', summaryLine(g)), bar, h('div', 'panel', notes), grid);
-    apply('all');
+    const groups = S.STATES.map((st) => h('section', 'objsection', sections[st].head, sections[st].empty, sections[st].grid));
+    container.replaceChildren(h('h2', '', 'Objects'), h('p', 'objsummary', summaryLine(g)), sel.el, bar, h('div', 'panel', notes), ...groups);
+    paint();
+    sel.storeNote(false);
+    store.ready.then((ok) => { sel.storeNote(ok); return ok ? store.load() : null; }).then((changes) => {
+      if (!changes || touched) return;  // a click before the stored choice arrived wins
+      for (const c of cards) if (S.STATES.includes(changes[c.name])) c.choice = changes[c.name];
+      paint();
+    }).catch(() => sel.storeNote(false));
   }
 
   const api = { objectCards, galleryNotes, summaryLine, FILTERS, render };

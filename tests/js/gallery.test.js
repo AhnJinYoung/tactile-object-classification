@@ -67,3 +67,17 @@ test('notes carry the hand reference, the scale, the rule and the lift variants'
   assert.match(notes['Scripted lift'], /pinch \(as committed\); wide \(pre open\)/);
   assert.match(notes['Scripted lift'], /lifted 10 cm above the table and held there for 1 s/);
 });
+
+test('the use control cycles training, evaluation, not used; the filters and the copied YAML follow the choice', () => {
+  const { repoState, next, selectionYaml } = require(path.join(SRC, 'selection.js'));
+  const cards = objectCards(GALLERY);
+  assert.deepEqual(cards.map((c) => c.choice), ['train', 'train', 'eval', 'unused', 'unused']);
+  assert.deepEqual([repoState('train'), repoState('heldout'), repoState(null)], ['train', 'eval', 'unused']);
+  assert.deepEqual([next('train'), next('eval'), next('unused')], ['eval', 'unused', 'train']);
+  cards[0].choice = 'unused';  // a_lego_duplo out, b_cups to evaluation
+  cards[3].choice = 'eval';
+  const inuse = FILTERS.find(([k]) => k === 'inuse')[2];
+  assert.deepEqual(cards.filter(inuse).map((c) => c.name), ['lemon', 'plum', 'b_cups']);
+  assert.equal(selectionYaml(cards), '# Objects tab selection: 5 objects, 2 changed from the repository assignment\n' +
+    'train: [lemon]  # 1\neval: [plum, b_cups]  # 2\nunused: [a_lego_duplo, hammer]  # 2\n');
+});

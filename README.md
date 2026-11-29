@@ -12,25 +12,20 @@ _Updated after every change or finished experiment. Last update: 2026-11-29._
 
 ### Previous work done
 
-- **What:** The Objects tab now shows all 78 YCB objects of the pinned mesh repository (the YCB download list has 103
-  entries; the other 25 have no Google 16k scan there). Per card: status (training split, or not used with the reason
-  computed from the selection rule in `tacfind/envs/ycb.py`), the scripted lift result and, for lifted objects, three
-  hold images (side and palm close-ups, a wide view of the arm). Filters (in use / not used / grabbable / sometimes /
-  not lifted) and a count line. The lift check (`tacfind/envs/lift_variants.py`,
-  `configs/diagnostics/lift_variants.yaml`) runs 3 trials of 6 scripted variants per object: the committed pinch,
-  yawed to the narrowest horizontal extent, 1.5 cm lower, 1.5 cm higher, wide pre-shape, power wrap.
-  `python scripts/fetch_assets.py --all` fetches the whole catalogue (about 170 MB). Training set unchanged.
-- **Why:** The user wants at least 50 training objects and to see every candidate held by the hand.
-- **Results:** Lifted and held in at least 2 of 3 trials by some variant: 59 of 78 objects (8 sometimes, 11 never).
-  20 of these 59 are flagged: a rigid finger link goes more than 3 mm into the object's collision hulls during the
-  hold (nine cups, mug, plum, strawberry, gelatin box, a Duplo brick, soccer ball, foam brick, marbles, wood blocks;
-  3.1-7.1 mm, the large marble 11.1 mm, the boxed wood-block set 22.6 mm). All 21 training objects are held; 7 of
-  them are flagged. 13 more objects pass the selection rule (34 in total), all held. Under a relaxed rule (rigid,
-  middle extent within the 12.4 cm hand span, shortest at least 2 cm, up to 0.5 kg and 25 cm long) 43 objects pass
-  and all 43 are held, 28 without a flag. YCB alone does not reach 50 under physically sensible limits. The finger
-  contacts use MuJoCo's default sliding friction of 1.0 (the Sharpa MJCF sets none), so heavy objects lift (bleach
-  bottle 1.13 kg, power variant); real pads may hold less. Page 3.3 MB with 312 inlined thumbnails (320 x 240, WebP
-  quality 60); the 201 hold images are side files.
+- **What:** The Objects tab records the user's choice of objects. Every card has a three-state control that cycles on
+  click: Training (checked box) -> Evaluation (dash) -> Not used (empty box), always with its text label. The cards
+  are grouped in three sections with live counts and move to their new section on click; a "changed" tag marks a card
+  whose choice differs from the repository assignment, whose status, not-used reason and lift result stay on the card.
+  A bar above the filters shows the counts, resets to the repository assignment and copies the choice as three YAML
+  lists (train, eval, unused), with a selected text box when the clipboard is refused. The "In use" filter follows the
+  choice. On a published page with the `db` and `user` capabilities the choice is saved per viewer
+  (`data/users/<id>/objects_selection`); without them it lasts until reload. New `docs/report/src/selection.js`;
+  `tacfind/envs/ycb.py` and the configs are unchanged.
+- **Why:** The user picks the training and evaluation objects on the page and hands the list back.
+- **Results:** 24 report tests and 17 page script tests pass (CPU). The page rebuilt from the cache (no simulation),
+  3316 KiB, side files unchanged. In a stubbed DOM (no headless browser on this machine) three clicks on apple moved it
+  Training (16 -> 15) -> Evaluation (5 -> 6) -> Not used (57 -> 58) -> Training, with the counts and the filter labels
+  following; a stubbed `db` restored a saved choice and stored a new one. Not yet checked in a real browser.
 
 ### Ongoing
 

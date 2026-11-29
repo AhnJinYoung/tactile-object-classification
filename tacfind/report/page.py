@@ -13,8 +13,8 @@ from tacfind.report.runs import collect_runs, load_notes, planned
 from tacfind.report.specs import load_specs
 
 SRC = REPO / "docs" / "report" / "src"
-SCRIPTS = ("symbols.js", "compose.js", "charts.js", "diagram.js", "scene.js", "results.js", "arch.js", "gallery.js",
-           "app.js")  # load order
+SCRIPTS = ("symbols.js", "compose.js", "charts.js", "diagram.js", "scene.js", "results.js", "arch.js", "selection.js",
+           "gallery.js", "app.js")  # load order
 ROBOT_FRAME = "table_sanity_150.png"  # a rendered frame of our scene: arm, hand and objects on the table
 ENV_VIDEO = "table_sanity.mp4"  # scripted explorer, no learning (environment check)
 YCB_FILE = REPO / "tacfind" / "envs" / "ycb.py"

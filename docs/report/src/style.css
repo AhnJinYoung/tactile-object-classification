@@ -160,11 +160,25 @@ textarea.code { min-height: 12rem; resize: vertical; }
 .objgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 540px), 1fr)); gap: 1rem;
   margin-top: 1rem; }
 .objcard { display: flex; flex-direction: column; gap: 0.5rem; }
-.objhead { display: flex; gap: 0.6rem; align-items: baseline; justify-content: space-between; }
+.objhead { display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: center; justify-content: space-between; }
 .objhead h3 { margin: 0; text-transform: capitalize; overflow-wrap: anywhere; }
-.sp-train { color: var(--good); } .sp-heldout { color: var(--warn); }
-.sp-candidate { color: var(--accent); } .sp-unused { color: var(--muted); }
-.objcard[hidden] { display: none; }
+.objhead .row { gap: 0.4rem; justify-content: flex-end; }
+.objcard[hidden], .objcard [hidden], .objsection [hidden], .selbar [hidden] { display: none; }
+.objsection > h3 { font-size: 1.05rem; margin-block: 1.4rem 0; padding-bottom: 0.3rem; border-bottom: 1px solid var(--line); }
+.objsection > p { margin-top: 0.6rem; }
+/* three-state use control: box checked (training), dash (evaluation), empty (not used), always with its label */
+.tri { display: inline-flex; align-items: center; gap: 0.4rem; white-space: nowrap; font-weight: 600; min-width: 8.2rem; }
+.tribox { width: 14px; height: 14px; border: 2px solid var(--ink); border-radius: 3px; display: inline-grid;
+  place-items: center; font-size: 11px; line-height: 1; color: var(--bg); box-sizing: border-box; }
+.tri[data-state="train"] .tribox { background: var(--good); border-color: var(--good); }
+.tri[data-state="train"] .tribox::after { content: "\2713"; font-weight: 700; }
+.tri[data-state="eval"] .tribox { background: var(--warn); border-color: var(--warn); }
+.tri[data-state="eval"] .tribox::after { content: ""; width: 8px; height: 2px; background: var(--bg); }
+.pill.changed { color: var(--accent); }
+.selbar { margin: 0 0 0.8rem; display: flex; flex-direction: column; gap: 0.4rem; }
+.selcounts { font-variant-numeric: tabular-nums; }
+.selbar button:disabled { opacity: 0.5; cursor: default; }
+.selbar textarea.code { min-height: 6rem; }
 .objsummary { margin: 0 0 0.5rem; }
 .objfilters { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; margin: 0 0 1rem; }
 .objfilters button[aria-pressed="true"] { background: var(--accent); color: var(--bg); border-color: var(--accent); }
