@@ -1,0 +1,81 @@
+"""Reward and episode end of the blind data-collection task (`env.task: collect`): touch, grab and lift any object.
+
+Sits inside `BinEnv.step` in place of the target-search reward. There is no target: every term is about whichever
+object the hand is on. Per control step, with the weights of `env.collect` (sense < lift < grab):
+    sense = w_sense                          if any fingertip pad touches an object (pad-object contacts only: the
+                                             table and the robot itself never count, see `tactile.py`)
+    grab  = w_grab                           if an object is held: the thumb pad and at least one other pad touch the
+                                             same object, without a break, for `grab_time` s
+    lift  = w_lift * min(h / lift_height, 1) h = height of the held object's lowest point above the table (the highest
+                                             held object if several), m
+plus the existing action-rate term `env.reward.action_rate` (0 by default). Success: a held object with
+h >= lift_height for `hold_time` s; the world then resets. The reset is a truncation for PPO (bootstrapped with the
+value, like the time-out), so ending an episode early by succeeding never costs the policy its per-step rewards.
+"""
+
+import torch
+
+TERMS = ("sense", "grab", "lift", "action_rate")
+
+
+class CollectTask:
+    """Per-world pinch and hold counters, the reward terms and per-object success counts of the collect task.
+
+    Args:
+        env: the `BinEnv` (reads its config `collect`, `reward.action_rate`, sizes and the control period).
+    """
+
+    def __init__(self, env):
+        c, dt = env.cfg.collect, env.cfg.timestep * env.cfg.substeps
+        self.env, self.c, self.w_rate = env, c, env.cfg.reward.action_rate
+        self.grab_steps, self.hold_steps = max(1, round(c.grab_time / dt)), max(1, round(c.hold_time / dt))
+        z = lambda *s: torch.zeros(*s, dtype=torch.long, device=env.device)
+        self.pinch, self.hold = z(env.n, env.k), z(env.n, env.k)  # consecutive steps pinched / lifted while held
+        self.obj_episodes, self.obj_success = z(len(env.clouds)), z(len(env.clouds))  # per library object, see `count`
+
+    def reset(self, mask: torch.Tensor) -> None:
+        """Clear the counters of the worlds in `mask` (N,) at their episode start."""
+        self.pinch = torch.where(mask[:, None], 0, self.pinch)
+        self.hold = torch.where(mask[:, None], 0, self.hold)
+
+    def __call__(self, r: dict, info: dict, action: torch.Tensor,
+                 prev_action: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, dict]:
+        """Reward and episode end of the step just taken (before any reset).
+
+        Args:
+            r: tactile reading (`Tactile.read`). info: `BinEnv._labels` output (uses "height", "timeout").
+            action, prev_action: (N, 28) this and the previous action.
+        Returns:
+            reward (N,), done (N,) bool, and the logged fields: "r/<term>" (N,) per reward term, "sense" / "grab"
+            (N,) bool, "success" (N,) bool, "lifted" (N,) long library index of the object that succeeded (-1 none).
+        """
+        c, env = self.c, self.env
+        touch = r["slot_force"] > 0  # (N, 5, K): this pad has a valid reading and this object pushes on it
+        self.pinch = torch.where(touch[:, 0] & touch[:, 1:].any(1), self.pinch + 1, 0)
+        held = (self.pinch >= self.grab_steps) & env.slot_valid  # (N, K)
+        h = info["height"]
+        self.hold = torch.where(held & (h >= c.lift_height), self.hold + 1, 0)
+        done_k = self.hold >= self.hold_steps
+        success = done_k.any(1)
+        sense = r["valid"].any(1)
+        terms = {"r/sense": c.w_sense * sense.float(), "r/grab": c.w_grab * held.any(1).float(),
+                 "r/lift": c.w_lift * ((h / c.lift_height).clamp(0, 1) * held).amax(1),
+                 "r/action_rate": self.w_rate * (action - prev_action).square().mean(1)}
+        done = success | info["timeout"]
+        lib_active = env.lib_ids[env.active]
+        lifted = torch.where(success, lib_active.gather(1, done_k.float().argmax(1, keepdim=True))[:, 0], -1)
+        self.count(done, lib_active, lifted)
+        reward = sum(terms.values())
+        return reward, done, terms | {"sense": sense, "grab": held.any(1), "success": success, "lifted": lifted}
+
+    def count(self, done: torch.Tensor, lib_active: torch.Tensor, lifted: torch.Tensor) -> None:
+        """Per library object: finished episodes it was in, and those that ended with it lifted (no host sync)."""
+        present = self.env.slot_valid & done[:, None]  # (N, K)
+        self.obj_episodes.scatter_add_(0, lib_active.flatten(), present.flatten().long())
+        self.obj_success.scatter_add_(0, lifted.clamp(min=0), (lifted >= 0).long())
+
+    def take_counts(self) -> tuple[torch.Tensor, torch.Tensor]:
+        """(episodes, successes) per library object since the last call, and clear them."""
+        out = self.obj_episodes.clone(), self.obj_success.clone()
+        self.obj_episodes.zero_(), self.obj_success.zero_()
+        return out

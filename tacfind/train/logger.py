@@ -125,12 +125,17 @@ def scan_runs(root: Path = REPO / "runs") -> list[dict]:
 
 
 def rates(s: dict) -> dict:
-    """Rollout sums -> logged rates (NaN when no episode finished)."""
-    n = s["episodes"]
-    return {"rollout/return": s["ret"] / n, "rollout/success_rate": s["success"] / n,
-            "rollout/wrong_pick_rate": s["wrong"] / n, "rollout/episode_len": s["len"] / n,
-            "rollout/episodes": n, "rollout/contact_frac": s["contact"] / s["steps"],
-            "rollout/touch_target_frac": s["touch_target"] / s["steps"]}
+    """Rollout sums -> logged rates (NaN when no episode finished). In the collect task the success rate is the lift
+    success rate (episodes that ended with an object lifted and held)."""
+    n, steps = s["episodes"], s["steps"]
+    out = {"rollout/return": s["ret"] / n, "rollout/success_rate": s["success"] / n,
+           "rollout/wrong_pick_rate": s["wrong"] / n, "rollout/episode_len": s["len"] / n,
+           "rollout/episodes": n, "rollout/contact_frac": s["contact"] / steps,
+           "rollout/touch_target_frac": s["touch_target"] / steps}
+    if "grab" in s:  # collect task: mean reward per step of each term, fraction of steps holding an object
+        out |= {f"reward/{k[2:]}": v / steps for k, v in s.items() if k.startswith("r/")}
+        out["rollout/grab_frac"] = s["grab"] / steps
+    return out
 
 
 def to_floats(scalars: dict, device) -> dict[str, float]:

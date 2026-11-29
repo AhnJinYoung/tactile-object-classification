@@ -57,13 +57,22 @@ class TacFind(nn.Module):
         """Args: cloud (B, N, 6) = [xyz object frame (m), unit normal]. Returns: TargetCode."""
         return self.target_encoder(cloud)
 
+    @property
+    def blind(self) -> bool:
+        """The policy sees no target (`policy=blind`): the matcher is skipped and z_diff, confidence are zeros."""
+        return self.policy.blind
+
     def perceive(self, obs_hist: Tensor, hist_mask: Tensor, touch_pts: Tensor, touch_mask: Tensor,
-                 target: TargetCode) -> Percept:
+                 target: TargetCode | None) -> Percept:
         """Args:
             obs_hist: (B, H, D_o) oldest first. hist_mask: (B, H) bool, True = real step.
-            touch_pts: (B, L, 8) contact points. touch_mask: (B, L) bool. target: TargetCode with B rows.
+            touch_pts: (B, L, 8) contact points. touch_mask: (B, L) bool. target: TargetCode with B rows (None when
+            `blind`).
         """
         z_touch = self.touch_encoder(obs_hist, hist_mask)
+        if self.blind:
+            zero = torch.zeros_like(z_touch)
+            return Percept(z_touch, zero, zero[:, 0], zero)
         return Percept(z_touch, **self.matcher(z_touch, touch_pts, touch_mask, target))
 
     def act(self, obs_hist: Tensor, percept: Percept, priv: Tensor | None = None,

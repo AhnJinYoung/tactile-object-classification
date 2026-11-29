@@ -11,6 +11,7 @@ import sys  # noqa: E402
 from collections import Counter  # noqa: E402
 from pathlib import Path  # noqa: E402
 
+import imageio  # noqa: E402
 import pytest  # noqa: E402
 import torch  # noqa: E402
 from hydra import compose, initialize_config_dir  # noqa: E402
@@ -276,3 +277,29 @@ def test_live_view_spectates_only(tmp_path, monkeypatch):
     assert len(syncs) == cfg.rollout_steps and tr.live.world == 1
     assert not pushes and not tr.env.override_mask.any() and (tr.env.t - t_before == cfg.rollout_steps).all()
     tr.close()
+
+
+def test_collector_preset(tmp_path):
+    """+experiment=collector: one blind PPO stage on the collect task; per-term rewards, rates and per-object lift
+    success in metrics.jsonl, a three-view video, curves and the per-object figure; the matcher is never used."""
+    cfg = make_cfg(tmp_path, "+experiment=collector", "name=collector")
+    assert cfg.env.task == "collect" and cfg.policy.blind and list(cfg.train.stages) == ["collector"]
+    logger = RunLogger(cfg)
+    tr = Trainer(cfg, logger)
+    before = snapshot(tr.model)
+    tr.run()
+    logger.close("done")
+    tr.env.sim.pool.shutdown()
+    after = snapshot(tr.model)
+    assert changed(before, after, "policy") and changed(before, after, "touch_encoder")
+    assert not changed(before, after, "matcher") and not changed(before, after, "target_encoder")
+    rows = check_run_dir(logger.dir, ["collector"])
+    for key in ["reward/sense", "reward/grab", "reward/lift", "reward/action_rate", "rollout/grab_frac",
+                "rollout/contact_frac", "rollout/success_rate", "loss/policy"]:
+        assert key in rows[-1], key
+    assert {f"lift_obj/{o.family}" for o in tr.env.split_objects} <= set(rows[-1])
+    assert (logger.dir / "figures" / "lift_per_object.png").is_file()
+    (video,) = (logger.dir / "videos").glob("collector_*.mp4")
+    frame = imageio.get_reader(video).get_data(0)
+    w, h = cfg.env.render.view_size
+    assert frame.shape[1] == 3 * w and frame.shape[0] > h  # overview, side, hand side by side, caption below

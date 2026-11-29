@@ -108,6 +108,8 @@ coverage:
   full_at: 0.25                # coverage fraction that maps to confidence 1
 
 # --- episode outcome and reward -------------------------------------------------------------------------------------
+task: find                     # find: blind search for the target (`reward` below) | collect: touch, grab and lift
+                               # any object, no target (`collect`; data collection for stages 1-2, tacfind/envs/collect.py)
 lift_height: 0.10              # success: the target's lowest point this high above the table ...
 hold_time: 1.0                 # ... for this long, s. A distractor lifted and held the same way is a wrong pick
 drop_margin: 0.05              # an object whose centre is this far below the table top has left the table, m
@@ -119,13 +121,25 @@ reward:                        # sparse by default: only success and wrong pick;
   touch_target: 0.0            # option: per step with any pad on the target
   lift: 0.0                    # option: per metre of target height gain (potential difference per step)
   time: 0.0                    # option: per step
-  action_rate: 0.0             # option: times mean squared action change
+  action_rate: 0.0             # option: times mean squared action change (both tasks)
+collect:                       # task collect: per-step weights, sense < lift < grab (placeholders, untuned)
+  w_sense: 0.05                # any pad touches an object
+  w_grab: 1.0                  # an object is held: thumb + another pad on it for grab_time
+  w_lift: 0.5                  # x min(height of the held object's lowest point / lift_height, 1)
+  grab_time: 0.2               # s of unbroken pinch before an object counts as held
+  lift_height: 0.10            # m: success height of the held object's lowest point above the table ...
+  hold_time: 0.5               # ... held this long, s; then the world resets
 
 # --- rendering ----------------------------------------------------------------------------------------------------
 render:
-  width: 640
+  width: 640                   # offscreen buffer, px (the largest view)
   height: 480
   camera: {lookat: [-0.60, -0.05, 0.32], distance: 1.25, azimuth: 30.0, elevation: -48.0}   # zone, robot, objects
+  view_size: [480, 360]        # width, height of each view of a training video, px
+  views:                       # tiled left to right in training videos; `track: tcp` follows the hand
+    overview: {lookat: [-0.60, -0.05, 0.32], distance: 1.25, azimuth: 30.0, elevation: -48.0}
+    side: {lookat: [-0.60, -0.05, 0.12], distance: 1.35, azimuth: 90.0, elevation: -12.0}   # from -y, along x
+    hand: {track: tcp, lookat: [0.0, 0.0, -0.05], distance: 0.45, azimuth: 150.0, elevation: -25.0}   # offset, m
 
 # --- scripted touch explorer (tacfind/envs/explorer.py; data collection before any policy exists) -----------------
 explorer:

@@ -1,0 +1,10 @@
+# @package _global_
+# Blind data-collection policy: PPO with the sense / grab / lift reward on any object (tacfind/envs/collect.py).
+defaults:
+  - override /policy: blind
+  - override /train: collector
+name: collector
+description: Blind collector - PPO on touch (low), grab (high) and lift (middle) of any object, no target, ~5 M steps.
+env: {task: collect}
+viz_every: 5       # a 3-view rollout video every 5 iterations (~0.65 M steps), curves every 5 as well
+ckpt_every: 10

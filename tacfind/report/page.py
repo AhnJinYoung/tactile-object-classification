@@ -46,13 +46,15 @@ def ycb_objects(path: Path = YCB_FILE) -> dict:
 
 
 def object_gallery(cache: Path) -> dict | None:
-    """The rendered object gallery (objects.json of `tacfind.report.gallery`) with each object's images inlined as
+    """The rendered object gallery (objects.json of `tacfind.report.gallery`), its splits taken from the current
+    `ycb.OBJECTS`, with each object's images inlined as
     data URIs under `images` ({view: uri}) and its hold images as page-relative side files under `grasp.images`
     ({view: "objects/<file>"}, see `gallery_files`); None when it has not been rendered."""
     if not (cache / "objects.json").is_file():
         return None
-    gallery = json.loads((cache / "objects.json").read_text())
+    gallery, library = json.loads((cache / "objects.json").read_text()), ycb_objects()
     for obj in gallery["objects"]:
+        obj["split"] = library[obj["name"]][2] if obj["name"] in library else None  # the current set, not the cache's
         files = {view: cache / f"{obj['name']}_{view}.webp" for view in gallery["views"]}
         obj["images"] = {view: f"data:image/webp;base64,{base64.b64encode(f.read_bytes()).decode()}"
                          for view, f in files.items() if f.is_file()}

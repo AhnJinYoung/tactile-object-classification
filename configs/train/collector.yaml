@@ -1,0 +1,10 @@
+# Blind data collector: one PPO stage on the collect task (env.task=collect, policy=blind). The trained policy only
+# replaces the scripted explorer as the touch-data collector of stages 1-2; it is not used afterwards.
+# iters: 40 x n_envs 4096 x rollout_steps 32 = 5.2 M env steps (placeholder, untuned).
+stages:
+  collector:
+    actor: policy
+    iters: 40
+    train: [touch_encoder, policy]
+    loss: {ppo: 1.0}
+    lr: 3.0e-4

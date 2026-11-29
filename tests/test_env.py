@@ -35,8 +35,8 @@ def test_shapes_sizes_and_ranges(env):
         assert obs["first"].shape == (N,) and obs["target"].dtype == torch.long
         assert torch.isfinite(obs["o"]).all() and torch.isfinite(reward).all() and reward.shape == (N,)
         assert info["tip_obj"].shape == (N, 5) and info["priv"].shape == (N, env.spec.priv_dim)
-        lo, hi = env.cfg.n_active
-        assert ((info["n_objects"] >= lo) & (info["n_objects"] <= hi)).all()
+        # large objects that would overlap a neighbour are left out: at least one object, at most n_active
+        assert ((info["n_objects"] >= 1) & (info["n_objects"] <= env.cfg.n_active[1])).all()
         empty = info["priv"].view(N, env.cfg.n_slots, -1)[torch.arange(env.cfg.n_slots) >= info["n_objects"][:, None]]
         assert (empty == 0).all()  # padded slots are zeros
         assert ((info["conf_gt"] >= 0) & (info["conf_gt"] <= 1)).all()
@@ -175,3 +175,16 @@ def test_warp_env_end_to_end(cfg):
         assert torch.isfinite(obs["o"]).all() and torch.isfinite(reward).all()
         assert obs["o"].shape == (2, e.spec.obs_dim) and info["conf_gt"].shape == (2,)
     assert e.sim.health()["overflow"] == 0
+
+
+def test_drop_leaves_out_overlapping_objects(env):
+    """Spawned bounding circles never meet, and the filled slots come first (large objects: fewer per world)."""
+    for _ in range(5):
+        env._drop(torch.ones(N, dtype=torch.bool))
+        valid = env.slot_valid
+        assert torch.equal(valid, torch.arange(env.k) < valid.sum(1, keepdim=True)) and (valid.sum(1) >= 1).all()
+        xy = env._obj_rows(env.sim.qpos, env.obj_qadr, 7)[..., :2]
+        radius = env.clouds[env.lib_ids[env.active], :, :3].norm(dim=-1).amax(-1)
+        gap = torch.cdist(xy, xy) - radius[:, :, None] - radius[:, None, :]
+        pair = valid[:, :, None] & valid[:, None, :] & ~torch.eye(env.k, dtype=torch.bool)
+        assert (gap[pair] >= -1e-5).all()

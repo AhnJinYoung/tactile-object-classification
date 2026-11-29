@@ -1,0 +1,79 @@
+"""Collect task (tacfind/envs/collect.py): reward terms, held / success detection, per-object counts, and the env."""
+
+from types import SimpleNamespace
+
+import pytest
+import torch
+
+from tacfind.envs.bin_env import BinEnv
+from tacfind.envs.collect import CollectTask
+
+N, K = 2, 3
+
+
+def fake_env():
+    c = SimpleNamespace(w_sense=0.05, w_grab=1.0, w_lift=0.5, grab_time=0.1, lift_height=0.1, hold_time=0.1)
+    cfg = SimpleNamespace(collect=c, timestep=0.002, substeps=25, reward=SimpleNamespace(action_rate=-0.1))
+    return SimpleNamespace(cfg=cfg, n=N, k=K, device=torch.device("cpu"), clouds=torch.zeros(5, 1, 6),
+                           slot_valid=torch.tensor([[True, True, False], [True, False, False]]),
+                           active=torch.tensor([[3, 1, 0], [2, 4, 0]]), lib_ids=torch.arange(5))
+
+
+def reading(pads_on: dict[tuple[int, int], list[int]]) -> dict:
+    """Tactile reading where world i's pads `pads` push on slot k: {(i, k): pads}."""
+    slot_force = torch.zeros(N, 5, K)
+    for (i, k), pads in pads_on.items():
+        slot_force[i, pads, k] = 1.0
+    return {"slot_force": slot_force, "valid": slot_force.sum(-1) > 0}
+
+
+def test_terms_held_and_success():
+    task = CollectTask(fake_env())  # grab_time 0.1 s = 2 steps, hold_time 2 steps
+    a = torch.zeros(N, 28)
+    height = torch.tensor([[0.0, 0.0, 0.0], [0.0, 0.0, 0.0]])
+    info = {"height": height, "timeout": torch.zeros(N, dtype=torch.bool)}
+    # world 0: thumb + index on slot 1 (a pinch); world 1: index only on slot 0 (a touch)
+    r = reading({(0, 1): [0, 1], (1, 0): [1]})
+    reward, done, out = task(r, info, a, a)
+    assert out["sense"].tolist() == [True, True] and out["grab"].tolist() == [False, False]  # 1 of 2 pinch steps
+    assert torch.allclose(reward, torch.tensor([0.05, 0.05]))
+    reward, done, out = task(r, info, a, a)
+    assert out["grab"].tolist() == [True, False] and torch.allclose(out["r/grab"], torch.tensor([1.0, 0.0]))
+    info["height"] = torch.tensor([[0.0, 0.05, 0.3], [0.2, 0.0, 0.0]])  # slot 2 of world 0 is empty, slot 0 of 1 not held
+    reward, done, out = task(r, info, a, torch.ones(N, 28))
+    assert torch.allclose(out["r/lift"], torch.tensor([0.25, 0.0])) and torch.allclose(out["r/action_rate"],
+                                                                                         torch.full((N,), -0.1))
+    assert torch.allclose(reward, sum(out[k] for k in out if k.startswith("r/"))) and not done.any()
+    info["height"][0, 1] = 0.12
+    task(r, info, a, a)
+    reward, done, out = task(r, info, a, a)  # lifted and held for 2 steps: success, the world ends
+    assert done.tolist() == [True, False] and out["success"].tolist() == [True, False]
+    assert out["lifted"].tolist() == [1, -1] and torch.allclose(out["r/lift"][0], torch.tensor(0.5))
+    episodes, success = task.take_counts()
+    assert episodes.tolist() == [0, 1, 0, 1, 0] and success.tolist() == [0, 1, 0, 0, 0]
+    assert task.take_counts()[0].sum() == 0  # cleared
+
+
+def test_a_break_in_the_pinch_restarts_the_count():
+    task = CollectTask(fake_env())
+    a, info = torch.zeros(N, 28), {"height": torch.zeros(N, K), "timeout": torch.zeros(N, dtype=torch.bool)}
+    pinch, thumb_only = reading({(0, 0): [0, 2]}), reading({(0, 0): [0]})
+    for r, held in [(pinch, False), (thumb_only, False), (pinch, False), (pinch, True)]:
+        assert task(r, info, a, a)[2]["grab"][0].item() == held
+    task.reset(torch.tensor([True, False]))
+    assert task(pinch, info, a, a)[2]["grab"][0].item() is False
+
+
+@pytest.mark.parametrize("steps", [12])
+def test_env_collect_task(cfg, steps):
+    cfg.task = "collect"
+    env = BinEnv(cfg, 3, history=10, device="cpu", seed=0)
+    env.reset()
+    g = torch.Generator().manual_seed(0)
+    for _ in range(steps):
+        obs, reward, done, info = env.step(torch.rand(3, 28, generator=g) * 2 - 1)
+        terms = sum(info[k] for k in info if k.startswith("r/"))
+        assert torch.allclose(reward, terms) and torch.equal(info["trunc"], done) and not info["wrong_pick"].any()
+        assert torch.equal(info["sense"], (info["tip_obj"] >= 0).any(1))  # pad-object contacts only
+        assert info["height"].shape == (3, env.k) and (info["height"][~env.slot_valid] == 0).all()
+    env.sim.pool.shutdown()

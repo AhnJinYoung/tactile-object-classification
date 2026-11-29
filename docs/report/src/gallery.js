@@ -52,7 +52,7 @@
     const warn = [];
     if (o.sink_mm >= 2) warn.push(`At rest the scan dips ${o.sink_mm.toFixed(1)} mm into the table: its collision hulls do not reach the scan's surface there.`);
     if (o.rest_speed >= gallery.rest.speed) warn.push(`Still moving at the end of settling (speed ${num(o.rest_speed, 2)}): the height is a snapshot, not a resting height.`);
-    if (o.split && o.unused_reasons.length) warn.push(`Outside the selection rule (${o.unused_reasons.join(', ')}), in the training library from before the rule was computed.`);
+    if (o.split && o.unused_reasons.length) warn.push(`Outside the selection rule (${o.unused_reasons.join(', ')}): chosen by hand for the object set.`);
     if (o.grasp && o.grasp.nonphysical) warn.push(`Hold flagged as not clean: a rigid finger link goes ${num(o.grasp.link_depth_mm, 2)} mm into the object's collision hulls (limit ${num(1000 * gallery.lift.max_penetration_m, 2)} mm).`);
     return warn;
   }
@@ -103,7 +103,7 @@
       ['Scale', `Every image shows grid paper with lines ${num(s.grid_cm)} cm apart (bold every ${num(s.major_cm)} cm) on the table and on a backdrop behind the object, and a ruler of ${num(s.grid_cm)} cm black and white segments. They are geoms at exact positions in the scene. Side, top and hand views are orthographic, so one scale holds across the whole image; the three-quarter view is in perspective.`],
       ['Size', `PCA: extents of the scan along the principal axes of the object's ${g.n_points}-point cloud, smallest to largest. For objects without a dominant axis (balls, cubes, the mug) the axes are arbitrary and these extents can exceed the true size (up to the diagonal). Scan axes: the bounding box of the scan in its own file frame (YCB scans are stored centred on their oriented bounding box).`],
       ['Height at rest', `Top of the scan above the table after the object is dropped upright (scan frame, z up) ${num(g.rest.drop_mm)} mm above the table and simulated until it rests (speed below ${g.rest.speed}: m/s and rad/s of its free joint), at most ${num(g.rest.settle_s)} s. Training worlds drop objects at random orientations.`],
-      ['Selection rule', `Longest scan-axis extent at most ${num(100 * l.longest_m)} cm, mass at most ${num(1000 * l.mass_kg)} g, shortest extent at least ${num(100 * l.shortest_m)} cm, rigid single objects only (not soft or deformable, articulated, or part of a set whose listed mass is the whole set's). Masses: YCB object list (ycb_mass.json of the mesh repository).`],
+      ['Selection rule', `A guide only (the object set is chosen by hand): longest scan-axis extent at most ${num(100 * l.longest_m)} cm, mass at most ${num(1000 * l.mass_kg)} g, shortest extent at least ${num(100 * l.shortest_m)} cm, rigid single objects only (not soft or deformable, articulated, or part of a set whose listed mass is the whole set's). In simulation every object is one rigid body, soft, deformable and articulated ones included. Masses: YCB object list (ycb_mass.json of the mesh repository).`],
       ['Objects', `${n} YCB objects (every object of the mesh repository): ${train} in training worlds, ${held} held out, ${n - train - held} not used.`],
     ];
     if (g.lift) {

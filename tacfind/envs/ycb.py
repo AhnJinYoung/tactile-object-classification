@@ -13,10 +13,13 @@ Sources of the numbers below:
       wood/wood 0.25-0.5, wood/clean metal 0.2-0.6, polystyrene/steel 0.3-0.35, nylon/steel 0.4, leather/wood 0.3-0.4,
       rubber/cardboard 0.5-0.8, rubber/dry concrete 0.6-0.85, paper/cast iron 0.2. No table gives plastic on wood or
       rubber on wood directly, so every class value is an estimate (E) inside or next to those ranges.
-Selection rule (stated limits, `LIMITS`; `unused_reasons` applies it): longest extent <= 0.11 m (the Sharpa pinch
-closes on ~2-9 cm), mass <= 0.2 kg, shortest extent >= 0.02 m, rigid single objects only (`CATALOGUE` kind). Extents
-are those of the scan's own axes (the YCB files are centred on their oriented bounding box). `OBJECTS` (the training
-library) predates the computed rule and is not changed by it; the object gallery shows where they differ.
+The object set (`OBJECTS`) is chosen by hand in the report's Objects tab (40 train, 16 held out), including heavy,
+long and non-rigid objects. Every object is one rigid free body: the sponge (soft), the chain (deformable), the padlock
+and the scissors (articulated) keep the shape of their scan; set parts (toy airplane parts, one marble) carry an
+estimated mass (`MASS_NOTE`). `LIMITS` is only the size and mass guide the gallery shows (`unused_reasons` applies it
+to explain why an object might be left out): longest extent <= 0.11 m (the Sharpa pinch closes on ~2-9 cm), mass
+<= 0.2 kg, shortest extent >= 0.02 m, rigid single objects. Extents are those of the scan's own axes (the YCB files
+are centred on their oriented bounding box).
 
 `CATALOGUE` lists every object of the pinned mesh repository (78 of the 103 entries of the YCB download list,
 ycb-benchmarks.s3-website-us-east-1.amazonaws.com/data/objects.json; the other 25 have no Google 16k scan). Masses of
@@ -35,31 +38,66 @@ FRICTION = {"plastic": 0.35, "rubber": 0.7, "leather": 0.35, "metal": 0.4, "card
             "wood": 0.35, "glass": 0.4}  # wood: inside wood/wood 0.25-0.5; glass: no table entry (E)
 LIMITS = {"longest_m": 0.11, "mass_kg": 0.2, "shortest_m": 0.02}
 
-# name: (mass kg [M], material class, split)
+# name: (mass kg [M], material class, split). Chosen by hand in the report's Objects tab: 40 train, 16 held out.
 OBJECTS = {
-    "apple": (0.068, "plastic", "train"),      # YCB fruits are hollow plastic replicas
+    "a_cups": (0.013, "plastic", "train"),
+    "b_cups": (0.014, "plastic", "heldout"),
+    "e_cups": (0.021, "plastic", "heldout"),
+    "h_cups": (0.031, "plastic", "train"),
+    "a_lego_duplo": (0.0372, "plastic", "train"),
+    "c_lego_duplo": (0.0372, "plastic", "train"),
+    "d_lego_duplo": (0.0372, "plastic", "heldout"),
+    "e_lego_duplo": (0.0372, "plastic", "train"),
+    "g_lego_duplo": (0.1488, "plastic", "heldout"),       # listed per bag entry (E)
+    "apple": (0.068, "plastic", "train"),                 # YCB fruits are hollow plastic replicas
+    "banana": (0.066, "plastic", "train"),
     "lemon": (0.029, "plastic", "train"),
-    "orange": (0.047, "plastic", "train"),
-    "peach": (0.033, "plastic", "train"),
+    "orange": (0.047, "plastic", "heldout"),
+    "peach": (0.033, "plastic", "heldout"),
     "pear": (0.049, "plastic", "train"),
     "plum": (0.025, "plastic", "heldout"),
     "strawberry": (0.018, "plastic", "train"),
     "golf_ball": (0.046, "plastic", "train"),
-    "racquetball": (0.041, "rubber", "heldout"),
-    "tennis_ball": (0.058, "rubber", "train"),   # felt cover: rubber class (E)
-    "baseball": (0.138, "leather", "train"),
-    "rubiks_cube": (0.094, "plastic", "heldout"),
-    "gelatin_box": (0.097, "cardboard", "train"),
-    "tuna_fish_can": (0.171, "metal", "train"),
+    "rubiks_cube": (0.094, "plastic", "train"),
+    "dice": (0.0052, "plastic", "train"),
     "mug": (0.118, "plastic", "train"),
+    "bowl": (0.147, "plastic", "train"),
+    "plate": (0.279, "plastic", "train"),
+    "pitcher_base": (0.178, "plastic", "train"),
+    "bleach_cleanser": (1.131, "plastic", "train"),
+    "mustard_bottle": (0.603, "plastic", "heldout"),
+    "windex_bottle": (1.022, "plastic", "train"),
+    "power_drill": (0.895, "plastic", "train"),
+    "fork": (0.034, "plastic", "train"),
+    "spoon": (0.03, "plastic", "heldout"),
+    "spatula": (0.0515, "plastic", "train"),
+    "large_marker": (0.0158, "plastic", "train"),
+    "flat_screwdriver": (0.0984, "plastic", "train"),
+    "phillips_screwdriver": (0.097, "plastic", "heldout"),
     "medium_clamp": (0.059, "plastic", "train"),
-    "a_lego_duplo": (0.0372, "plastic", "train"),
-    "d_lego_duplo": (0.0372, "plastic", "heldout"),
-    "e_lego_duplo": (0.0372, "plastic", "train"),
-    "a_cups": (0.013, "plastic", "train"),
-    "e_cups": (0.021, "plastic", "heldout"),
+    "large_clamp": (0.125, "plastic", "train"),
+    "tennis_ball": (0.058, "rubber", "train"),            # felt cover: rubber class (E)
+    "baseball": (0.138, "leather", "heldout"),
+    "tuna_fish_can": (0.171, "metal", "train"),
+    "tomato_soup_can": (0.349, "metal", "train"),
+    "master_chef_can": (0.414, "metal", "heldout"),
+    "potted_meat_can": (0.37, "metal", "train"),
+    "adjustable_wrench": (0.252, "metal", "train"),
+    "hammer": (0.665, "metal", "train"),
+    "skillet_lid": (0.652, "metal", "train"),
+    "gelatin_box": (0.097, "cardboard", "heldout"),
+    "pudding_box": (0.187, "cardboard", "train"),
+    "cracker_box": (0.411, "cardboard", "heldout"),
+    "sponge": (0.0062, "rubber", "train"),                # soft foam, simulated as one rigid body
+    "chain": (0.1, "metal", "train"),                     # deformable chain, simulated as one rigid body
+    "scissors": (0.082, "metal", "heldout"),              # articulated, simulated as one rigid body
+    "padlock": (0.208, "metal", "train"),                 # articulated shackle, simulated as one rigid body
+    "b_toy_airplane": (0.114, "plastic", "train"),        # part of a set: one rigid part, listed mass is the set's (E)
+    "c_toy_airplane": (0.114, "plastic", "heldout"),      # part of a set: one rigid part, listed mass is the set's (E)
+    "d_toy_airplane": (0.114, "plastic", "train"),        # part of a set: one rigid part, listed mass is the set's (E)
+    "a_marbles": (0.001, "glass", "train"),               # one glass marble, mass estimate (E)
 }
-MASS_NOTE = {"a_lego_duplo": "E", "d_lego_duplo": "E", "e_lego_duplo": "E"}
+MASS_NOTE = {n: "E" for n in OBJECTS if "lego" in n or "toy_airplane" in n or "marbles" in n}  # per bag / set / 1 g
 
 # Every object of the mesh repository: name: (material class, kind). kind: rigid | soft (foam) | deformable (chain) |
 # articulated (parts move freely when handled: blades, shackle) | set (a part whose listed mass is the whole set's, a
@@ -95,7 +133,7 @@ def catalogue_masses(root: Path) -> dict[str, float]:
 
 
 def unused_reasons(name: str, mass: float, extents: list[float] | None) -> list[str]:
-    """Why the selection rule rejects an object; [] when it passes.
+    """Where an object falls outside the size and mass guide (`LIMITS`, rigid single objects); [] when inside.
 
     Args:
         name: catalogue name.

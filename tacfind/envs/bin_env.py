@@ -15,6 +15,7 @@ import mujoco
 import numpy as np
 import torch
 
+from tacfind.envs.collect import CollectTask
 from tacfind.envs.objects import build_library, split_indices
 from tacfind.envs.randomize import Randomizer
 from tacfind.envs.scene import ARM_JOINTS, HAND, build_scene, park_position
@@ -89,6 +90,7 @@ class BinEnv:
         self.override_mask, self.override_action = z(dt=torch.bool), z(N_ARM + N_HAND)
         self.xfrc_park, self.xfrc_extra = z(self.mjm.nbody, 6), z(self.mjm.nbody, 6)  # parking + `perturb` wrenches
         self.randomizer = Randomizer(self)
+        self.task = CollectTask(self) if cfg.task == "collect" else None  # None: target search (`reward`)
         self._build_bank(cfg.bank_size)
         self.last, self._mjm_textured = {}, None
 
@@ -151,7 +153,9 @@ class BinEnv:
             done: (N,) bool; finished worlds are reset and their obs is the first of the next episode.
             info: privileged truth of the step just taken (before any auto-reset): "touched", "tip_obj",
                 "touch_target", "conf_gt", "success", "wrong_pick", "dropped", "target_dropped", "timeout",
-                "n_objects", "priv" (see `_labels`).
+                "n_objects", "height", "priv" (see `_labels`); "trunc" (N,) bool: the episode ended without a terminal
+                state (bootstrap the value). Task collect: success = any object lifted and held, plus the fields of
+                `CollectTask.__call__`.
         """
         action = torch.where(self.override_mask[:, None], self.override_action, action.to(self.device)).clamp(-1, 1)
         q = self.sim.qpos[:, self.qadr]
@@ -164,13 +168,19 @@ class BinEnv:
         self.t += 1
         r = self._read()
         info, n_dropped = self._labels(r)
-        w = self.cfg.reward
-        tz = self.sim.xpos[torch.arange(self.n, device=self.device), self.obj_body[self.active_target()], 2]
-        reward = (w.success * info["success"] + w.wrong_pick * info["wrong_pick"] + w.dropped * n_dropped
-                  + w.touch_target * info["touch_target"] + w.lift * (tz - self.target_z) + w.time
-                  + w.action_rate * (action - self.prev_action).square().mean(1))
-        self.target_z, self.prev_action = tz, action
-        done = info["success"] | info["wrong_pick"] | info["target_dropped"] | info["timeout"]
+        if self.task:  # collect: any object, no target; every episode end is bootstrapped (see collect.py)
+            reward, done, extra = self.task(r, info, action, self.prev_action)
+            info |= extra | {"wrong_pick": torch.zeros_like(done), "trunc": done}
+        else:
+            w = self.cfg.reward
+            tz = self.sim.xpos[torch.arange(self.n, device=self.device), self.obj_body[self.active_target()], 2]
+            reward = (w.success * info["success"] + w.wrong_pick * info["wrong_pick"] + w.dropped * n_dropped
+                      + w.touch_target * info["touch_target"] + w.lift * (tz - self.target_z) + w.time
+                      + w.action_rate * (action - self.prev_action).square().mean(1))
+            self.target_z = tz
+            done = info["success"] | info["wrong_pick"] | info["target_dropped"] | info["timeout"]
+            info["trunc"] = info["timeout"] & ~info["success"] & ~info["wrong_pick"]
+        self.prev_action = action
         self._reset(done)  # masked: no host sync; the extra forward also refreshes the reset worlds' readings
         fresh = self.tactile.read(self.sim, self.obj_slot, self.k, self.randomizer.threshold, self._noise(), self.gen)
         # finished worlds take the new episode's reading; the others keep the one their labels came from
@@ -222,7 +232,9 @@ class BinEnv:
     # ---------------------------------------------------------------------------------------------- internals --
     def _drop(self, mask: torch.Tensor) -> None:
         """Masked worlds: draw n_active distinct objects and place them at random poses just above the table, one per
-        cell of a grid over the zone (cells shuffled), so they do not overlap."""
+        cell of a grid over the zone (cells shuffled). Objects larger than a cell (bounding sphere) would overlap a
+        neighbour: an object whose bounding circle meets that of an earlier slot is left out, so a world with large
+        objects holds fewer than n_active (at least one)."""
         cfg, n, k, dev = self.cfg, self.n, self.k, self.device
         keys = torch.rand(n, len(self.lib_ids), generator=self.gen, device=dev)
         self.active = torch.where(mask[:, None], keys.argsort(1)[:, :k], self.active)
@@ -236,6 +248,12 @@ class BinEnv:
         room = (size / ncell / 2 - radius[..., None]).clamp(min=0)
         xy = (torch.tensor(cfg.zone.center, device=dev) - size / 2 + cxy * size / ncell
               + (torch.rand(n, k, 2, generator=self.gen, device=dev) * 2 - 1) * room)
+        both = self.slot_valid[:, :, None] & self.slot_valid[:, None, :] & mask[:, None, None]
+        meet = (torch.cdist(xy, xy) < radius[:, :, None] + radius[:, None, :]) & both  # (N, K, K)
+        self.slot_valid &= ~(meet & torch.ones(k, k, dtype=torch.bool, device=dev).tril(-1)).any(2)
+        order = (~self.slot_valid).float().argsort(dim=1, stable=True)  # filled slots first, as everything else expects
+        self.slot_valid, self.active = self.slot_valid.gather(1, order), self.active.gather(1, order)
+        xy, radius = xy.gather(1, order[..., None].expand(-1, -1, 2)), radius.gather(1, order)
         z = self.table_z + radius + 0.005
         quat = torch.nn.functional.normalize(torch.randn(n, k, 4, generator=self.gen, device=dev), dim=-1)
         self._set(mask, torch.cat([xy, z[..., None], quat], -1))
@@ -297,6 +315,8 @@ class BinEnv:
         self.target = torch.where(mask, tgt, self.target)
         self.t = torch.where(mask, 0, self.t)
         self.held = torch.where(mask[:, None], 0, self.held)
+        if self.task:
+            self.task.reset(mask)
         self.off_table = torch.where(mask[:, None], False, self.off_table)
         self.prev_action = torch.where(mask[:, None], 0.0, self.prev_action)
         self.last_touch = torch.where(mask[:, None], -(10**9), self.last_touch)
@@ -356,6 +376,7 @@ class BinEnv:
             "target_dropped": off[rows, tgt],
             "timeout": self.t >= self.max_steps,
             "n_objects": valid.sum(1),
+            "height": (lowest - self.table_z) * valid,  # (N, K) lowest point of each object above the table, m
             "priv": priv.flatten(1),
         }
         return info, new_off.sum(1).float()

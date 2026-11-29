@@ -1,0 +1,5 @@
+# Blind collector, three seeds in parallel (one GPU each): python scripts/launch.py collector
+runs:
+  - [+experiment=collector]
+grid:
+  seed: [0, 1, 2]

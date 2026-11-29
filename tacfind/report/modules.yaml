@@ -31,6 +31,12 @@ symbols:
     expr: {by: matcher, points: "min(matcher.tokenizer.k, T)", latent_head: T}
     means: neighbours per touch token in the touch-side self-attention (all tokens when there are at most k)
   F_a: {expr: "policy_hidden[0]", means: first hidden width of the actor and the critic}
+  W_l:
+    expr: {by: policy, mlp: "2 * dim", blind: dim}
+    means: normalised latents of the policy input (blind = z_touch only)
+  X_a:
+    expr: {by: policy, mlp: "D_o + 2 * dim + 1", blind: "D_o + dim"}
+    means: actor input width (blind = o_t and z_touch only)
 
 modules:
   target_encoder:
@@ -222,7 +228,7 @@ modules:
         trace: {module: touch_encoder.head, io: out}
 
   matcher.embed.points:
-    when: {matcher: points}
+    when: {matcher: points, policy: mlp}  # the blind policy runs no matcher
     title: Matcher, embed (tactile points)
     class: tacfind.networks.matcher.TouchEmbed + PointTokenizer
     config: matcher.tokenizer
@@ -290,7 +296,7 @@ modules:
         trace: {module: matcher.embed.head, io: out}
 
   matcher.embed.latent:
-    when: {matcher: latent}
+    when: {matcher: latent, policy: mlp}  # the blind policy runs no matcher
     title: Matcher, embed (z_touch tokens)
     class: tacfind.networks.matcher.TouchEmbed + LatentTokenizer
     config: matcher.tokenizer
@@ -325,7 +331,7 @@ modules:
         trace: {module: matcher.embed.head, io: out}
 
   matcher.embed.latent_head:
-    when: {matcher: latent_head}
+    when: {matcher: latent_head, policy: mlp}  # the blind policy runs no matcher
     title: Matcher, embed (z_touch as estimated points)
     class: tacfind.networks.matcher.TouchEmbed + LatentHeadTokenizer
     config: matcher.tokenizer
@@ -384,6 +390,7 @@ modules:
     title: Matcher, confidence
     class: tacfind.networks.matcher.Confidence
     config: matcher
+    when: {policy: mlp}
     purpose: >-
       Asks, for each target token, how much of it the touch evidence explains: vector cross-attention with
       queries = target tokens and keys / values = touch tokens, without a position term (the two clouds live in
@@ -450,7 +457,8 @@ modules:
     purpose: >-
       Asymmetric actor-critic. The actor sees what the real robot has: o_t, z_touch, z_diff and the confidence.
       The critic also gets the privileged simulator state during training. Actions are increments of the 28
-      joint targets.
+      joint targets. policy=blind (the collect task's data collector) drops z_diff and the confidence: the actor
+      sees o_t and z_touch only, nothing about a target.
     inputs:
       - {name: o_t, shape: [B, D_o], means: current observation}
       - {name: "z_touch, z_diff", shape: [B, dim], means: latents (z_diff and confidence detached in staged / joint)}
@@ -462,12 +470,12 @@ modules:
     steps:
       - name: Normalise latents
         text: The latents have no fixed scale, unlike the normalised o_t.
-        formula: "l = LN([z_touch, z_diff])"
-        shape: [B, "2 * dim"]
+        formula: "l = LN([z_touch, z_diff])  (blind: LN(z_touch))"
+        shape: [B, W_l]
         trace: {module: policy.norm, io: out}
       - name: Actor input
-        formula: "x = [o_t, l, c_hat]"
-        shape: [B, "D_o + 2 * dim + 1"]
+        formula: "x = [o_t, l, c_hat]  (blind: [o_t, l])"
+        shape: [B, X_a]
         trace: {module: policy.actor, io: in}
       - name: First hidden layer
         text: Linear and GELU; the hidden widths are policy_hidden.
@@ -487,7 +495,7 @@ modules:
       - name: Critic input
         text: The actor input plus the privileged state.
         formula: "x_c = [x, s_priv]"
-        shape: [B, "D_o + 2 * dim + 1 + P"]
+        shape: [B, "X_a + P"]
         trace: {module: policy.critic, io: in}
       - name: Value
         text: Critic MLP with the same hidden widths; squeezed to (B).

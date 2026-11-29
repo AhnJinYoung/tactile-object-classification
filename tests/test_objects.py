@@ -68,11 +68,11 @@ def test_ycb_clouds_masses_and_split():
         pytest.skip("YCB assets missing: run scripts/fetch_assets.py")
     cfg = OmegaConf.load(CFG).objects
     objs = build_library(cfg, root)
-    assert [o.family for o in objs] == list(ycb.OBJECTS) and all(0 < o.mass <= 0.2 for o in objs)
-    extent = np.array([np.ptp(o.cloud[:, :3], 0) for o in objs])
-    assert (extent.max(1) <= 0.11).all() and (extent.min(1) >= 0.02).all()  # the stated selection limits
+    assert [o.family for o in objs] == list(ycb.OBJECTS) and all(0 < o.mass < 1.2 for o in objs)  # hand-picked set
+    assert all(o.material == ycb.CATALOGUE[o.family][0] for o in objs)
     train, held = split_indices(cfg, "train"), split_indices(cfg, "heldout")
     assert len(set(train) & set(held)) == 0 and len(train) + len(held) == len(objs)
+    assert (len(train), len(held)) == (40, 16)
     for obj in objs[::4]:  # points on the visual scan (group 0), normals unit and outward
         assert np.allclose(np.linalg.norm(obj.cloud[:, 3:], axis=1), 1.0, atol=1e-4)
         hits = ray_hits(obj, root, group=0)

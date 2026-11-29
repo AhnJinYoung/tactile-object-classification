@@ -1,0 +1,7 @@
+# Blind actor-critic for the collect task: inputs o_t and z_touch only (no z_diff, no confidence: nothing about a
+# target). The critic also sees the privileged object state (asymmetric), as in policy=mlp.
+_target_: tacfind.networks.policy.ActorCritic
+dim: ${dim}
+hidden: ${policy_hidden}
+init_log_std: 0.0
+blind: true

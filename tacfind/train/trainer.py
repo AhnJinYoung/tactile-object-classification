@@ -19,7 +19,7 @@ from tacfind.train.logger import RunLogger, gpu_mem_gb, rates, to_floats
 from tacfind.train.losses import chamfer_loss, confidence_loss, contrastive_loss, ppo_loss, uniformity_loss
 from tacfind.train.rollout import Rollout, gae
 from tacfind.train.stages import Stage, matcher_inputs, overlaps, parse_stages
-from tacfind.train.viz import Clip, plot_curves
+from tacfind.train.viz import PER_OBJECT, Clip, plot_curves, plot_per_object
 
 PERCEPTION = ("contrastive", "confidence", "chamfer")
 
@@ -107,11 +107,17 @@ class Trainer:
             if (it + 1) % cfg.ckpt_every == 0:
                 self.save("last", stage, it)
             if it % cfg.viz_every == 0 and it < stage.iters - 1:  # the last iteration plots below
-                plot_curves(self.log.records, self.log.dir / "figures" / "curves.png")
+                self._plot()
         self._finish_clip()
         self.save(stage.name, stage, stage.iters - 1)
         self.save("last", stage, stage.iters - 1)
+        self._plot()
+
+    def _plot(self) -> None:
+        """figures/curves.png, and figures/lift_per_object.png in the collect task."""
         plot_curves(self.log.records, self.log.dir / "figures" / "curves.png")
+        if self.env.task:
+            plot_per_object(self.log.records, self.log.dir / "figures" / "lift_per_object.png")
 
     def close(self) -> None:
         """Stop the live viewer and the cpu backend's threads."""
@@ -126,11 +132,17 @@ class Trainer:
                    self.log.dir / "ckpt" / f"{tag}.pt")
 
     def _log(self, stage: Stage, it: int, scalars: dict, t_roll: float, t_iter: float) -> None:
+        if self.env.task:  # per-object lift success since the last log (NaN when the object ended no episode)
+            episodes, success = self.env.task.take_counts()
+            rate = success.float() / episodes.float()
+            scalars |= {f"{PER_OBJECT}{self.env.split_objects[j].family}": rate[i]
+                        for j, i in enumerate(self.env.lib_ids.tolist())}
         rec = to_floats(scalars, self.dev) | {"perf/env_steps_per_s": self.N * self.T / t_roll, "perf/iter_s": t_iter,
                                           "perf/gpu_mem_gb": gpu_mem_gb()}
         rec = self.log.log(self.env_steps, it, stage.name, rec)
         show = ("loss/contrastive", "acc/contrastive_top1", "loss/confidence", "conf/mae", "loss/policy",
-                "rollout/return", "rollout/success_rate", "perf/env_steps_per_s", "perf/gpu_mem_gb")
+                "rollout/return", "rollout/success_rate", "rollout/grab_frac", "reward/sense", "reward/grab",
+                "reward/lift", "perf/env_steps_per_s", "perf/gpu_mem_gb")
         print(f"[{stage.name} {it}] step {self.env_steps} " + " ".join(
             f"{k.split('/')[1]}={rec[k]:.4g}" for k in show if rec.get(k) is not None), flush=True)
 
@@ -149,7 +161,7 @@ class Trainer:
         """Perceive + act for worlds `idx` at step t (t = T: the observation after the last step)."""
         w = self.buf.window(torch.full_like(idx, t), idx)
         p = self.model.perceive(w["obs_hist"], w["hist_mask"], w["touch_pts"], w["touch_mask"],
-                                code[self.lib_pos[w["target"]]])
+                                None if code is None else code[self.lib_pos[w["target"]]])
         dist, value = self.model.act(w["obs_hist"], p, w["priv"])
         action = dist.mean if self.deterministic else dist.sample()
         return dict(action=action, logp=dist.log_prob(action).sum(-1), value=value, z_touch=p.z_touch,
@@ -166,7 +178,7 @@ class Trainer:
         env, H, policy = self.env, self.H, stage.actor == "policy"
         self.model.eval()
         self.buf.advance()
-        code = self.model.encode_target(self.clouds) if policy or self.clip else None
+        code = self.model.encode_target(self.clouds) if (policy or self.clip) and not self.model.blind else None
         s = {k: torch.zeros((), device=self.dev) for k in ("episodes", "ret", "success", "wrong", "len", "contact",
                                                            "touch_target")}
         out = {}
@@ -177,8 +189,7 @@ class Trainer:
                 self._frame(t, stage, it, code, out)
             s["contact"] += self.obs["pts_valid"].any(1).float().mean()
             self.obs, reward, done, info = env.step(action)
-            trunc = info["timeout"] & ~info["success"] & ~info["wrong_pick"]
-            self.buf.add_step(t, reward=reward, done=done, trunc=trunc, **out)
+            self.buf.add_step(t, reward=reward, done=done, trunc=info["trunc"], **out)
             self._store_obs(t + H, self.obs, info)
             if self.live:  # one sync per step; driver, reset and pause commands are ignored (data stays undisturbed)
                 self.live.sync()
@@ -190,6 +201,8 @@ class Trainer:
             s["success"] += info["success"].sum()
             s["wrong"] += (info["wrong_pick"] & ~info["success"]).sum()
             s["touch_target"] += info["touch_target"].float().mean()
+            for k in [k for k in info if k.startswith("r/")] + ["grab"] * ("grab" in info):  # collect task terms
+                s[k] = s.get(k, 0.0) + info[k].float().mean()
             self.ep_ret, self.ep_len = self.ep_ret * ~done, self.ep_len * ~done
         if policy:
             self.last_value = self._act_all(self.T, code)["value"]
@@ -202,11 +215,21 @@ class Trainer:
         i = self.cfg.viz_world
         conf_logit = out["conf_logit"][i] if out else self._act(t, torch.tensor([i], device=self.dev),
                                                                code)["conf_logit"][0]
-        last = self.env.last
-        touched = int(last["touched"][i]) if last and not self.obs["first"][i] else -1
-        text = (f"{stage.name} it {it}  t {int(self.env.t[i])}  target {int(self.obs['target'][i])}  "
-                f"touched {touched}")
-        if self.clip.add(float(self.buf.pos["conf_gt"][t + self.H - 1, i]), float(torch.sigmoid(conf_logit)), text):
+        last, fresh = self.env.last, bool(self.obs["first"][i])
+        touched = int(last["touched"][i]) if last and not fresh else -1
+        lines = [f"{stage.name} it {it}  t {int(self.env.t[i])}  touched {touched}  pads "
+                 + "".join("TIMRP"[k] if self.obs["pts_valid"][i, k] else "." for k in range(5))]
+        bars = {}
+        if self.env.task is None:
+            lines[0] += f"  target {int(self.obs['target'][i])}"
+            bars = {"conf_gt": float(self.buf.pos["conf_gt"][t + self.H - 1, i]),
+                    "conf_pred": float(torch.sigmoid(conf_logit))}
+        elif not (last and not fresh):
+            lines.append("(episode start)")  # a fixed line count: every frame of a video has the same size
+        else:  # reward terms of the step that led to this frame
+            lines.append("  ".join(f"{k[2:]} {float(last[k][i]):.3f}" for k in last if k.startswith("r/"))
+                         + f"  reward {float(last['reward'][i]):.3f}  grab {bool(last['grab'][i])}")
+        if self.clip.add(bars, lines):
             self._finish_clip()
 
     def _finish_clip(self) -> None:
