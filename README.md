@@ -13,27 +13,26 @@ _Updated after every change or finished experiment. Last update: 2026-11-30._
 
 ### Previous work done
 
-- **What:** (1) Data-parallel multi-GPU training (`gpus=[0,1,2,3]`, `tacfind/train/dist.py`): one capped worker per
-  GPU with its own env (seed + rank), gradients averaged every minibatch, PPO early stop on the global KL, metrics
-  summed / averaged over workers, rank 0 logs, renders and saves; the launcher refuses GPUs in use and stops all
-  workers when one fails. (2) Slot model: each world's physics holds only K = 8 object bodies (nv 268 -> 76); a
-  worker draws 5 seeded object sets covering all 40 training objects and world i holds set i mod 5 through MuJoCo
-  Warp's per-world model fields (meshes, geom frames, inertia; `tacfind/envs/object_sets.py`). njmax 640.
-  (3) `tacfind/viz/prelaunch.py`: grid of worlds, three-view videos and the run settings before a launch.
-- **Why:** The user asked for multi-GPU training and for the "only active objects" speed-up before the collector run.
-- **Results** (measured): unit tests pass (laptop: touched files; server: full suite). 4-GPU dry run, 4096 worlds
-  per GPU, 3 iterations: 524,288 global env steps per iteration as expected, 10.1-11.4 s per iteration = about
-  48,000 global env steps/s (about 12,000 per GPU, against 3,821 per GPU for the full model at 4096 worlds: about
-  3x), no overflow (nefc max ~260 of 640), 3.5 GB peak torch memory per worker, three-view video and curves
-  written, all workers exited 0. A crashing worker stops the others (seen in two failed starts before the fixes).
+- **What:** Robustness for long data-parallel runs. Pause / resume: `ckpt/latest.pt` (model, optimizer, iteration,
+  global steps, run time) every 10 iterations, `resume=<run dir>` continues in place (iterations may be raised);
+  Ctrl-C pauses cleanly. Broken-physics worlds (non-finite state, or a MuJoCo Warp buffer overflow that drops
+  contacts or constraints) restart and their steps leave the PPO update (`sim/bad_worlds`); a failed worker prints
+  its traceback and exits at once; a stall watchdog and collective timeouts end a stuck run with stack dumps.
+  Also: live-run progress page (`tacfind/report/progress.py`, `scripts/milestone.py`: fetch, report, Hugging
+  Face backup) and a many-robot field view (`tacfind/envs/field.py`, needs visual work, off for the run).
+- **Why:** The first two 500 M launches hung at iterations 25 and 64: one worker left the training loop with an
+  exception that was never printed and then blocked in the process-group shutdown while the other three waited in
+  a collective, holding all four GPUs.
+- **Results** (measured): the run resumed from its iteration-59 checkpoint in the same run directory; steps and
+  metrics continue; unit tests (2-worker, resume, collect) pass.
 
 ### Ongoing
 
-- **What:** Collector run `blind_collector` on GPUs 0-3 (4096 worlds per GPU, 191 iterations = 100 M global env
-  steps) waits for the user's OK after the pre-launch preview (`runs/dev/blind_collector/prelaunch/`, not in git).
-- **Why:** The user wants to check the env visually before the real run.
-- **Predicted outcomes (predictions):** about 35 min of training plus about 15 min of videos; contact rate rises
-  first, grabs before lifts.
+- **What:** Collector run `blind_collector` (4 H100 data-parallel, 4096 worlds each, 954 iterations = 500 M steps),
+  resumed after the hang fix. Milestone reports every 50 M steps.
+- **Why:** Touch data collection policy for stages 1-2.
+- **Predicted outcomes (predictions):** about 4 h for 500 M steps at ~37-40 k steps/s; contact rate keeps rising,
+  grabs and lifts appear slowly; extension towards 10 B steps by resume if the curves keep improving.
 
 ### Future works
 
