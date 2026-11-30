@@ -273,11 +273,33 @@ def test_reports_tab_lists_versions_newest_first(tmp_path):
     assert not v3["fetched"] and v3["figures"] == {} and v1["warnings"] == ["Invalid."]
     assert [link["label"] for link in v1["links"]] == ["Hugging Face: someone/repo", "commit 0123456"]
     assert set(v2["figures"]) == {"return", "rewards", "behaviour", "objects", "health"}
-    assert tab["compare"] == "reports/compare_return.webp" and v2["video"] == "reports/v2/latest.mp4"
-    for rel in [tab["compare"], v2["video"], *v1["figures"].values(), *v2["figures"].values()]:
+    assert tab["compare"] == {"top": 5, "figures": {"return": "reports/compare_return.webp",
+                                                    "behaviour": "reports/compare_behaviour.webp"}}
+    assert (v2["rank"], v1["rank"], v3["rank"]) == (1, 2, None) and v1["plotted"]  # v1 invalid: ranked after v2
+    assert v2["video"] == "reports/v2/latest.mp4"
+    for rel in [*tab["compare"]["figures"].values(), v2["video"], *v1["figures"].values(), *v2["figures"].values()]:
         assert (tmp_path / "build" / rel).is_file() and rel in copied
     html = page.read_text()
     assert 'id="tab-reports"' in html and 'id="view-reports"' in html
     readme = tmp_path / "README.md"
     readme.write_text(f"# x\n{README_BEGIN}\nold\n{README_END}\nrest\n")
     assert update_readme(tab, readme) and readme.read_text().splitlines()[4].startswith("| v2 | second |")
+
+
+def test_ranking_picks_the_top_versions_without_the_reward():
+    """Seven fake versions: objects lifted first, then the hold share, then contact; invalid ones only to fill."""
+    from tacfind.report.ranking import TOP_N, rank, score
+
+    def rows(lifted: int, hold: float, contact: float, carried: bool = False) -> list[dict]:
+        key = "rollout/held_carried_frac" if carried else "rollout/grab_frac"
+        return [{"step": 1024 * (i + 1), key: hold, "rollout/contact_frac": contact,
+                 **{f"lift_obj/o{k}": 1.0 for k in range(lifted)}} for i in range(12)]
+
+    runs = {"a": (rows(0, 0.0, 0.0), False), "b": (rows(2, 0.1, 0.3), False), "c": (rows(2, 0.2, 0.1), False),
+            "d": (rows(0, 0.05, 0.5, carried=True), False), "e": (rows(0, 0.05, 0.2), False),
+            "f": (rows(9, 0.9, 0.9), True), "g": (rows(1, 0.0, 0.0), False)}
+    assert np.allclose(score(runs["d"][0]), (0.0, 0.05, 0.5))
+    assert TOP_N == 5 and rank(runs)[:TOP_N] == ["c", "b", "g", "d", "e"]  # invalid f and the zero run a left out
+    assert rank(runs)[5:] == ["a", "f"]
+    few = {k: runs[k] for k in ("a", "f", "g")}
+    assert rank(few)[:TOP_N] == ["g", "a", "f"]  # fewer than five valid: the invalid one is drawn too

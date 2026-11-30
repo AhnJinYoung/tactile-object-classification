@@ -38,11 +38,12 @@
   }
 
   function compareTable(versions) {
-    const head = h('tr', {}, ['version', 'reward', 'env steps', 'best grab_frac', 'objects lifted', 'status']
+    const head = h('tr', {}, ['rank', 'version', 'reward', 'env steps', 'best hold share', 'objects lifted', 'status']
       .map((c) => h('th', { scope: 'col' }, c)));
-    const rows = versions.map((v) => h('tr', {}, h('td', {}, h('a', { href: `#reports/${encodeURIComponent(v.version)}` },
-      v.title)), h('td', {}, v.rewardShort || 'n/a'), h('td', {}, msteps(v.steps)), h('td', {}, num(v.bestGrab)),
-    h('td', {}, v.lifted ?? 'n/a'), h('td', {}, pill(v.status))));
+    const rows = versions.map((v) => h('tr', {}, h('td', {}, v.rank ? `${v.rank}${v.plotted ? '' : ' (not drawn)'}` : '–'),
+      h('td', {}, h('a', { href: `#reports/${encodeURIComponent(v.version)}` }, v.title)),
+      h('td', {}, v.rewardShort || 'n/a'), h('td', {}, msteps(v.steps)), h('td', {}, num(v.bestHold)),
+      h('td', {}, v.lifted ?? 'n/a'), h('td', {}, pill(v.status))));
     return h('div', { class: 'scroll-x' }, h('table', {}, h('thead', {}, head), h('tbody', {}, rows)));
   }
 
@@ -98,9 +99,22 @@
       container.replaceChildren(...parts, h('p', { class: 'empty' }, 'No run versions listed in docs/report/runs.yaml yet.'));
       return;
     }
-    parts.push(h('p', { class: 'muted' }, 'Every training run is called by its version. Values: best grab_frac is the '
-      + 'highest 10-log mean; objects lifted counts objects with any lift success. Numbers come from the fetched run files.'));
-    if (tab.compare) parts.push(plot(tab.compare, 'Average episode return of all versions', RETURN_NOTE));
+    parts.push(h('p', { class: 'muted' }, 'Every training run is called by its version. Numbers come from the fetched '
+      + 'run files; best hold share is the highest 10-log mean share of steps holding an object off the table (carried '
+      + 'share when logged, else grab_frac); objects lifted counts training objects with any lift success.'));
+    if (tab.compare) {
+      const c = tab.compare, f = c.figures;
+      const rule = `The figures draw at most the ${c.top} best versions, ranked without the reward: training objects lifted `
+        + 'at least once, then the best hold share, then the best contact share; invalid versions only when fewer than '
+        + `${c.top} valid ones exist. The table lists every version with its rank.`;
+      parts.push(plot(f.return, 'Average return of each version, normalised to its own best', 'This shows the '
+        + 'tendency only: each line is divided by that version\'s own best smoothed return, because the versions pay '
+        + 'different rewards; heights are not comparable between versions (a version that never earned reward stays at 0). '
+        + rule));
+      parts.push(plot(f.behaviour, 'Behaviour of each version on a common scale', 'Directly comparable between '
+        + 'versions (none of these is a reward): share of steps holding an object off the table, share of steps with a '
+        + 'pad on an object (smoothed), and the number of training objects lifted at least once so far.'));
+    }
     parts.push(compareTable(tab.versions));
     const sel = h('select', { id: 'report-version' }, tab.versions.map((v) =>
       h('option', { value: v.version }, `${v.title} (${v.status})`)));

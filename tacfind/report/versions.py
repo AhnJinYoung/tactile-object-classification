@@ -14,8 +14,9 @@ from pathlib import Path
 import yaml
 
 from tacfind.report.configs import REPO
-from tacfind.report.progress import object_rates, series, smooth, status
-from tacfind.report.version_figs import return_figure, version_figures
+from tacfind.report.progress import object_rates, status
+from tacfind.report.ranking import TOP_N, best, hold_key, rank
+from tacfind.report.version_figs import compare_figures, version_figures
 
 VERSIONS = REPO / "docs" / "report" / "runs.yaml"
 STORE = REPO / "runs" / "reports"
@@ -92,12 +93,6 @@ def read_run(run: Path) -> dict | None:
             "commit": commit.group(1) if commit else None} if rows else None
 
 
-def best(rows: list[dict], key: str, window: int = 10) -> float | None:
-    """Highest trailing mean over `window` logs of `key` (None when never logged)."""
-    _, v = series(rows, key)
-    return float(smooth(v, window)[0].max()) if len(v) else None
-
-
 def version_data(entry: dict, run: dict | None, figs: dict[str, str]) -> dict:
     """Page data of one version; `figs` = {figure key: published path}."""
     v = str(entry["version"])
@@ -126,17 +121,18 @@ def version_data(entry: dict, run: dict | None, figs: dict[str, str]) -> dict:
                         ["run directory", summary.get("run_dir", entry.get("run", ""))],
                         ["changes versus the previous version", entry.get("changes", "")],
                         ["why it ended", entry.get("outcome", "")]],
-            "bestGrab": best(rows, "rollout/grab_frac"), "bestReturn": best(rows, "rollout/return"),
+            "bestHold": best(rows, hold_key(rows)), "bestReturn": best(rows, "rollout/return"),
             "lifted": sum(r > 0 for r, _ in object_rates(rows).values())}
     return out
 
 
-def collect_versions(path: Path = VERSIONS, store: Path = STORE) -> tuple[dict, dict[str, Path]]:
-    """Render every fetched version's figures into `store/<version>/figures/` and the comparison into
-    `store/compare_return.webp`.
+def collect_versions(path: Path = VERSIONS, store: Path = STORE, top_n: int = TOP_N) -> tuple[dict, dict[str, Path]]:
+    """Render every fetched version's figures into `store/<version>/figures/` and the all-versions figures of the
+    `top_n` best-ranked versions (`tacfind.report.ranking`) into `store/compare_*.webp`.
 
     Returns:
-        (tab data {"versions": [newest first], "compare": published path | None},
+        (tab data {"versions": [newest first, each with its "rank" and whether it is "plotted"],
+                   "compare": {"top": top_n, "figures": {key: published path}} | None},
          {published path: source file} of the side files).
     """
     versions, files, runs = [], {}, {}
@@ -149,18 +145,23 @@ def collect_versions(path: Path = VERSIONS, store: Path = STORE) -> tuple[dict, 
             for key, name in version_figures(run["rows"], keys, label, store / v / "figures").items():
                 figs[key] = f"reports/{v}/{name}"
                 files[figs[key]] = store / v / "figures" / name
-            runs[v + (" (invalid)" if entry.get("status") == "invalid" else "")] = run["rows"]
+            runs[v] = (run["rows"], entry.get("status") == "invalid")
         data = version_data(entry, run, figs)
         if (store / v / "latest.mp4").is_file() and run is not None:
             data["video"] = f"reports/{v}/latest.mp4"
             files[data["video"]] = store / v / "latest.mp4"
         versions.append(data)
+    ranked = rank(runs)
+    for d in versions:
+        d["rank"] = ranked.index(d["version"]) + 1 if d["version"] in ranked else None
+        d["plotted"] = d["version"] in ranked[:top_n]
     compare = None
-    if runs:
-        return_figure(dict(reversed(list(runs.items()))), store / "compare_return.webp",
-                      "Average episode return, all versions")
-        compare = "reports/compare_return.webp"
-        files[compare] = store / "compare_return.webp"
+    if runs:  # oldest first, so a version keeps its colour as newer ones are added
+        shown = {d["version"] + (" (invalid)" if runs[d["version"]][1] else ""): runs[d["version"]][0]
+                 for d in reversed(versions) if d["plotted"]}
+        names = compare_figures(shown, store)
+        compare = {"top": top_n, "figures": {k: f"reports/{n}" for k, n in names.items()}}
+        files |= {f"reports/{n}": store / n for n in names.values()}
     return {"versions": versions, "compare": compare}, files
 
 
