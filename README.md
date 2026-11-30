@@ -5,6 +5,8 @@ then lifts it. Simulation is MuJoCo; physics, observations and learning run batc
 many experiments can run in parallel; one experiment can also run data-parallel over several GPUs (`gpus=[...]`,
 one worker per GPU, gradients averaged).
 
+![Architecture at training time: target encoder, touch encoder, point transformer and actor](docs/figures/architecture.png)
+
 Report page (results and interactive architecture): https://claude.ai/artifact/EpoKr3C6nwHUPQXc3pWKA3
 
 ## Current state
