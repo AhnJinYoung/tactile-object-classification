@@ -185,10 +185,10 @@ class Trainer:
 
     def _log(self, stage: Stage, it: int, roll: dict, upd: dict, t_roll: float, t_iter: float) -> None:
         """Metrics of the iteration over all workers (rollout sums added, means and losses averaged); rank 0 writes."""
-        counts = ("episodes", "ret", "ret2", "success", "wrong", "len")  # summed over workers; other terms averaged
+        counts = ("episodes", "ret", "ret2", "success", "wrong", "len", "bad")  # summed over workers; others averaged
         roll = dist.reduce_dict({k: v for k, v in roll.items() if k in counts}, self.world, False) | dist.reduce_dict(
             {k: v for k, v in roll.items() if k not in counts}, self.world, True)
-        scalars = rates(roll) | dist.reduce_dict(upd, self.world, True)
+        scalars = rates(roll) | dist.reduce_dict(upd, self.world, True) | {"sim/bad_worlds": roll["bad"]}
         h = self.env.sim.health()  # buffer overflows make the physics invalid: watch them in every run
         scalars |= dist.reduce_dict({"sim/overflow_worlds": h["overflow"]}, self.world, False) | dist.reduce_dict(
             {"sim/nefc_max": h["nefc_max"]}, self.world, True)
@@ -242,7 +242,7 @@ class Trainer:
         self.buf.advance()
         code = self.model.encode_target(self.clouds) if (policy or self.clip) and not self.model.blind else None
         s = {k: torch.zeros((), device=self.dev) for k in ("episodes", "ret", "ret2", "success", "wrong", "len",
-                                                           "contact", "touch_target")}
+                                                           "contact", "touch_target", "bad")}
         out = {}
         for t in range(self.T):
             out = self._act_all(t, code) if policy else {}
@@ -251,7 +251,9 @@ class Trainer:
                 self._frame(t, stage, it, code, out)
             s["contact"] += self.obs["pts_valid"].any(1).float().mean()
             self.obs, reward, done, info = env.step(action)
-            self.buf.add_step(t, reward=reward, done=done, trunc=info["trunc"], **out)
+            bad = info.get("bad", torch.zeros_like(done))  # broken physics: the world restarted, the step is dropped
+            self.buf.add_step(t, reward=reward, done=done, trunc=info["trunc"], bad=bad, **out)
+            s["bad"] += bad.sum()
             self._store_obs(t + H, self.obs, info)
             if self.live:  # one sync per step; driver, reset and pause commands are ignored (data stays undisturbed)
                 self.live.sync()
@@ -313,10 +315,13 @@ class Trainer:
         has_contact = self.buf.has_contact().flatten()  # (T * N,) windows with at least one valid touch point
         pool = has_contact.nonzero()[:, 0] if stage.contact_only else torch.arange(self.T * N, device=self.dev)
         pool = pool if len(pool) else torch.arange(self.T * N, device=self.dev)  # no contact at all: keep uniform
+        pool = pool[~self.buf.step["bad"].flatten()[pool]] if "bad" in self.buf.step else pool  # broken-physics steps
         assert self.world == 1 or not stage.contact_only, "contact-only stages differ in minibatch count per worker"
-        terms_all, n_mb = defaultdict(list), math.ceil(len(pool) / stage.batch_size)
+        # the minibatch count follows the full rollout, so every worker makes the same number of gradient all-reduces
+        n_mb = math.ceil((len(pool) if stage.contact_only else self.T * N) / stage.batch_size)
+        terms_all = defaultdict(list)
         for epoch in range(stage.epochs):
-            mbs = pool[torch.randperm(len(pool), device=self.dev)].chunk(n_mb)
+            mbs = pool[torch.randperm(len(pool), device=self.dev)].tensor_split(n_mb)
             for mb in mbs:
                 t, n = mb // N, mb % N
                 total, terms = self.losses(stage, t, n, adv[t, n] if policy else None, ret[t, n] if policy else None)
@@ -325,7 +330,10 @@ class Trainer:
                     total.backward()
                     if self.world > 1:
                         dist.mean_grads(params, self.world)
-                    torch.nn.utils.clip_grad_norm_(params, cfg.optim.max_grad_norm)
+                    norm = torch.nn.utils.clip_grad_norm_(params, cfg.optim.max_grad_norm)
+                    if not torch.isfinite(norm):  # the same averaged gradient on every worker: all skip together
+                        opt.zero_grad(set_to_none=True)
+                        terms["ppo/skipped_steps"] = torch.ones((), device=self.dev)
                     opt.step()
                 for k, v in terms.items():
                     terms_all[k].append(v.detach())

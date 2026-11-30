@@ -26,6 +26,7 @@ from tacfind.proc import capped_argv, capped_env, refused, set_slice_caps, syste
 
 
 STOP = False  # set by Ctrl-C / SIGTERM (`request_stop`); the run stops after the current iteration
+_first_stop = [0.0]
 
 
 class Stopped(Exception):
@@ -35,9 +36,10 @@ class Stopped(Exception):
 def request_stop(*_) -> None:
     """Signal handler: finish the current iteration, save, stop (a second signal stops at once)."""
     global STOP
-    if STOP:
+    if STOP and time.time() - _first_stop[0] > 10:  # not the launcher's forwarded copy of the same request
         raise KeyboardInterrupt
-    STOP = True
+    if not STOP:
+        STOP, _first_stop[0] = True, time.time()
 
 
 def should_stop(world: int) -> bool:
@@ -167,7 +169,7 @@ def spawn(argv: list[str], gpus: list[int], caps, max_idle_mb: float = 500.0) ->
         procs.append(subprocess.Popen(cmd, env=env, start_new_session=True))
         print(f"[launcher] worker {rank} on GPU {g}: pid {procs[-1].pid}", flush=True)
 
-    stopping = []  # time of the first stop request
+    stopping, grace = [], [120.0]  # time of the first stop request; seconds before SIGKILL
 
     def stop(*_) -> None:
         stopping.append(stopping[0] if stopping else time.time())
@@ -180,8 +182,9 @@ def spawn(argv: list[str], gpus: list[int], caps, max_idle_mb: float = 500.0) ->
     while any(p.poll() is None for p in procs):
         if not stopping and any(p.poll() not in (None, 0) for p in procs):  # the others would wait for it forever
             print("[launcher] a worker failed: stopping the others", flush=True)
+            grace[0] = 10.0  # they wait in a collective for the dead worker: they cannot finish
             stop()
-        if stopping and time.time() - stopping[0] > 300:  # stuck (a collective with a dead peer): kill
+        if stopping and time.time() - stopping[0] > grace[0]:  # a pause gets 120 s to finish its iteration
             for p in procs:
                 if p.poll() is None:
                     os.killpg(p.pid, signal.SIGKILL)

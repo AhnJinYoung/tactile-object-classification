@@ -11,6 +11,9 @@ import mujoco
 import numpy as np
 import torch
 
+# MuJoCo Warp overflow bits that drop contacts or constraint rows (NEFC, NJMAX_NNZ, BROADPHASE, NARROWPHASE, CCD):
+# that world's physics is invalid. EPA_HORIZON (a less exact penetration) and solver iteration limits are not.
+BAD_OVERFLOW = 1 | 2 | 4 | 8 | 16
 READ_FIELDS = ("qpos", "qvel", "xpos", "xmat", "geom_xpos", "site_xpos", "site_xmat", "subtree_com", "sensordata")
 # model fields that can differ per world (domain randomisation); MuJoCo Warp batches them with put_model(batch_sizes)
 WORLD_FIELDS = ("body_mass", "body_subtreemass", "body_inertia", "body_ipos", "body_iquat", "body_invweight0",
@@ -50,6 +53,10 @@ class CpuSim:
     def set_ctrl(self, ctrl: torch.Tensor) -> None:
         """Actuator controls (nworld, nu) held for the next steps."""
         self.ctrl[:] = ctrl
+
+    def overflow_flags(self) -> torch.Tensor:
+        """(nworld,) int overflow bits: CPU MuJoCo grows its buffers itself, so none."""
+        return torch.zeros(self.nworld, dtype=torch.int32)
 
     def set_model(self, mask: torch.Tensor, name: str, value: torch.Tensor) -> None:
         """Per-world model field `name` (one of WORLD_FIELDS) = value (nworld, ...) for the worlds in `mask` (N,)."""
@@ -176,6 +183,12 @@ class WarpSim:
         self._qvel.copy_(torch.where(m, qvel.to(self._qvel), self._qvel))
         for x in self._carry:
             x.copy_(torch.where(mask.view(-1, *[1] * (x.dim() - 1)), 0.0, x))  # where, not *: NaN * 0 = NaN
+        flags = self.wp.to_torch(self.dw.overflow)  # sticky until cleared: a new episode starts clean
+        flags.copy_(torch.where(mask, 0, flags))
+
+    def overflow_flags(self) -> torch.Tensor:
+        """(nworld,) int `mjw.OverflowType` bits of each world since its episode started (no host sync)."""
+        return self.wp.to_torch(self.dw.overflow)
 
     def set_ctrl(self, ctrl: torch.Tensor) -> None:
         """Actuator controls (nworld, nu) held for the next steps."""

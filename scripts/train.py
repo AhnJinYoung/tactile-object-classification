@@ -8,6 +8,7 @@
 import os
 import signal
 import sys
+import traceback
 
 os.environ.setdefault("MUJOCO_GL", "egl")  # headless rendering of the videos; must precede the mujoco import
 
@@ -46,8 +47,12 @@ def train(cfg: DictConfig, choices: dict | None = None, overrides: list[str] | N
             logger.close("paused")
         print(stop, flush=True)
     except BaseException:
+        traceback.print_exc()  # before any cleanup: a cleanup that blocks must not hide the cause
+        sys.stdout.flush(), sys.stderr.flush()
         if logger:
             logger.close("failed")
+        if dist.rank_world()[1] > 1:  # leaving the group would wait for the others forever: exit, the launcher
+            os._exit(1)  # stops them
         raise
     finally:
         if trainer is not None:

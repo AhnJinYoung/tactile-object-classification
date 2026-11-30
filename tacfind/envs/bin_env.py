@@ -21,7 +21,7 @@ from tacfind.envs.object_sets import SLOT_FIELDS, draw_sets, object_rows, paint,
 from tacfind.envs.objects import build_library, split_indices
 from tacfind.envs.randomize import Randomizer
 from tacfind.envs.scene import ARM_JOINTS, HAND, build_scene, park_position
-from tacfind.envs.sim import make_sim
+from tacfind.envs.sim import BAD_OVERFLOW, make_sim
 from tacfind.envs.tactile import N_TIPS, Tactile
 from tacfind.spec import EnvSpec
 
@@ -202,13 +202,21 @@ class BinEnv:
             self.target_z = tz
             done = info["success"] | info["wrong_pick"] | info["target_dropped"] | info["timeout"]
             info["trunc"] = info["timeout"] & ~info["success"] & ~info["wrong_pick"]
+        # a world whose physics broke (non-finite state, or a buffer overflow that dropped contacts / constraints)
+        # restarts, and its step is marked so the learner drops it: one bad world never poisons a worker
+        bad = ~torch.isfinite(self.sim.qpos).all(1) | ~torch.isfinite(self.sim.qvel).all(1) | ~torch.isfinite(
+            reward) | ((self.sim.overflow_flags() & BAD_OVERFLOW) != 0)
+        reward, done = torch.where(bad, 0.0, reward), done | bad
+        info |= {"bad": bad, "trunc": info["trunc"] & ~bad}
         self.prev_action = action
         self._reset(done)  # masked: no host sync; the extra forward also refreshes the reset worlds' readings
         fresh = self.tactile.read(self.sim, self.obj_slot, self.k, self.randomizer.threshold, self._noise(), self.gen)
         # finished worlds take the new episode's reading; the others keep the one their labels came from
         self.reading = r = {k: torch.where(done.view(-1, *[1] * (v.dim() - 1)), fresh[k], v) for k, v in r.items()}
         self.last = {**info, "reward": reward, "done": done}
-        return self._obs(r, first=done), reward.float(), done, info
+        obs = self._obs(r, first=done)
+        obs["o"], obs["pts"] = torch.nan_to_num(obs["o"]), torch.nan_to_num(obs["pts"])  # never pass a NaN on
+        return obs, reward.float(), done, info
 
     def active_target(self) -> torch.Tensor:
         """(N,) long object body index j of each world's target."""
