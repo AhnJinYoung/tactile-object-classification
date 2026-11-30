@@ -156,7 +156,7 @@ def status(rows: list[dict], summary: dict, cfg: dict, prev: dict) -> tuple[list
 
 
 PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport"
-content="width=device-width,initial-scale=1"><title>Collector progress</title><style>
+content="width=device-width,initial-scale=1"><title>Run progress</title><style>
 :root {{ --bg:#f7f8fa; --panel:#fff; --fg:#1b2230; --muted:#5b6475; --line:#d6dbe4; --accent:#1d5f8c;
 --bad:#b3261e; --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; }}
 @media (prefers-color-scheme: dark) {{ :root:not([data-theme="light"]) {{ --bg:#12161c; --panel:#1a2029; --fg:#e6e9ef;
@@ -175,7 +175,7 @@ figcaption {{ color:#5b6475; font-size:13px; margin-top:4px; }}
 details {{ background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:8px 12px; }}
 pre {{ font-size:12px; overflow-x:auto; }}
 </style></head><body><main>
-<h1>Blind collector: {mstep:.0f} M env steps</h1>
+<h1>{run}: {mstep:.0f} M env steps</h1>
 <p class="sub">Run {run}. Report built from metrics.jsonl ({n} logged iterations). Numbers are measured.</p>
 <ul class="status">{status}</ul>
 <h2>Average return</h2>
@@ -198,8 +198,9 @@ entropy, value loss.</figcaption></figure>
 """
 
 
-def build(live: Path, out: Path) -> Path:
-    """Write the report for the run copy in `live`; returns index.html."""
+def build(live: Path, out: Path, version: str | None = None) -> Path:
+    """Write the report for the run copy in `live`, titled `<version> <name>` (version: the run's own, else the
+    `version` argument, a label for runs started before versions existed); returns index.html."""
     out.mkdir(parents=True, exist_ok=True)
     rows = [json.loads(line) for line in (live / "metrics.jsonl").read_text().splitlines() if line.strip()]
     summary = json.loads((live / "summary.json").read_text()) if (live / "summary.json").is_file() else {}
@@ -216,7 +217,9 @@ def build(live: Path, out: Path) -> Path:
                  '</video><figcaption>World 0 in three views (overview, side, hand close-up).</figcaption></figure>')
     items = "".join(f'<li{" class=fault" if l.startswith("Faults:") and "none" not in l else ""}>'
                     f"{html.escape(l)}</li>" for l in lines)
-    page = PAGE.format(mstep=rows[-1]["step"] / 1e6, run=html.escape(str(summary.get("name", cfg.get("name")))),
+    version = summary.get("version") or cfg.get("version") or version
+    run = " ".join(filter(None, (version, summary.get("name", cfg.get("name")))))
+    page = PAGE.format(mstep=rows[-1]["step"] / 1e6, run=html.escape(run),
                        n=len(rows), status=items, video=video, band="the smoothed standard deviation of the episode "
                        "returns" if any("rollout/return_std" in r for r in rows) else "rolling standard deviation of "
                        "the logged means over the same window (this run logs no per-episode spread)",

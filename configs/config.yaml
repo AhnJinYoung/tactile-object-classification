@@ -13,8 +13,9 @@ defaults:
   - _self_
   - override hydra/job_logging: stdout  # console only: no log file in the working directory
 
-name: dev        # run name -> runs/<timestamp>_<name>/
-proc_name: ${name}   # process title in ps / top / nvidia-smi, plus $TACFIND_PROC_SUFFIX (tacfind/proc.py)
+name: dev        # run name -> runs/<timestamp>_<version>_<name>/
+version: null    # short run version, e.g. v4 (README "Runs" table): prefixes the run directory and the process title
+proc_name: null  # process title in ps / top / nvidia-smi (null: <version>_<name>), plus $TACFIND_PROC_SUFFIX
 seed: 0
 device: auto     # auto = cuda when available, else cpu
 gpus: null       # data-parallel run on these GPU indices, one worker each, e.g. [0,1,2,3] (tacfind/train/dist.py);

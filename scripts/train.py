@@ -16,7 +16,7 @@ import hydra  # noqa: E402
 from hydra.core.hydra_config import HydraConfig  # noqa: E402
 from omegaconf import DictConfig  # noqa: E402
 
-from tacfind.proc import set_title  # noqa: E402
+from tacfind.proc import proc_title, set_title  # noqa: E402
 from tacfind.train import dist  # noqa: E402
 from tacfind.train.checkpoint import load_resume  # noqa: E402
 from tacfind.train.logger import RunLogger  # noqa: E402
@@ -31,7 +31,7 @@ def train(cfg: DictConfig, choices: dict | None = None, overrides: list[str] | N
     Returns:
         the run's logger (its `dir` is the run directory); None on data-parallel workers other than rank 0.
     """
-    set_title(cfg.proc_name)
+    set_title(proc_title(cfg))
     rank, _ = dist.rank_world()
     r = load_resume(cfg.resume, "cpu") if cfg.resume else None
     meta = {"kind": "train", "choices": choices or {}, "overrides": overrides or [], "gpus": list(cfg.gpus or [])}
@@ -65,7 +65,7 @@ def train(cfg: DictConfig, choices: dict | None = None, overrides: list[str] | N
 @hydra.main(config_path="../configs", config_name="config", version_base="1.3")
 def main(cfg: DictConfig) -> None:
     if cfg.gpus and len(cfg.gpus) > 1 and "RANK" not in os.environ:  # the launcher of a data-parallel run
-        set_title(cfg.proc_name)
+        set_title(proc_title(cfg))
         sys.exit(dist.spawn(sys.argv, list(cfg.gpus), cfg.worker_caps))
     signal.signal(signal.SIGINT, dist.request_stop)  # pause cleanly: finish the iteration, save latest.pt
     signal.signal(signal.SIGTERM, dist.request_stop)

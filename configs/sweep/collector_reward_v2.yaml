@@ -1,9 +1,10 @@
 # Reward variants, generation 2, 100 M env steps each, one GPU each, on top of the physical-validity preset:
 #   python scripts/launch.py collector_reward_v2 --gpus 0,1,2,3 --exclusive --cpus 16 --mem-gb 64
-# Preset (common): stiff contacts, arm force limit 40 N at the flange, overforce penalty (pads > 30 N, hand links
+# Preset (common): stiff contacts, arm compliance above 40 N net contact force on the hand, overforce penalty (pads > 30 N, hand links
 # > 50 N), pad force observed clipped at 30 N, staggered episode starts, pads feel the table.
 # P0 old reward (sense / grab / lift); P1 sense budget + success bonus + lower noise; P2 = P1 + ladder;
 # P3 novelty (new points / objects / table cells) + success bonus + lower noise.
+version: v5   # runs v5a..v5d = P0..P3 (README "Runs")
 common: [+experiment=collector, n_envs=4096, train.stages.collector.iters=763, viz_every=48, ckpt_every=48,
          ckpt_latest_every=10, stall_timeout=900, env.render.field.enabled=false, wandb.enabled=false,
          env.contact=stiff, env.arm_force_limit=40.0, env.collect.w_overforce=-0.02, env.pad_force_clip=30.0,

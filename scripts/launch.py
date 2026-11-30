@@ -5,7 +5,9 @@
     python scripts/launch.py collector --gpus 0,1,2 --min-free-gb 70 --cpus 16 --mem-gb 64   # shared server
 
 The sweep file lists runs as override strings; an optional `grid` crosses every run with every combination, and
-`common` is added to every run. Queued runs start when a slot frees up and its GPU has the requested free memory.
+`common` is added to every run. A sweep `version` (or `--version`), e.g. v4, names the runs v4a, v4b, ... in
+order (`version=` override: run directory and process title `v4a_<name>`), unless a run sets its own. Queued runs
+start when a slot frees up and its GPU has the requested free memory.
 Each run's console output goes to runs/_launch/<timestamp>_<sweep>/<k>_<label>.log; failures are reported at the end
 without stopping the other runs; Ctrl-C stops all children. Only the GPUs in `--gpus` are used (default: all that
 nvidia-smi lists), at most `--per-gpu` runs each; `--min-free-gb` keeps runs off GPUs that others already use. Each
@@ -40,7 +42,12 @@ def expand_sweep(spec: dict) -> list[list[str]]:
     runs = [list(r) if isinstance(r, list) else str(r).split() for r in spec.get("runs") or [[]]]
     grid = spec.get("grid") or {}
     combos = [[f"{k}={v}" for k, v in zip(grid, vals)] for vals in itertools.product(*grid.values())] or [[]]
-    return [list(spec.get("common") or []) + r + c for r in runs for c in combos]
+    out = [list(spec.get("common") or []) + r + c for r in runs for c in combos]
+    if version := spec.get("version"):
+        assert len(out) <= 26, "versioned sweeps name runs a-z"
+        out = [o if any(x.startswith("version=") for x in o) else [*o, f"version={version}{chr(97 + k)}"]
+               for k, o in enumerate(out)]
+    return out
 
 
 def list_gpus() -> list[dict]:
@@ -124,13 +131,15 @@ def main() -> None:
     ap.add_argument("--gpus", help="comma-separated GPU indices (default: all from nvidia-smi)")
     ap.add_argument("--per-gpu", type=int, default=1, help="concurrent runs per GPU")
     ap.add_argument("--min-free-gb", type=float, default=0.0, help="start a run only when its GPU has this free")
+    ap.add_argument("--version", help="sweep version, e.g. v4 (runs v4a, v4b, ...; overrides the sweep file's)")
     ap.add_argument("--dry-run", action="store_true", help="print the plan and exit")
     ap.add_argument("--exclusive", action="store_true",
                     help="use only GPUs with no compute process of anyone and < 500 MiB in use at the start")
     add_cap_args(ap)
     args = ap.parse_args()
     path = Path(args.sweep) if args.sweep.endswith(".yaml") else REPO / "configs" / "sweep" / f"{args.sweep}.yaml"
-    runs = expand_sweep(yaml.safe_load(path.read_text()))
+    spec = yaml.safe_load(path.read_text())
+    runs = expand_sweep(spec | ({"version": args.version} if args.version else {}))
     set_title(f"launch_{path.stem}")
     found = list_gpus()
     gpus = [int(g) for g in args.gpus.split(",")] if args.gpus else [g["index"] for g in found]

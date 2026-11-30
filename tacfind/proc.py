@@ -26,6 +26,17 @@ def set_title(name: str) -> str:
     return title
 
 
+def run_label(cfg) -> str:
+    """`<version>_<name>` of a run config (just `<name>` without a version): run directory suffix and title."""
+    version, name = cfg.get("version"), cfg["name"]  # a DictConfig or a plain dict (a loaded config.yaml)
+    return f"{version}_{name}" if version else str(name)
+
+
+def proc_title(cfg) -> str:
+    """Process title of a run config: `proc_name`, else its `run_label`."""
+    return cfg.get("proc_name") or run_label(cfg)
+
+
 THREAD_VARS = ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS", "NUMEXPR_NUM_THREADS")
 
 

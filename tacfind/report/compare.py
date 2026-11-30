@@ -3,7 +3,8 @@ with a smoothed line and a shaded band per run, in the RL-paper style of `progre
 
 Input: one local copy per run (`scripts/fetch_live.sh` into <dir>, named on the command line). Output:
 <out>/index.html + fig_compare_return.png + fig_compare_rates.png (stable names, republishable).
-    python -m tacfind.report.compare --out runs/dev/collector_reward/report v0=<dir> v1=<dir> v2=<dir> v3=<dir>
+    python -m tacfind.report.compare --out runs/dev/v4/report <dir> <dir> ... | label=<dir> ...
+Runs without a label are named by their config's `<version>_<name>`.
 """
 
 import argparse
@@ -17,6 +18,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 import yaml  # noqa: E402
 
+from tacfind.proc import run_label  # noqa: E402
 from tacfind.report.progress import COLORS, PAGE, STYLE, curve, last, object_rates, series  # noqa: E402
 
 RATES = ("reward/sense", "rollout/contact_frac", "rollout/grab_frac", "rollout/success_rate")
@@ -39,6 +41,7 @@ def build(runs: dict[str, Path], out: Path) -> Path:
     """Write the comparison page for {label: fetched run dir}; returns index.html."""
     out.mkdir(parents=True, exist_ok=True)
     data = {k: load(v) for k, v in runs.items()}
+    versions = sorted({c["version"] for _, c in data.values() if c.get("version")})
     with plt.rc_context(STYLE):
         fig, ax = plt.subplots(figsize=(7.2, 4.6))
         for (label, (rows, _)), color in zip(data.items(), COLORS):
@@ -68,8 +71,9 @@ def build(runs: dict[str, Path], out: Path) -> Path:
                      f"<td>{fmt(last(rows, 'rollout/grab_frac'))}</td><td>{fmt(last(rows, 'rollout/success_rate'))}"
                      f"</td><td>{lifted}</td></tr>")
     head = PAGE.split("<main>")[0].replace("{{", "{").replace("}}", "}")
-    head = head.replace("Collector progress", "Reward variants")
-    page = (head + "<main><h1>Collector reward variants</h1><p class=\"sub\">Values: mean of the last 10 logged "
+    head = head.replace("Run progress", "Run comparison")
+    page = (head + "<main><h1>Run comparison" + html.escape(f": {', '.join(versions)}" if versions else "")
+            + "</h1><p class=\"sub\">Values: mean of the last 10 logged "
             "iterations; objects lifted: objects with any lift success so far. Measured numbers.</p>"
             "<table style=\"border-collapse:collapse\" border=\"1\" cellpadding=\"6\">" + "".join(table) + "</table>"
             "<h2>Average return</h2><figure><img src=\"fig_compare_return.png\" alt=\"Average return per run\">"
@@ -86,4 +90,6 @@ if __name__ == "__main__":
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("runs", nargs="+", help="label=fetched run dir")
     args = ap.parse_args()
-    print(f"wrote {build({r.split('=', 1)[0]: Path(r.split('=', 1)[1]) for r in args.runs}, args.out)}")
+    named = [r.split("=", 1) if "=" in r else [None, r] for r in args.runs]
+    runs = {k or run_label(yaml.safe_load((Path(d) / "config.yaml").read_text())): Path(d) for k, d in named}
+    print(f"wrote {build(runs, args.out)}")

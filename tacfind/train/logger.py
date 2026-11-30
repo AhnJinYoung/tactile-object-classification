@@ -14,6 +14,8 @@ from pathlib import Path
 import torch
 from omegaconf import DictConfig, OmegaConf
 
+from tacfind.proc import run_label
+
 REPO = Path(__file__).resolve().parents[2]
 
 
@@ -76,12 +78,12 @@ class RunLogger:
             self.summary = old | {"status": "running", "end_time": None, **(meta or {}),
                                   "resumes": old.get("resumes", 0) + 1}
         else:
-            self.dir = make_run_dir(REPO / cfg.runs_dir, cfg.name)
+            self.dir = make_run_dir(REPO / cfg.runs_dir, run_label(cfg))
             for sub in ("videos", "figures", "ckpt"):
                 (self.dir / sub).mkdir()
             OmegaConf.save(cfg, self.dir / "config.yaml", resolve=True)
             self.t0, self.records = time.time(), []
-            self.summary = {"status": "running", "name": cfg.name, "description": cfg.get("description", ""),
+            self.summary = {"status": "running", "name": cfg.name, "version": cfg.get("version"), "description": cfg.get("description", ""),
                             "start_time": datetime.now().isoformat(timespec="seconds"), "end_time": None,
                             "run_dir": self.dir.name, **(meta or {}), "stages": {}}
         git_state(self.dir)

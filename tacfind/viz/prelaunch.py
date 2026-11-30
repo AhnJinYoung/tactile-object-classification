@@ -24,7 +24,7 @@ from PIL import Image  # noqa: E402
 from tacfind.envs.bin_env import REPO, BinEnv  # noqa: E402
 from tacfind.envs.object_sets import draw_sets  # noqa: E402
 from tacfind.envs.render import WorldRenderer, caption  # noqa: E402
-from tacfind.proc import set_title  # noqa: E402
+from tacfind.proc import proc_title, run_label, set_title  # noqa: E402
 from tacfind.viz.preview import record  # noqa: E402
 
 
@@ -50,7 +50,7 @@ def settings_text(cfg, env: BinEnv, steps_per_s: float | None) -> str:
     total = per_iter * stage.iters
     c, e = cfg.env.collect, cfg.env
     names = [o.family for o in env.split_objects]
-    lines = [f"run name: {cfg.name}  (process title {cfg.proc_name}<suffix>, every worker)",
+    lines = [f"run: {run_label(cfg)}  (process title {proc_title(cfg)}<suffix>, every worker)",
              f"GPUs: {gpus}  ({len(gpus)} data-parallel workers, gradients averaged every minibatch)",
              f"worlds: {cfg.n_envs} per GPU, {cfg.n_envs * len(gpus)} in total; rollout {cfg.rollout_steps} steps",
              f"iterations: {stage.iters} x {per_iter} env steps = {total / 1e6:.1f} M global env steps",

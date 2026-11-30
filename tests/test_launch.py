@@ -92,3 +92,8 @@ def test_capped_command():
     fallback = launch.capped_argv(cmd, 2, 8, systemd=False)
     assert fallback[:4] == ["nice", "-n", "19", "taskset"] and len(fallback[4 + 1].split(",")) <= 2
     assert launch.capped_argv(cmd, 0, 8) == cmd and launch.capped_env(4, {})["OMP_NUM_THREADS"] == "4"
+
+
+def test_versioned_sweep_names_runs():
+    runs = launch.expand_sweep({"version": "v4", "runs": [["name=a"], ["name=b", "version=v9"], ["name=c"]]})
+    assert [r[-1] for r in runs] == ["version=v4a", "version=v9", "version=v4c"]
