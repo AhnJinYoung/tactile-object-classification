@@ -14,6 +14,7 @@ child runs under the CPU / memory caps of `scripts/capped.py` (`--cpus 0`: none)
 
 import argparse
 import itertools
+import math
 import os
 import re
 import signal
@@ -29,6 +30,8 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from capped import add_cap_args, capped_argv, capped_env, set_slice_caps, systemd_ok  # noqa: E402
+
+from tacfind.proc import set_title  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[1]
 
@@ -50,6 +53,26 @@ def list_gpus() -> list[dict]:
         return []
     rows = [[c.strip() for c in line.split(",")] for line in out.strip().splitlines()]
     return [{"index": int(i), "name": name, "free_gb": float(free) / 1024} for i, name, free in rows]
+
+
+def smi(query: str, what: str = "gpu") -> list[list[str]]:
+    """Rows of an nvidia-smi query (`what`: gpu | compute-apps)."""
+    out = subprocess.run(["nvidia-smi", f"--query-{what}={query}", "--format=csv,noheader,nounits"],
+                         capture_output=True, text=True, check=True).stdout
+    return [[c.strip() for c in line.split(",")] for line in out.strip().splitlines() if line.strip()]
+
+
+def refused(gpus: list[int], max_mb: float) -> dict[int, str]:
+    """GPU index -> why it is not idle (another compute process, or memory in use)."""
+    gpu = {int(i): (bus, float(mem)) for i, bus, mem in smi("index,pci.bus_id,memory.used")}
+    apps = smi("gpu_bus_id,pid,process_name,used_memory", "compute-apps")
+    out = {}
+    for g in gpus:
+        bus, mem = gpu.get(g, ("", math.inf))
+        procs = [f"pid {p} {name} {m} MiB" for b, p, name, m in apps if b == bus]
+        if g not in gpu or procs or mem > max_mb:
+            out[g] = "not found" if g not in gpu else "; ".join(procs) or f"{mem:.0f} MiB in use"
+    return out
 
 
 def label(overrides: list[str]) -> str:
@@ -123,12 +146,20 @@ def main() -> None:
     ap.add_argument("--per-gpu", type=int, default=1, help="concurrent runs per GPU")
     ap.add_argument("--min-free-gb", type=float, default=0.0, help="start a run only when its GPU has this free")
     ap.add_argument("--dry-run", action="store_true", help="print the plan and exit")
+    ap.add_argument("--exclusive", action="store_true",
+                    help="use only GPUs with no compute process of anyone and < 500 MiB in use at the start")
     add_cap_args(ap)
     args = ap.parse_args()
     path = Path(args.sweep) if args.sweep.endswith(".yaml") else REPO / "configs" / "sweep" / f"{args.sweep}.yaml"
     runs = expand_sweep(yaml.safe_load(path.read_text()))
+    set_title(f"launch_{path.stem}")
     found = list_gpus()
     gpus = [int(g) for g in args.gpus.split(",")] if args.gpus else [g["index"] for g in found]
+    if args.exclusive and gpus:
+        bad = refused(gpus, 500)
+        for g, why in bad.items():
+            print(f"skipping GPU {g} (in use): {why}")
+        gpus = [g for g in gpus if g not in bad]
     log_dir = REPO / "runs" / "_launch" / f"{datetime.now():%Y%m%d-%H%M%S}_{path.stem}"
     jobs = [Job(k, o, log_dir / f"{k:03d}_{label(o)}.log") for k, o in enumerate(runs)]
     print(f"{len(jobs)} runs on GPUs {gpus} x {args.per_gpu} "

@@ -12,33 +12,32 @@ _Updated after every change or finished experiment. Last update: 2026-11-30._
 
 ### Previous work done
 
-- **What:** Collector settings changed by the user's decisions (branch `exp/blind-collector`): (1) "held" now also
-  needs the object's lowest point `collect.held_clearance` = 1 cm above the table, so a pinch of a resting object
-  earns only the sense term; (2) random hand start per episode and world (`env.start.random`, on in
-  `+experiment=collector`): tcp uniform over the object zone, height uniform between home and 3 cm (bounding spheres)
-  above the tallest object of the scene, home orientation, from an IK lattice solved once and interpolated on the
-  device (`tacfind/envs/ik.py`, shared with the scripted explorer); (3) skillet lid and window-cleaner bottle stay in
-  the training set; (4) objects falling off the table stay as they are.
-- **Why:** The settings preview showed grab firing for pinches of objects lying on the table, and every episode
-  started from the same pose.
-- **Results:** Unit tests pass on the laptop CPU in groups (env 12 incl. a new random-start test, collect 5 incl. a
-  new resting-pinch test, objects, viz, train, networks, launch, losses, report; page script tests). Laptop probe
-  (8 worlds, 40 resets): tcp start height 0.154-0.246 m (home 0.245 m), no robot-object contact at the start. One bank
-  scene of 32 had a standing object 0.25 m tall, above the hand's lowest point at home (0.165 m); such scenes now start
-  above home, capped at the lattice top (0.33 m). Collision geometry check (CoACD hulls vs the visual scan): the
-  skillet lid's hulls form a solid ~2 cm disk under the rim plus the knob, so its collision centre is closed (like the
-  real glass lid) while the scan shows it open; the window-cleaner bottle's trigger head is one hull of the same rigid
-  body, separated from the body hulls by a ~2.2 cm gap where the scan lacks the transparent neck (fingers can pass
-  through the gap; the head moves with the bottle).
+- **What:** Second GPU server (8x H100 80 GB) set up for the collector and tooling for shared servers:
+  `scripts/capped.py` runs every job under hard CPU / memory caps (systemd user scope with `CPUQuota`, `MemoryMax`,
+  no swap, all our jobs inside one slice with total caps; fallback `taskset` + `nice` without a memory cap) and caps
+  the thread pools; `scripts/launch.py` wraps each run with it (`--cpus`, `--mem-gb`, `--total-cpus`,
+  `--total-mem-gb`) and `--exclusive` takes only GPUs that nobody uses; process titles `<name>` +
+  `$TACFIND_PROC_SUFFIX` (`tacfind/proc.py`, setproctitle); a one-command GPU smoke test (`scripts/smoketest.py`,
+  `tacfind/train/bench.py`, `configs/diagnostics/gpu_smoketest.yaml`): world-count sweep of the real training loop
+  with a synchronized time split, 8 / 16 / 32-core points, a two-process two-GPU proxy, video cost and the wall time
+  of 1e8 env steps. Before that (same branch): grab only off the table, random hand start over the zone.
+- **Why:** The user made the H100 server available, asked for the experiments to be ready to start, and set
+  resource rules for the shared machine (caps, identifiable process names, only idle GPUs).
+- **Results:** Server: Python 3.12, torch 2.15.0+cu132 (default build) sees the H100s, a Warp kernel runs on the GPU,
+  114 unit tests pass (incl. page tests). Caps verified in the cgroup files: a measurement scope reads
+  `cpu.max` = its cores and `memory.max` = 64 GB, the slice 128 cores / 512 GB. `ps` shows `gpu_smoketest_ahn`
+  (args; `comm` is cut to 15 characters); the nvidia-smi display is not verified yet (no GPU run). The smoke test
+  ran only as a CPU dry run (tiny env): the H100 GPUs it may use were taken by a teammate before any measurement, so
+  there are no GPU numbers yet.
 
 ### Ongoing
 
-- **What:** Setting up the free H100 server for the collector runs (repo, venv, assets, tests, a short
-  preflight on one GPU); the user starts the training. Then a tactile-sensing visualisation (sensor layout, raw
-  contacts per pad vs. what the policy receives).
-- **Why:** The user made the H100 server available and asked for the experiments to be ready to start.
-- **Predicted outcomes (predictions):** the collector fits one H100 at 4096 worlds; about 10-30 k env steps/s
-  (estimate, to be measured by the preflight).
+- **What:** The GPU smoke test is ready and waits for the user's go and an idle GPU; then the collector launch
+  (`scripts/launch.py collector --exclusive ...`), prepared, not started. A tactile-sensing visualisation (sensor
+  layout, raw contacts per pad vs. what the policy receives) is drafted, not run.
+- **Why:** Training and GPU use start only on the user's word; the GPUs are shared.
+- **Predicted outcomes (predictions):** the collector fits one H100 at 4096-16384 worlds; about 10-50 k env steps/s
+  per GPU; host cores matter little above 16 (all physics and learning are on the GPU).
 
 ### Future works
 
