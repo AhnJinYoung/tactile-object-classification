@@ -54,7 +54,10 @@ class Probe:
         out = self.step(action)
         env = self.env
         self.raw.append(env.reading["force_raw"][env.reading["valid"]].numpy())
-        self.limited.append(float(env.arm_limited.float().mean()))
+        limited = getattr(env, "arm_limited", None)  # older env code: the flange-sensor rule it used
+        if limited is None and getattr(env.cfg, "arm_force_limit", None):
+            limited = env.flange_force().norm(dim=1) > env.cfg.arm_force_limit
+        self.limited.append(float(limited.float().mean()) if limited is not None else 0.0)
         self.bad += int(out[3].get("bad", torch.zeros(1)).sum())
         for d in env.sim.datas:
             for c in d.contact[:d.ncon]:
