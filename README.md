@@ -2,7 +2,8 @@
 
 A blind robot (UR10e arm + Sharpa Wave tactile hand) works out by touch alone which object on a table is the target,
 then lifts it. Simulation is MuJoCo; physics, observations and learning run batched on one GPU per experiment, so
-many experiments can run in parallel.
+many experiments can run in parallel; one experiment can also run data-parallel over several GPUs (`gpus=[...]`,
+one worker per GPU, gradients averaged).
 
 Report page (results and interactive architecture): https://claude.ai/artifact/EpoKr3C6nwHUPQXc3pWKA3
 

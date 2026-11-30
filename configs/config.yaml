@@ -17,6 +17,9 @@ name: dev        # run name -> runs/<timestamp>_<name>/
 proc_name: ${name}   # process title in ps / top / nvidia-smi, plus $TACFIND_PROC_SUFFIX (tacfind/proc.py)
 seed: 0
 device: auto     # auto = cuda when available, else cpu
+gpus: null       # data-parallel run on these GPU indices, one worker each, e.g. [0,1,2,3] (tacfind/train/dist.py);
+                 # an iteration is then n_envs x rollout_steps x workers global env steps. null: one process
+worker_caps: {cpus: 16, mem_gb: 64, total_cpus: 128, total_mem_gb: 512}   # per worker / all our jobs (proc.py)
 history: 30      # H: past steps seen by the spatial-temporal encoder and kept in the tactile point cloud
 description: ""  # one line: what this run changes and why (shown in summary.json and the report)
 runs_dir: runs  # run directories are created under this path (relative to the repository root)

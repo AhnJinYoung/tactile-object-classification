@@ -2,6 +2,9 @@
 explorer or actor-critic), then optimise the weighted sum of the stage's enabled losses over minibatches.
 
 Everything lives on the env device; per iteration only the logged scalars, and the one rendered world, reach the CPU.
+With several workers (`gpus`, `dist.py`) each runs this loop on its own GPU and env; gradients are averaged at every
+minibatch step, the PPO early stop uses the global mean KL, advantages are normalised per worker and minibatch, and
+an iteration counts n_envs x rollout_steps x workers global env steps. Only rank 0 logs, renders and saves.
 """
 
 import math
@@ -15,6 +18,7 @@ from omegaconf import DictConfig
 from tacfind.envs.bin_env import BinEnv
 from tacfind.envs.explorer import Explorer
 from tacfind.networks.model import Percept, TacFind
+from tacfind.train import dist
 from tacfind.train.logger import RunLogger, gpu_mem_gb, rates, to_floats
 from tacfind.train.losses import chamfer_loss, confidence_loss, contrastive_loss, ppo_loss, uniformity_loss
 from tacfind.train.rollout import Rollout, gae
@@ -46,19 +50,24 @@ class Trainer:
     """Environment, explorer, model, rollout storage and the stage loop of one run.
 
     Args:
-        cfg: resolved root config. logger: the run directory. split: library split of the worlds ("train" |
-            "heldout").
+        cfg: resolved root config. logger: the run directory (None on workers other than rank 0). split: library
+            split of the worlds ("train" | "heldout").
     """
 
-    def __init__(self, cfg: DictConfig, logger: RunLogger, split: str = "train"):
+    def __init__(self, cfg: DictConfig, logger: RunLogger | None, split: str = "train"):
         self.cfg, self.log = cfg, logger
-        torch.manual_seed(cfg.seed)
-        self.env = env = BinEnv(cfg.env, cfg.n_envs, cfg.history, resolve_device(cfg.device), cfg.seed, split)
+        device = torch.device(resolve_device(cfg.device))
+        self.rank, self.world = dist.init(device)
+        seed = cfg.seed + self.rank  # each worker its own env and sampling streams
+        torch.manual_seed(seed)
+        self.env = env = BinEnv(cfg.env, cfg.n_envs, cfg.history, str(device), seed, split)
         self.dev, self.N, self.T, self.H = env.device, cfg.n_envs, cfg.rollout_steps, cfg.history
-        self.explorer = Explorer(env, cfg.seed)
+        self.explorer = Explorer(env, seed)
         self.model = TacFind(cfg, env.spec).to(self.dev)
         if cfg.init_from:
             self.model.load_state_dict(load_checkpoint(cfg.init_from, self.dev)["model"])
+        if self.world > 1:
+            dist.broadcast_module(self.model)
         # contrastive library = this split's objects only: held-out shapes are never seen in training
         self.clouds = env.clouds[env.lib_ids]
         self.lib_pos = torch.full((len(env.clouds),), -1, dtype=torch.long, device=self.dev)
@@ -77,7 +86,9 @@ class Trainer:
             self.live.bridge.cmd.world = cfg.viz_world
             print(f"live view: http://localhost:{self.live.port}/ (spectating only; tunnel the port)", flush=True)
         gpu = torch.cuda.get_device_name(self.dev) if self.dev.type == "cuda" else None
-        logger.write_summary(device=str(self.dev), gpu_name=gpu, n_envs=self.N, params=self.model.param_counts())
+        if logger:
+            logger.write_summary(device=str(self.dev), gpu_name=gpu, n_envs=self.N, workers=self.world,
+                                 n_envs_total=self.N * self.world, params=self.model.param_counts())
 
     # ------------------------------------------------------------------------------------------------ stages --
     def run(self) -> None:
@@ -94,24 +105,25 @@ class Trainer:
         self.recompute = (overlaps(stage.train, ["touch_encoder"]), overlaps(stage.train, matcher_inputs(model)))
         clip_start = max(0, stage.iters - math.ceil(cfg.viz_steps / self.T))  # the last clip ends with the stage
         for it in range(stage.iters):
-            if self.clip is None and (it % cfg.viz_every == 0 or it == clip_start):
+            if self.log and self.clip is None and (it % cfg.viz_every == 0 or it == clip_start):
                 self.clip = Clip(self.env, cfg.viz_world, self.log.dir / "videos" / f"{stage.name}_{it:05d}.mp4",
                                  cfg.viz_steps)
             t0 = time.time()
             roll = self.collect(stage, it)
             t1 = time.time()
             upd = self.update(stage, opt, params)
-            self.env_steps += self.N * self.T
-            if it % cfg.log_every == 0 or it == stage.iters - 1:
-                self._log(stage, it, rates(roll) | upd, t1 - t0, time.time() - t0)
-            if (it + 1) % cfg.ckpt_every == 0:
+            self.env_steps += self.N * self.T * self.world  # global env steps
+            if it % cfg.log_every == 0 or it == stage.iters - 1:  # every worker: the metrics are reduced
+                self._log(stage, it, roll, upd, t1 - t0, time.time() - t0)
+            if self.log and (it + 1) % cfg.ckpt_every == 0:
                 self.save("last", stage, it)
-            if it % cfg.viz_every == 0 and it < stage.iters - 1:  # the last iteration plots below
+            if self.log and it % cfg.viz_every == 0 and it < stage.iters - 1:  # the last iteration plots below
                 self._plot()
         self._finish_clip()
-        self.save(stage.name, stage, stage.iters - 1)
-        self.save("last", stage, stage.iters - 1)
-        self._plot()
+        if self.log:
+            self.save(stage.name, stage, stage.iters - 1)
+            self.save("last", stage, stage.iters - 1)
+            self._plot()
 
     def _plot(self) -> None:
         """figures/curves.png, and figures/lift_per_object.png in the collect task."""
@@ -120,25 +132,36 @@ class Trainer:
             plot_per_object(self.log.records, self.log.dir / "figures" / "lift_per_object.png")
 
     def close(self) -> None:
-        """Stop the live viewer and the cpu backend's threads."""
+        """Stop the live viewer and the cpu backend's threads; leave the worker group."""
         if self.live:
             self.live.close()
         if hasattr(self.env.sim, "pool"):
             self.env.sim.pool.shutdown()
+        dist.close()
 
     def save(self, tag: str, stage: Stage, it: int) -> None:
         """ckpt/<tag>.pt: model weights and where training stood."""
         torch.save({"model": self.model.state_dict(), "stage": stage.name, "iter": it, "env_steps": self.env_steps},
                    self.log.dir / "ckpt" / f"{tag}.pt")
 
-    def _log(self, stage: Stage, it: int, scalars: dict, t_roll: float, t_iter: float) -> None:
+    def _log(self, stage: Stage, it: int, roll: dict, upd: dict, t_roll: float, t_iter: float) -> None:
+        """Metrics of the iteration over all workers (rollout sums added, means and losses averaged); rank 0 writes."""
+        counts = ("episodes", "ret", "success", "wrong", "len")  # summed over workers; other rollout terms averaged
+        roll = dist.reduce_dict({k: v for k, v in roll.items() if k in counts}, self.world, False) | dist.reduce_dict(
+            {k: v for k, v in roll.items() if k not in counts}, self.world, True)
+        scalars = rates(roll) | dist.reduce_dict(upd, self.world, True)
+        h = self.env.sim.health()  # buffer overflows make the physics invalid: watch them in every run
+        scalars |= dist.reduce_dict({"sim/overflow_worlds": h["overflow"]}, self.world, False) | dist.reduce_dict(
+            {"sim/nefc_max": h["nefc_max"]}, self.world, True)
         if self.env.task:  # per-object lift success since the last log (NaN when the object ended no episode)
-            episodes, success = self.env.task.take_counts()
+            episodes, success = (dist.all_sum(c, self.world) for c in self.env.task.take_counts())
             rate = success.float() / episodes.float()
             scalars |= {f"{PER_OBJECT}{self.env.split_objects[j].family}": rate[i]
                         for j, i in enumerate(self.env.lib_ids.tolist())}
-        rec = to_floats(scalars, self.dev) | {"perf/env_steps_per_s": self.N * self.T / t_roll, "perf/iter_s": t_iter,
-                                          "perf/gpu_mem_gb": gpu_mem_gb()}
+        rec = to_floats(scalars, self.dev) | {"perf/env_steps_per_s": self.N * self.T * self.world / t_roll,
+                                              "perf/iter_s": t_iter, "perf/gpu_mem_gb": gpu_mem_gb()}
+        if not self.log:
+            return
         rec = self.log.log(self.env_steps, it, stage.name, rec)
         show = ("loss/contrastive", "acc/contrastive_top1", "loss/confidence", "conf/mae", "loss/policy",
                 "rollout/return", "rollout/success_rate", "rollout/grab_frac", "reward/sense", "reward/grab",
@@ -250,6 +273,7 @@ class Trainer:
         has_contact = self.buf.has_contact().flatten()  # (T * N,) windows with at least one valid touch point
         pool = has_contact.nonzero()[:, 0] if stage.contact_only else torch.arange(self.T * N, device=self.dev)
         pool = pool if len(pool) else torch.arange(self.T * N, device=self.dev)  # no contact at all: keep uniform
+        assert self.world == 1 or not stage.contact_only, "contact-only stages differ in minibatch count per worker"
         terms_all, n_mb = defaultdict(list), math.ceil(len(pool) / stage.batch_size)
         for epoch in range(stage.epochs):
             mbs = pool[torch.randperm(len(pool), device=self.dev)].chunk(n_mb)
@@ -259,12 +283,15 @@ class Trainer:
                 opt.zero_grad(set_to_none=True)
                 if total.requires_grad:
                     total.backward()
+                    if self.world > 1:
+                        dist.mean_grads(params, self.world)
                     torch.nn.utils.clip_grad_norm_(params, cfg.optim.max_grad_norm)
                     opt.step()
                 for k, v in terms.items():
                     terms_all[k].append(v.detach())
-            if policy and torch.stack(terms_all["ppo/kl"][-len(mbs):]).mean() > cfg.ppo.target_kl:
-                break  # one host sync per epoch
+            if policy and dist.reduce_dict({"kl": torch.stack(terms_all["ppo/kl"][-len(mbs):]).mean()}, self.world,
+                                           True)["kl"] > cfg.ppo.target_kl:
+                break  # one host sync per epoch; the global mean: every worker stops together
         terms_all["rollout/contact_window_frac"] = [has_contact.float().mean()]
         out = {k: torch.stack(v).float().nanmean() for k, v in terms_all.items()}
         return out | ({"ppo/epochs": epoch + 1} if policy else {})

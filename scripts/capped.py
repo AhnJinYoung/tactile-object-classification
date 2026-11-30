@@ -12,57 +12,9 @@ thread pools (OpenMP, MKL, OpenBLAS, torch) are capped at `--cpus`. `--cpus 0` r
 
 import argparse
 import os
-import shutil
-import subprocess
 import sys
-import time
 
-THREAD_VARS = ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS", "NUMEXPR_NUM_THREADS")
-
-
-def systemd_ok() -> bool:
-    """True when `systemd-run --user --scope` works here (needs a running user manager)."""
-    if not shutil.which("systemd-run"):
-        return False
-    probe = subprocess.run(["systemd-run", "--user", "--scope", "--quiet", "true"], capture_output=True)
-    return probe.returncode == 0
-
-
-def set_slice_caps(name: str, cpus: int, mem_gb: float) -> bool:
-    """Runtime caps (cleared on reboot) of the user slice that holds all our scopes; True on success."""
-    cmd = ["systemctl", "--user", "set-property", "--runtime", f"{name}.slice", f"CPUQuota={100 * cpus}%",
-           f"MemoryMax={int(mem_gb)}G", "MemorySwapMax=0"]
-    return subprocess.run(cmd, capture_output=True).returncode == 0
-
-
-def capped_argv(argv: list[str], cpus: int, mem_gb: float, slice_name: str = "tacfind",
-                unit: str | None = None, systemd: bool | None = None) -> list[str]:
-    """The command line that runs `argv` under the caps (see the module docstring).
-
-    Args:
-        argv: command. cpus: cores (0: no caps). mem_gb: memory cap, GB. slice_name: user slice of all our jobs.
-        unit: scope unit name prefix (shown by `systemctl --user list-units`). systemd: force the mechanism (None:
-            probe).
-    Returns:
-        argv to run (thread caps go into the environment: see `capped_env`).
-    """
-    if cpus <= 0:
-        return list(argv)
-    if systemd_ok() if systemd is None else systemd:
-        scope = ["systemd-run", "--user", "--scope", "--quiet", f"--slice={slice_name}.slice",
-                 "-p", f"CPUQuota={100 * cpus}%", "-p", f"MemoryMax={int(mem_gb)}G", "-p", "MemorySwapMax=0"]
-        return scope + ([f"--unit={unit}-{time.time_ns()}"] if unit else []) + list(argv)
-    print(f"capped: no systemd user scope here: taskset {cpus} cores + nice 19, memory cap {mem_gb} GB NOT enforced",
-          file=sys.stderr, flush=True)
-    cores = sorted(os.sched_getaffinity(0))[:cpus]
-    return ["nice", "-n", "19", "taskset", "-c", ",".join(map(str, cores)), *argv]
-
-
-def capped_env(cpus: int, env: dict | None = None) -> dict:
-    """`env` (default: this process's) with the thread-pool variables set to `cpus` (unchanged when cpus <= 0)."""
-    env = dict(os.environ if env is None else env)
-    return env | ({k: str(cpus) for k in THREAD_VARS} if cpus > 0 else {})
-
+from tacfind.proc import capped_argv, capped_env, set_slice_caps, systemd_ok  # noqa: F401
 
 def add_cap_args(ap: argparse.ArgumentParser) -> None:
     """The cap options shared by this script and `launch.py`."""
