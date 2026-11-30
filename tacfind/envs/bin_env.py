@@ -152,6 +152,20 @@ class BinEnv:
         # tcp height above the hand's lowest point at home (collision bounding spheres: conservative), m
         self.hand_below_tcp = float(d.site_xpos[self.tcp_site, 2] - min(d.geom_xpos[g, 2] - m.geom_rbound[g]
                                                                          for g in hand))
+        names = [m.body(int(b)).name for b in m.geom_bodyid]
+        hit = (m.geom_contype | m.geom_conaffinity) > 0
+        self.hand_geom = t([n.startswith(HAND) for n in names], torch.bool) & t(hit, torch.bool)
+        self.env_geom = t([n.startswith("obj") for n in names], torch.bool) & t(hit, torch.bool)
+        self.env_geom[m.geom("table").id] = True  # what the hand can press on: objects and the table
+        # arm compliance (`arm_force_limit`): the largest target lead per arm joint whose servo torque kp x lead equals
+        # the joint torque of the limit force at the tcp (lever = |linear Jacobian column| at home)
+        jacp = np.zeros((3, m.nv))
+        mujoco.mj_comPos(m, d)
+        mujoco.mj_jacSite(m, d, jacp, None, self.tcp_site)
+        lever = np.linalg.norm(jacp[:, self.vadr[:N_ARM].cpu().numpy()], axis=0)
+        limit = getattr(cfg, "arm_force_limit", None) or 0.0
+        self.comply_lead = t(limit * lever / m.actuator_gainprm[:N_ARM, 0])
+        self.arm_limited = t(np.zeros(self.n), torch.bool)  # (N,) the compliance acted this step
         if cfg.start.random:  # tcp lattice over the zone with the home orientation (shared with the explorer)
             axes, q = solve_lattice(self, 0.0)
             self.start_axes, self.start_q = [t(a) for a in axes], t(q)[None]
@@ -186,9 +200,11 @@ class BinEnv:
         q = self.sim.qpos[:, self.qadr]
         target = torch.clamp(self.q_target + action * self.step_size, self.q_lo, self.q_hi)
         self.q_target = torch.clamp(target, q - self.lead, q + self.lead)
-        if getattr(self.cfg, "arm_force_limit", None):  # the hand presses harder than the limit: hold the arm still
-            over = self.flange_force().norm(dim=1) > self.cfg.arm_force_limit
-            self.q_target[:, :N_ARM] = torch.where(over[:, None], q[:, :N_ARM], self.q_target[:, :N_ARM])
+        if getattr(self.cfg, "arm_force_limit", None):  # compliance: under a large contact force the arm cannot push
+            over = (self.hand_contact_force().norm(dim=1) > self.cfg.arm_force_limit)[:, None]  # harder (`comply_lead`)
+            lead = torch.where(over, self.comply_lead, self.lead[:N_ARM])
+            self.q_target[:, :N_ARM] = torch.clamp(self.q_target[:, :N_ARM], q[:, :N_ARM] - lead, q[:, :N_ARM] + lead)
+            self.arm_limited = over[:, 0]
         self.sim.set_ctrl(self.q_target)
         self.sim.set_xfrc(self.xfrc_park + self.xfrc_extra)
         self.sim.step(self.cfg.substeps)
@@ -225,6 +241,17 @@ class BinEnv:
         obs = self._obs(r, first=done)
         obs["o"], obs["pts"] = torch.nan_to_num(obs["o"]), torch.nan_to_num(obs["pts"])  # never pass a NaN on
         return obs, reward.float(), done, info
+
+    def hand_contact_force(self) -> torch.Tensor:
+        """(N, 3) net external contact force on the hand from objects and the table, base frame, N. A grasp's
+        squeezing forces cancel; what remains is what the hand pushes against (or carries)."""
+        c = self.sim.contacts()
+        g = c["geom"]
+        hand0, hand1 = self.hand_geom[g[:, 0]], self.hand_geom[g[:, 1]]
+        sel = c["valid"] & (hand0 ^ hand1) & (self.env_geom[g[:, 0]] | self.env_geom[g[:, 1]])
+        sign = torch.where(hand0, -1.0, 1.0) * sel  # contact force acts from geom0 on geom1
+        f = sign[:, None] * torch.einsum("cji,cj->ci", c["frame"], c["force"])
+        return torch.zeros(self.n, 3, device=self.device).index_add_(0, c["world"], f)
 
     def flange_force(self) -> torch.Tensor:
         """(N, 3) contact force on the hand at the flange F/T sensor, flange frame, N (hand weight compensated)."""

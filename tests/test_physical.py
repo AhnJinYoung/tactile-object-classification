@@ -43,12 +43,16 @@ def test_pad_force_clip_and_staggered_start(cfg):
     assert max(float(r["force_raw"].max()) for r in reads) > 1.0  # the clip saturates, the raw force does not
 
 
-def test_staggered_start_and_arm_force_limit(cfg):
-    cfg.stagger_start, cfg.arm_force_limit, cfg.task = True, -1.0, "collect"  # every force exceeds -1 N
+def test_staggered_start_and_arm_compliance(cfg):
+    cfg.stagger_start, cfg.arm_force_limit, cfg.task = True, 1e-6, "collect"
     env = BinEnv(cfg, 6, history=30, device="cpu", seed=0)
     env.reset()
     assert len(set(env.t.tolist())) > 1  # random episode phases
+    assert (env.comply_lead > 0).all() and (env.comply_lead < 1e-6).all()  # tiny limit: tiny allowed lead
     q = env.sim.qpos[:, env.qadr].clone()
+    pressing = env.hand_contact_force().norm(dim=1) > cfg.arm_force_limit
     env.step(torch.ones(env.n, 28))
-    assert torch.allclose(env.q_target[:, :6], q[:, :6])  # over the limit: the arm holds its pose
+    lead = (env.q_target[:, :6] - q[:, :6]).abs()
+    assert torch.equal(env.arm_limited, pressing) and (lead[pressing] <= env.comply_lead + 1e-9).all()
+    assert (lead[~pressing] > 1e-3).all()  # no contact: the arm moves freely (no latch)
     env.sim.pool.shutdown()

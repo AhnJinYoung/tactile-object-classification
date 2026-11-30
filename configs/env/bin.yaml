@@ -93,7 +93,8 @@ tactile_table: false           # true: pads also feel the table (wrench, flag, p
 pad_force_clip: null           # N: the reported pad force saturates here (real sensor range 30 N); null: no limit
 contact: soft                  # soft: MJCF contact time constants (pads 0.06 s, rest 0.02 s) | stiff: contact_stiff
 contact_stiff: {rigid: 0.004, pad: 0.012}   # s; stiff preset (2 x the 2 ms step at the shortest, MuJoCo's guideline)
-arm_force_limit: null          # N at the flange F/T sensor; above it the arm targets hold the current pose (null: off)
+arm_force_limit: null          # N: above this net contact force on the hand (objects, table) the arm targets may
+                               # lead by at most limit x lever / kp per joint: compliance, it cannot push harder
 stagger_start: false           # true: the first reset gives every world a random episode phase
 
 # --- observation o_t: concatenation of these groups (all available on the real robot) -----------------------------
