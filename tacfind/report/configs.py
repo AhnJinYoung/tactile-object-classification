@@ -65,8 +65,10 @@ def config_sources(configs: Path = CONFIGS) -> dict:
     groups = {}
     for folder in sorted(p for p in configs.iterdir() if p.is_dir() and p.name not in SKIP_GROUPS):
         files = sorted(folder.glob("*.yaml"))
-        groups[folder.name] = {"global": any(is_global(f) for f in files),
-                               "options": {f.stem: load_yaml(f) for f in files}}
+        mixed = any(is_global(f) for f in files)  # then every option is given at the root (policy=privileged also
+        groups[folder.name] = {"global": mixed,     # sets env keys): the others are nested under the group name
+                               "options": {f.stem: load_yaml(f) if is_global(f) or not mixed else
+                                           {folder.name: load_yaml(f)} for f in files}}
     presets = {}
     for path in sorted((configs / "experiment").glob("*.yaml")):
         content = load_yaml(path)

@@ -1,0 +1,27 @@
+# @package _global_
+# v5: touch and lift any object (collect task, no target). Privileged teacher (policy=privileged: the actor also sees
+# where the objects are); `policy=blind` runs the same task blind. Reward: novel touch (newly felt object surface
+# points and first touches of an object; the same spot again and the table pay nothing) + a high, square-root shaped
+# lift reward for a carried object (touched by the hand and nothing else, envs/grab.py), no grab term, no bonus.
+# Success (the world resets, bootstrapped): carried at >= 10 cm for 0.5 s. Physics as v4: stiff contacts, arm
+# compliance above 40 N, staggered starts.
+defaults:
+  - override /policy: privileged
+  - override /train: collector
+name: teacher_touch_lift
+version: v5
+description: v5 privileged teacher - novel touch + carried lift 5.0 x sqrt(h / 0.1 m), no grab term.
+env:
+  task: collect
+  start: {random: true}
+  contact: stiff
+  arm_force_limit: 40.0
+  stagger_start: true
+  render: {field: {enabled: false}}
+  collect: {sense_mode: novel, w_new_point: 0.03, w_new_object: 0.2, w_new_cell: 0.0, w_grab: 0.0, w_lift: 5.0,
+            lift_mode: carried, lift_shape: sqrt, carried_steps: 2, carried_clearance: 0.003, lift_height: 0.10,
+            hold_time: 0.5, w_success: 0.0, w_reach: 0.0}
+policy: {init_log_std: -1.0}   # std ~0.37 for either policy (v1-v4: 0.0, the noise never decreased)
+viz_every: 24
+ckpt_every: 48
+ckpt_latest_every: 10

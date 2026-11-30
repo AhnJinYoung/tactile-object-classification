@@ -4,11 +4,16 @@ Sits inside `BinEnv.step` in place of the target-search reward. There is no targ
 object the hand is on. Per control step, with the weights of `env.collect` (sense < lift < grab):
     sense = w_sense                          if any fingertip pad touches an object (pad-object contacts only: the
                                              table and the robot itself never count, see `tactile.py`)
-    grab  = w_grab                           if an object is held: the thumb pad and at least one other pad touch the
-                                             same object, without a break, for `grab_time` s, and its lowest point is
-                                             `held_clearance` above the table (a pinch on a resting object: sense only)
+    grab  = w_grab                           if an object is held (`grab.py`, `grab_mode`; default pinch: the thumb
+                                             pad and at least one other pad touch the same object, without a break,
+                                             for `grab_time` s, and its lowest point is `held_clearance` above the
+                                             table: a pinch on a resting object earns sense only)
     lift  = w_lift * min(h / lift_height, 1) h = height of the held object's lowest point above the table (the highest
-                                             held object if several), m
+                                             held object if several), m. Options: `lift_shape` sqrt pays
+                                             sqrt(min(h / lift_height, 1)) (small lifts matter); `lift_mode` carried
+                                             pays for a carried object (`grab.py`: touched by the hand and nothing
+                                             else) for `carried_steps` steps with h > `carried_clearance`, with no
+                                             grab_time delay; the success below then uses it too
 plus the existing action-rate term `env.reward.action_rate` (0 by default). Options, all off by default (the terms
 above are then unchanged):
     sense_budget  sense is paid only for the first `sense_budget` s of pad contact per episode
@@ -16,6 +21,10 @@ above are then unchanged):
                   `ladder_budget` s per episode: w_multi when >= 2 pads touch one object, w_oppose when the thumb pad
                   and another pad touch one object (resting on the table or not)
     success       w_success once, at the step the lift succeeds (kept by the truncation bootstrap below)
+    reach         w_reach x (1 - tanh(d / reach_scale)), d = grasp distance (`privileged.py`: thumb-finger pad
+                  midpoint to the box) of the nearest object still on the table, m; 0 while any object is held, so
+                  hovering next to an object never pays more than holding it (privileged shaping, teacher runs);
+                  logs "m/reach_dist" (that d, capped at 1 m)
     sense_mode    "novel": no per-step sense; instead w_new_point per object surface point felt for the first time in
                   the episode and w_new_object per object touched for the first time (`novelty.py`)
     new_cell      w_new_cell per table cell a fingertip visits for the first time in the episode
@@ -30,13 +39,14 @@ value, like the time-out), so ending an episode early by succeeding never costs 
 
 import torch
 
+from tacfind.envs.grab import Grab
 from tacfind.envs.novelty import Novelty
 
 TERMS = ("sense", "grab", "lift", "action_rate")
 
 
 class CollectTask:
-    """Per-world pinch and hold counters, the reward terms and per-object success counts of the collect task.
+    """Per-world grab (`grab.py`) and hold counters, the reward terms and per-object success counts of the collect task.
 
     Args:
         env: the `BinEnv` (reads its config `collect`, `reward.action_rate`, sizes and the control period).
@@ -47,7 +57,8 @@ class CollectTask:
         self.env, self.c, self.w_rate = env, c, env.cfg.reward.action_rate
         self.grab_steps, self.hold_steps = max(1, round(c.grab_time / dt)), max(1, round(c.hold_time / dt))
         z = lambda *s: torch.zeros(*s, dtype=torch.long, device=env.device)
-        self.pinch, self.hold = z(env.n, env.k), z(env.n, env.k)  # consecutive steps pinched / lifted while held
+        self.grab = Grab(env, self.grab_steps)  # held detection of every grab mode
+        self.hold = z(env.n, env.k)  # consecutive steps lifted while held
         steps = lambda sec: None if sec is None else max(1, round(sec / dt))  # noqa: E731
         self.sense_cap = steps(getattr(c, "sense_budget", None))
         self.ladder_cap = steps(getattr(c, "ladder_budget", None))
@@ -65,7 +76,7 @@ class CollectTask:
 
     def reset(self, mask: torch.Tensor) -> None:
         """Clear the counters of the worlds in `mask` (N,) at their episode start."""
-        self.pinch = torch.where(mask[:, None], 0, self.pinch)
+        self.grab.reset(mask)
         self.hold = torch.where(mask[:, None], 0, self.hold)
         for k, v in self.paid.items():
             self.paid[k] = torch.where(mask, 0, v)
@@ -90,10 +101,14 @@ class CollectTask:
         """
         c, env = self.c, self.env
         touch = r["slot_force"] > 0  # (N, 5, K): this pad has a valid reading and this object pushes on it
-        self.pinch = torch.where(touch[:, 0] & touch[:, 1:].any(1), self.pinch + 1, 0)
         h = info["height"]
-        held = (self.pinch >= self.grab_steps) & (h > c.held_clearance) & env.slot_valid  # (N, K)
-        self.hold = torch.where(held & (h >= c.lift_height), self.hold + 1, 0)
+        raw = r["force_raw"] if "force_raw" in r else r["slot_force"].sum(-1)  # unclipped pad force (N, 5), N
+        modes = self.grab(touch, h, raw)
+        held = modes[self.grab.mode]  # (N, K)
+        up = held  # (N, K) what the lift reward and the success count
+        if getattr(c, "lift_mode", "held") == "carried":
+            up = (self.grab.count["carried"] >= c.carried_steps) & (h > c.carried_clearance) & env.slot_valid
+        self.hold = torch.where(up & (h >= c.lift_height), self.hold + 1, 0)
         done_k = self.hold >= self.hold_steps
         success = done_k.any(1)
         sense = touch.any(2).any(1)  # an object, not the table (pads may feel it: `tactile_table`)
@@ -101,7 +116,7 @@ class CollectTask:
         per_step = 0.0 if self.novel else c.w_sense  # novel mode: pay new points / objects instead (below)
         terms = {"r/sense": per_step * self._budget("sense", sense, self.sense_cap).float(),
                  "r/grab": c.w_grab * held.any(1).float(),
-                 "r/lift": c.w_lift * ((h / c.lift_height).clamp(0, 1) * held).amax(1),
+                 "r/lift": c.w_lift * (self._shape((h / c.lift_height).clamp(0, 1)) * up).amax(1),
                  "r/action_rate": self.w_rate * (action - prev_action).square().mean(1)}
         if getattr(c, "w_multi", 0.0) or getattr(c, "w_oppose", 0.0):  # the ladder: higher rung only, never with grab
             oppose = (touch[:, 0] & touch[:, 1:].any(1) & env.slot_valid).any(1) & ~held.any(1)
@@ -115,7 +130,12 @@ class CollectTask:
             terms["r/new_cell"] = c.w_new_cell * nov["new_cells"].float()
         if getattr(c, "w_success", 0.0):
             terms["r/success"] = c.w_success * success.float()
-        raw = r["force_raw"] if "force_raw" in r else r["slot_force"].sum(-1)  # unclipped pad force (N, 5), N
+        reach = {}
+        if getattr(c, "w_reach", 0.0):
+            d = env.geometry.grasp_distance().amin(1)  # (N,) inf when nothing is left on the table
+            free = ~held.any(1)
+            terms["r/reach"] = c.w_reach * (1 - torch.tanh(d / c.reach_scale)) * free
+            reach = {"m/reach_dist": d.clamp(max=1.0)}
         link, metrics = self._physical(r, raw)
         if getattr(c, "w_overforce", 0.0):
             excess = (raw - c.pad_force_limit).clamp(min=0).sum(1) + (link - c.link_force_limit).clamp(min=0)
@@ -129,7 +149,13 @@ class CollectTask:
         reward = sum(terms.values())
         episode = {"ep/coverage_frac": nov["coverage"] * done, "ep/objects_touched": nov["objects"].float() * done}
         flags = {"terminal": terminal, "sense": sense, "grab": held.any(1), "success": success, "lifted": lifted}
-        return reward, done, terms | episode | metrics | flags
+        metrics |= {f"m/held_{m}_frac": v.any(1).float() for m, v in modes.items()}  # every mode, for comparison
+        metrics["m/lifted_frac"] = up.any(1).float()
+        return reward, done, terms | episode | metrics | reach | flags
+
+    def _shape(self, frac: torch.Tensor) -> torch.Tensor:
+        """Lift reward shape of the height fraction in [0, 1] (`lift_shape`: linear | sqrt)."""
+        return frac.sqrt() if getattr(self.c, "lift_shape", "linear") == "sqrt" else frac
 
     def _physical(self, r: dict, raw: torch.Tensor) -> tuple[torch.Tensor, dict]:
         """Hand-link (non-pad) object contact force per world (N,), N, and the per-step validity metrics ("m/...":

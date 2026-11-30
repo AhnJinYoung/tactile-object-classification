@@ -45,7 +45,13 @@ def reward_terms(cfg: dict) -> list[str]:
     if w("w_grab"):
         out.append(f"grab {c['w_grab']} per step held ({c['grab_time']} s pinch, {c['held_clearance']} m clearance)")
     if w("w_lift"):
-        out.append(f"lift {c['w_lift']} x min(h / {c['lift_height']} m, 1) per step held")
+        frac = f"min(h / {c['lift_height']} m, 1)"
+        carried = c.get("lift_mode") == "carried"
+        out.append(f"lift {c['w_lift']} x {f'sqrt({frac})' if c.get('lift_shape') == 'sqrt' else frac} per step "
+                   + (f"carried (hand only, {c['carried_steps']} steps, > {c['carried_clearance']} m)" if carried
+                      else "held"))
+    if w("w_reach"):
+        out.append(f"reach {c['w_reach']} x (1 - tanh(d / {c['reach_scale']} m)) per step, none while holding")
     out += [f"{k[2:]} {c[k]}" for k in ("w_oppose", "w_multi", "w_new_cell", "w_success", "w_overforce") if w(k)]
     rate = (cfg["env"].get("reward") or {}).get("action_rate")
     return out + ([f"action_rate {rate} x mean squared action change"] if rate else [])

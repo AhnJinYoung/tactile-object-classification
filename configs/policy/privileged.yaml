@@ -1,0 +1,13 @@
+# @package _global_
+# Privileged teacher actor-critic (collect task): the blind inputs (o_t, z_touch) plus privileged object state for the
+# actor, 138 values with 8 slots (env.actor_priv, tacfind/envs/privileged.py: object boxes in the tcp frame sorted
+# nearest first, and the nearest box seen from the palm and each pad). The critic sees the same plus the 80-value
+# critic state, as in policy=blind. Global package: this option also switches the env input on.
+policy:
+  _target_: tacfind.networks.policy.ActorCritic
+  dim: ${dim}
+  hidden: ${policy_hidden}
+  init_log_std: -1.0   # std ~0.37 (v1-v4 used 0.0 and their action noise never decreased)
+  blind: true
+env:
+  actor_priv: true

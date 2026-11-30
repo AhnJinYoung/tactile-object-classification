@@ -114,6 +114,9 @@ stagger_start: false           # true: the first reset gives every world a rando
 # prev_action    28  last action in [-1, 1]                                           the policy's own output
 obs_groups: [arm_q, arm_qd, hand_q, hand_qd, q_target, tcp_pose, tcp_wrench, tip_wrench, tip_contact, tip_point,
              tip_normal, prev_action]
+actor_priv: false              # true (set by policy=privileged): also emit the teacher actor's privileged object
+                               # input "priv_actor" (138 values with 8 slots: object boxes in the tcp frame, sorted
+                               # nearest first, and the nearest box from the palm and each pad; envs/privileged.py)
 
 # --- confidence label (info["conf_gt"]) ---------------------------------------------------------------------------
 label: coverage                # coverage | binary
@@ -145,12 +148,28 @@ collect:                       # task collect: per-step weights, sense < lift < 
                                # object earns only sense)
   lift_height: 0.10            # m: success height of the held object's lowest point above the table ...
   hold_time: 0.5               # ... held this long, s; then the world resets
+  grab_mode: pinch             # what counts as held (envs/grab.py; all three are logged as rollout/held_<mode>_frac):
+                               # pinch: thumb pad + another pad | carried: touched by the hand and nothing else
+                               # (objects only if they are carried too) | opposed: carried + two hand parts pushing
+                               # >= oppose_angle apart; each for grab_time with held_clearance
+  oppose_angle: 120.0          # deg between the two parts' mean contact normals (opposed)
+  oppose_pads: 0               # how many of those two parts must be fingertips: 0, 1 or 2 (opposed)
+  held_force_max: null         # N: held only while every pad force is at or below this (any mode); null: off
+  lift_mode: held              # what the lift reward and the success count: held (grab_mode) | carried (touched by
+                               # the hand and nothing else, carried_steps steps, h > carried_clearance, no grab_time)
+  lift_shape: linear           # lift reward x min(h / lift_height, 1) (linear) or its square root (sqrt)
+  carried_steps: 2             # control steps a carried object must stay carried (debounce of one-step bounces)
+  carried_clearance: 0.003     # m: lowest point above the table (above the ~0.5 mm resting noise)
   # options (null / 0 = off: the terms above unchanged); see envs/collect.py
   sense_budget: null           # s of paid pad contact per episode
   w_multi: 0.0                 # >= 2 pads on one object (ladder, higher rung only, not with grab)
   w_oppose: 0.0                # thumb pad + another pad on one object, on the table or not (ladder)
   ladder_budget: null          # s paid per episode for each ladder rung
   w_success: 0.0               # once, when the lift succeeds
+  w_reach: 0.0                 # x (1 - tanh(d / reach_scale)) per step, d = grasp distance to the nearest object on
+                               # the table (thumb-finger pad midpoint to its box, envs/privileged.py); 0 while any
+                               # object is held (privileged shaping: teacher runs only)
+  reach_scale: 0.10            # m
   sense_mode: per_step         # per_step: w_sense each step with pad contact | novel: pay new touch only (below)
   w_new_point: 0.03            # novel: per object surface point felt for the first time in the episode (25 % of
                                # novel_points = 32 points ~ 1.0, about 1 s of per-step sense)

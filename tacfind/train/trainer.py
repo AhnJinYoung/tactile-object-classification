@@ -205,7 +205,7 @@ class Trainer:
         rec = self.log.log(self.env_steps, it, stage.name, rec)
         show = ("loss/contrastive", "acc/contrastive_top1", "loss/confidence", "conf/mae", "loss/policy",
                 "rollout/return", "rollout/success_rate", "rollout/grab_frac", "reward/sense", "reward/grab",
-                "reward/lift", "perf/env_steps_per_s", "perf/gpu_mem_gb")
+                "reward/reach", "reward/lift", "ppo/action_std", "perf/env_steps_per_s", "perf/gpu_mem_gb")
         print(f"[{stage.name} {it}] step {self.env_steps} " + " ".join(
             f"{k.split('/')[1]}={rec[k]:.4g}" for k in show if rec.get(k) is not None), flush=True)
 
@@ -218,14 +218,15 @@ class Trainer:
         keep = ~obs["first"]
         self.buf.add_obs(k, o=obs["o"], pts=obs["pts"], valid=obs["pts_valid"], first=obs["first"],
                          target=obs["target"], obj=torch.where(keep[:, None], info["tip_obj"], -1).long(),
-                         conf_gt=(info["conf_gt"] * keep).float(), priv=(info["priv"] * keep[:, None]).float())
+                         conf_gt=(info["conf_gt"] * keep).float(), priv=(info["priv"] * keep[:, None]).float(),
+                         **({"apriv": obs["priv_actor"]} if "priv_actor" in obs else {}))  # teacher: never masked
 
     def _act(self, t: int, idx: torch.Tensor, code) -> dict:
         """Perceive + act for worlds `idx` at step t (t = T: the observation after the last step)."""
         w = self.buf.window(torch.full_like(idx, t), idx)
         p = self.model.perceive(w["obs_hist"], w["hist_mask"], w["touch_pts"], w["touch_mask"],
                                 None if code is None else code[self.lib_pos[w["target"]]])
-        dist, value = self.model.act(w["obs_hist"], p, w["priv"])
+        dist, value = self.model.act(w["obs_hist"], p, w["priv"], apriv=w["apriv"])
         action = dist.mean if self.deterministic else dist.sample()
         return dict(action=action, logp=dist.log_prob(action).sum(-1), value=value, z_touch=p.z_touch,
                     z_diff=p.z_diff, conf_logit=p.conf_logit)
@@ -396,7 +397,7 @@ class Trainer:
             if k != "ppo":
                 total = total + L[k] * terms[f"loss/{k}"]
         if "ppo" in L:
-            dist, value = model.act(w["obs_hist"], p, w["priv"], stage.detach_matcher)
+            dist, value = model.act(w["obs_hist"], p, w["priv"], stage.detach_matcher, w["apriv"])
             pol, val, kl = ppo_loss(dist.log_prob(st["action"]).sum(-1), st["logp"],
                                     (adv - adv.mean()) / (adv.std() + 1e-8), value, ret, cfg.ppo.clip)
             ent = dist.entropy().sum(-1).mean()

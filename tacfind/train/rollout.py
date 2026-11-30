@@ -34,7 +34,8 @@ class Rollout:
         store[key][idx] = value
 
     def add_obs(self, k: int, **fields: Tensor) -> None:
-        """Store the observation at position k (fields: o, pts, valid, first, target, obj, conf_gt, priv)."""
+        """Store the observation at position k (fields: o, pts, valid, first, target, obj, conf_gt, priv, and apriv
+        for a teacher actor)."""
         for key, value in fields.items():
             self._put(self.pos, self.T + self.H, key, k, value)
         self.start[k] = torch.where(fields["first"], k, self.start[k - 1] if k > 0 else 0)
@@ -67,7 +68,8 @@ class Rollout:
             obs_hist (B, H, D_o) oldest first, hist_mask (B, H) bool, touch_pts (B, H*5, 8) = [pos_base (m),
             normal_base, force (N), age in [0, 1] (0 = now)], touch_mask (B, H*5) bool; zero where masked.
             Labels: touched (B,) library index owning most valid contacts of the window (-1 = none), conf_gt (B,),
-            target (B,) library index, priv (B, priv_dim). Masked = before the episode of step t started.
+            target (B,) library index, priv (B, priv_dim), apriv (B, actor_priv_dim) or None. Masked = before the
+            episode of step t started.
         """
         end = t + self.H - 1
         pos, rows = t[:, None] + torch.arange(self.H, device=self.device), n[:, None]  # (B, H)
@@ -84,6 +86,7 @@ class Rollout:
             "touch_pts": touch_pts.flatten(1, 2), "touch_mask": touch_mask.flatten(1),
             "touched": torch.where(counts.amax(1) > 0, counts.argmax(1), -1),
             "conf_gt": p["conf_gt"][end, n], "target": p["target"][end, n], "priv": p["priv"][end, n],
+            "apriv": p["apriv"][end, n] if "apriv" in p else None,
         }
 
 

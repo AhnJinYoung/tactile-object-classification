@@ -19,6 +19,7 @@ from tacfind.envs.collect import CollectTask
 from tacfind.envs.ik import lattice_q, solve_lattice
 from tacfind.envs.object_sets import SLOT_FIELDS, draw_sets, object_rows, paint, world_fields
 from tacfind.envs.objects import build_library, split_indices
+from tacfind.envs.privileged import ObjectGeometry, actor_priv_dim, rot6d
 from tacfind.envs.randomize import Randomizer
 from tacfind.envs.scene import ARM_JOINTS, HAND, build_scene, park_position
 from tacfind.envs.sim import BAD_OVERFLOW, make_sim
@@ -41,11 +42,6 @@ def plain(node):
     if isinstance(node, Sequence) and not isinstance(node, str):
         return [plain(v) for v in node]
     return node
-
-
-def rot6d(mat: torch.Tensor) -> torch.Tensor:
-    """First two columns of rotation matrices (..., 3, 3) -> (..., 6)."""
-    return mat[..., :, :2].transpose(-1, -2).reshape(*mat.shape[:-2], 6)
 
 
 class BinEnv:
@@ -97,7 +93,8 @@ class BinEnv:
         self.gen = torch.Generator(dev).manual_seed(seed)
         self._init_constants()
         self.spec = EnvSpec(obs_dim=sum(GROUP_SIZES[g] for g in cfg.obs_groups), act_dim=N_ARM + N_HAND,
-                            priv_dim=PRIV_PER_SLOT * cfg.n_slots, n_tips=N_TIPS, pt_dim=7)
+                            priv_dim=PRIV_PER_SLOT * cfg.n_slots, n_tips=N_TIPS, pt_dim=7,
+                            actor_priv_dim=actor_priv_dim(cfg.n_slots) if getattr(cfg, "actor_priv", False) else 0)
         z = lambda *s, dt=torch.float32: torch.zeros(n_envs, *s, dtype=dt, device=dev)
         self.q_target, self.prev_action, self.t = z(N_ARM + N_HAND), z(N_ARM + N_HAND), z(dt=torch.long)
         self.active, self.target = z(self.k, dt=torch.long), z(dt=torch.long)  # object bodies j per slot; target slot
@@ -107,6 +104,7 @@ class BinEnv:
         self.override_mask, self.override_action = z(dt=torch.bool), z(N_ARM + N_HAND)
         self.xfrc_park, self.xfrc_extra = z(self.mjm.nbody, 6), z(self.mjm.nbody, 6)  # parking + `perturb` wrenches
         self.randomizer = Randomizer(self)
+        self.geometry = ObjectGeometry(self)  # object boxes: teacher input (`actor_priv`) and the reach reward
         self.task = CollectTask(self) if cfg.task == "collect" else None  # None: target search (`reward`)
         self._build_bank(cfg.bank_size)
         self.last, self._mjm_textured = {}, None
@@ -187,7 +185,8 @@ class BinEnv:
 
         Returns:
             obs: "o" (N, D_o), "pts" (N, 5, 7) [pos_base m, normal_base, force N], "pts_valid" (N, 5) bool,
-                "first" (N,) bool, "target" (N,) long library index of the target.
+                "first" (N,) bool, "target" (N,) long library index of the target; with `actor_priv` also
+                "priv_actor" (N, actor_priv_dim) (`privileged.py`).
             reward: (N,) float32.
             done: (N,) bool; finished worlds are reset and their obs is the first of the next episode.
             info: privileged truth of the step just taken (before any auto-reset): "touched", "tip_obj",
@@ -239,7 +238,9 @@ class BinEnv:
         self.reading = r = {k: torch.where(done.view(-1, *[1] * (v.dim() - 1)), fresh[k], v) for k, v in r.items()}
         self.last = {**info, "reward": reward, "done": done}
         obs = self._obs(r, first=done)
-        obs["o"], obs["pts"] = torch.nan_to_num(obs["o"]), torch.nan_to_num(obs["pts"])  # never pass a NaN on
+        for k in ("o", "pts", "priv_actor"):  # never pass a NaN on
+            if k in obs:
+                obs[k] = torch.nan_to_num(obs[k])
         return obs, reward.float(), done, info
 
     def hand_contact_force(self) -> torch.Tensor:
@@ -502,7 +503,8 @@ class BinEnv:
         return info, new_off.sum(1).float()
 
     def _obs(self, r: dict, first: torch.Tensor) -> dict:
-        """Observation: the configured groups of o_t plus the contact points."""
+        """Observation: the configured groups of o_t plus the contact points (and, with `actor_priv`, the teacher's
+        privileged object input "priv_actor" (N, actor_priv_dim), `privileged.py`)."""
         sim = self.sim
         q, qd, n_a = sim.qpos[:, self.qadr], sim.qvel[:, self.vadr], N_ARM
         rot = sim.site_xmat[:, self.flange_site]  # (N, 3, 3)
@@ -528,7 +530,8 @@ class BinEnv:
             "tip_normal": lambda: r["normal_tip"].flatten(1),
             "prev_action": lambda: self.prev_action,
         }
-        return {
+        out = {"priv_actor": self.geometry.actor_obs(r, self.cfg.n_slots)} if self.spec.actor_priv_dim else {}
+        return out | {
             "o": torch.cat([groups[g]() for g in self.cfg.obs_groups], 1).float(),
             "pts": torch.cat([r["point_base"], r["normal_base"], (r["force"] * r["valid"])[..., None]], -1).float(),
             "pts_valid": r["valid"].clone(),

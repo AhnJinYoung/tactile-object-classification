@@ -15,40 +15,37 @@ _Updated after every change or finished experiment. Last update: 2026-11-30._
 
 ### Previous work done
 
-- **What:** The run reports moved into the project report page: a new **Reports** tab with a version dropdown
-  (newest first and selected by default; the choice is kept in the URL hash, e.g. `#reports/v4`). On top, all
-  versions compared (one average-return figure with a labelled line per version, and a table: reward, steps, best
-  grab_frac, objects lifted, status); below, one version's report: status line, what defines the version (reward
-  terms with weights and physics settings read from its config, object-model state, changes, why it ended),
-  warnings, the plain-language status of `progress.py`, figures (average return; reward terms paid; "Measured
-  behaviour (not rewarded)"; per-object lift success; health), the latest three-view video, Hugging Face and commit
-  links. Version facts are typed only in `docs/report/runs.yaml`; numbers come from the run files fetched into
-  `runs/reports/<version>/` (git-ignored, also the local backup of the ephemeral server's small files).
-  `python scripts/milestone.py <version>` fetches, rebuilds the page and this README's "Runs" table, prints the
-  build files that changed and uploads the checkpoint (`--no-upload` to skip). Also fixed: figures with several
-  lines were cut at the first line's last step (`set_xlim(left=0)` froze the right end).
-- **Why:** The user wants every run called by its version, one place for all reports, and the unrewarded rates
-  (contact_frac etc.) no longer shown under "reward".
-- **Results** (measured): v1-v4 fetched (1.6 / 1.9 / 0.8 / 1.7 MB); page build 7.4 MB in 228 files, of which
-  2.8 MB are the 25 report side files (WebP figures 1100 px wide, 8-70 kB each; four videos 0.4-0.7 MB);
-  a rebuild with unchanged inputs changes no file. Report tests 26 passed, JS tests 18 passed.
+- **What:** v5 built: a privileged teacher that touches and lifts any object (`+experiment=teacher_touch_lift`,
+  version v5). New `policy=privileged`: the actor sees the blind inputs plus 138 privileged values
+  (`tacfind/envs/privileged.py`): 8 slots sorted nearest first, each [available flag, box centre in the tcp frame,
+  6-D rotation in the tcp frame, box half-extents, thumb on it, other pads on it], and the vector from the palm and
+  each pad to the nearest point of the nearest object's box (tcp frame). Reward: novel touch (0.03 per newly felt
+  surface point, 0.2 per newly touched object; table and repeated spots pay nothing) + lift 5.0 x
+  sqrt(min(h / 0.10 m, 1)) per step for a *carried* object (touched by the hand and nothing else for 2 steps,
+  lowest point > 3 mm), no grab term, no bonus; success (reset, bootstrapped) = carried at >= 10 cm for 0.5 s.
+  Grab definitions are swappable (`collect.grab_mode`: pinch | carried | opposed, `tacfind/envs/grab.py`), all
+  logged as `rollout/held_<mode>_frac`. `policy=blind` gives the same task blind. Options `lift_mode`,
+  `lift_shape`, `w_reach` default to the old behaviour. The unlaunched sweep `collector_reward_v2` is now labelled v6.
+- **Why:** The user chose a privileged "touch and lift any object" teacher after v3/v4 earned nothing blind.
+- **Results** (measured): CPU tests pass (new: privileged input size and nearest-object vectors against a brute-force
+  box distance, carried definition on synthetic contact lists, sqrt lift without grab delay, nothing carried at
+  rest on a real env).
 
 ### Ongoing
 
-- **What:** No training is running. v1-v4 are stopped (see "Runs"); v5 (novelty touch reward + grab + lift) is
-  planned and not launched.
-- **Why:** v3 and v4 earned no grab or lift reward; v5 pays new touch instead of per-step contact.
-- **Predicted outcomes (predictions):** v5 should keep contact and coverage above v4's near-zero contact share;
-  whether grabs follow is open.
+- **What:** v5 dry run and launch on 4 H100 (4096 worlds each, 954 iterations = 500 M env steps).
+- **Why:** First privileged run: does the policy find objects and lift them when it knows where they are?
+- **Predicted outcomes (predictions):** new-touch reward from the first iterations; first carried lifts within
+  ~50 M steps; small lifts before full 10 cm successes.
 
 ### Future works
 
 | Step | What | Waits for |
 |---|---|---|
-| v5 | Novelty touch reward + grab + lift; add its entry to `docs/report/runs.yaml`, then `scripts/milestone.py v5` | the user's go |
+| v5 milestones | `python scripts/milestone.py v5 --ssh /mnt/c/Windows/System32/OpenSSH/ssh.exe --scp /mnt/c/Windows/System32/OpenSSH/scp.exe` | the run |
+| Student | Distil the v5 teacher into the blind policy (tactile only) | a working teacher |
 | Physics speed-up | Sweep-and-prune broadphase, larger timestep | a decision |
 | Stages 1-2 on collector data | Contrastive and confidence stages with the trained collector as the actor | a working collector |
-| Stages 3-4 | PPO with the sparse target reward | stages 1-2 |
 | Experiment axes | Matcher input, training scheme, encoder type, H, label type, network scale, attention width | baseline |
 
 ## Runs
