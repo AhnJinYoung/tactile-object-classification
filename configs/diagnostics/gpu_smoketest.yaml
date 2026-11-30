@@ -1,0 +1,19 @@
+# GPU smoke test (scripts/smoketest.py): throughput of the real training loop of `preset` per world count, a host
+# core-count data point, a two-process proxy for two GPUs, and the wall-time estimate for `target_steps`. Not a
+# training config; every measurement is one capped process (scripts/capped.py) titled gpu_smoketest<suffix>.
+preset: collector
+n_envs: [1024, 2048, 4096, 8192, 16384, 32768]   # sweep on the first GPU, stopped at a failure (out of memory)
+min_gain: 0.05                 # ... or when env steps/s of the whole iteration grows less than this fraction
+iters: 3                       # timed iterations per setting, after one warm-up iteration (kernel compilation)
+split_iters: 2                 # instrumented iterations for the time split (synchronized timers)
+cpus: 16                       # cores per measurement process (systemd scope CPUQuota, thread pools)
+mem_gb: 64                     # memory cap per measurement process, GB
+cpu_points: [8, 16, 32]        # cores per process at the best world count: does the host CPU matter?
+total_cpus: 128                # caps of all our processes together (the user slice), cores / GB
+total_mem_gb: 512
+idle_max_mem_mb: 500           # a GPU with more memory in use, or with any compute process, is refused
+min_avail_ram_gb: 200          # wait (do not add load) while the machine has less RAM available ...
+max_load_per_core: 0.8         # ... or a 1-minute load average above this times the core count
+timeout_s: 1800                # per measurement
+target_steps: 1.0e8            # env steps of the wall-time estimate
+out: runs/gpu_smoketest        # results.json, table.md and one json + log per measurement

@@ -2,11 +2,14 @@
 
     python scripts/launch.py first_batch                     # configs/sweep/first_batch.yaml on every GPU
     python scripts/launch.py first_batch --gpus 0,2 --per-gpu 2 --min-free-gb 20 --dry-run
+    python scripts/launch.py collector --gpus 0,1,2 --min-free-gb 70 --cpus 16 --mem-gb 64   # shared server
 
 The sweep file lists runs as override strings; an optional `grid` crosses every run with every combination, and
 `common` is added to every run. Queued runs start when a slot frees up and its GPU has the requested free memory.
 Each run's console output goes to runs/_launch/<timestamp>_<sweep>/<k>_<label>.log; failures are reported at the end
-without stopping the other runs; Ctrl-C stops all children.
+without stopping the other runs; Ctrl-C stops all children. Only the GPUs in `--gpus` are used (default: all that
+nvidia-smi lists), at most `--per-gpu` runs each; `--min-free-gb` keeps runs off GPUs that others already use. Each
+child runs under the CPU / memory caps of `scripts/capped.py` (`--cpus 0`: none).
 """
 
 import argparse
@@ -23,6 +26,9 @@ from datetime import datetime
 from pathlib import Path
 
 import yaml
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from capped import add_cap_args, capped_argv, capped_env, set_slice_caps, systemd_ok  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[1]
 
@@ -66,13 +72,13 @@ class Job:
 
 def schedule(jobs: list[Job], gpus: list[int], per_gpu: int, command: Callable[[Job], list[str]],
              free_gb: Callable[[int], float] = lambda g: float("inf"), min_free_gb: float = 0.0,
-             poll: float = 2.0) -> list[Job]:
+             poll: float = 2.0, base_env: dict | None = None) -> list[Job]:
     """Run jobs with at most `per_gpu` at a time on each GPU; returns the jobs with their return codes.
 
     Args:
         jobs: queue in order. gpus: GPU indices to use. per_gpu: concurrent runs per GPU.
         command: job -> argv. free_gb: GPU index -> free memory now, GB. min_free_gb: start only above this.
-        poll: seconds between checks.
+        poll: seconds between checks. base_env: environment of the children (default: this process's).
     """
     queue, running = list(jobs), []
     try:
@@ -87,7 +93,7 @@ def schedule(jobs: list[Job], gpus: list[int], per_gpu: int, command: Callable[[
                 while queue and sum(j.gpu == gpu for j in running) < per_gpu and free_gb(gpu) >= min_free_gb:
                     job = queue.pop(0)
                     job.gpu, job.log_file = gpu, open(job.log, "w")
-                    env = os.environ | {"CUDA_VISIBLE_DEVICES": str(gpu)}
+                    env = (os.environ if base_env is None else base_env) | {"CUDA_VISIBLE_DEVICES": str(gpu)}
                     job.proc = subprocess.Popen(command(job), stdout=job.log_file, stderr=subprocess.STDOUT, env=env,
                                                 cwd=REPO, start_new_session=True)  # own group: Ctrl-C handled here
                     running.append(job)
@@ -117,6 +123,7 @@ def main() -> None:
     ap.add_argument("--per-gpu", type=int, default=1, help="concurrent runs per GPU")
     ap.add_argument("--min-free-gb", type=float, default=0.0, help="start a run only when its GPU has this free")
     ap.add_argument("--dry-run", action="store_true", help="print the plan and exit")
+    add_cap_args(ap)
     args = ap.parse_args()
     path = Path(args.sweep) if args.sweep.endswith(".yaml") else REPO / "configs" / "sweep" / f"{args.sweep}.yaml"
     runs = expand_sweep(yaml.safe_load(path.read_text()))
@@ -134,8 +141,15 @@ def main() -> None:
         sys.exit("no GPU to run on (use --gpus)")
     log_dir.mkdir(parents=True)
     free = lambda g: next((x["free_gb"] for x in list_gpus() if x["index"] == g), 0.0)
-    done = schedule(jobs, gpus, args.per_gpu, lambda j: [sys.executable, "scripts/train.py", *j.overrides],
-                    free if args.min_free_gb > 0 else (lambda g: float("inf")), args.min_free_gb)
+    use_systemd = args.cpus > 0 and systemd_ok()
+    if use_systemd and not set_slice_caps(args.slice, args.total_cpus, args.total_mem_gb):
+        print(f"warning: could not set the {args.slice}.slice caps (per-run caps still apply)", flush=True)
+    if args.cpus * args.per_gpu * len(gpus) > args.total_cpus:
+        sys.exit(f"{args.cpus} cores x {args.per_gpu * len(gpus)} runs exceed --total-cpus {args.total_cpus}")
+    cmd = lambda j: capped_argv([sys.executable, "scripts/train.py", *j.overrides], args.cpus, args.mem_gb,  # noqa
+                                args.slice, f"train-{j.k}", use_systemd)
+    done = schedule(jobs, gpus, args.per_gpu, cmd, free if args.min_free_gb > 0 else (lambda g: float("inf")),
+                    args.min_free_gb, base_env=capped_env(args.cpus))
     failed = [j for j in done if j.returncode != 0]
     print(f"{len(done) - len(failed)} / {len(done)} runs succeeded; logs in {log_dir}")
     for j in failed:

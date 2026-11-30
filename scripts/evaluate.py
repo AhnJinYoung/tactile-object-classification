@@ -17,6 +17,7 @@ from pathlib import Path  # noqa: E402
 from hydra import compose, initialize_config_dir  # noqa: E402
 from omegaconf import OmegaConf  # noqa: E402
 
+from tacfind.proc import set_title  # noqa: E402
 from tacfind.train.evaluate import evaluate  # noqa: E402
 from tacfind.train.logger import RunLogger  # noqa: E402
 from tacfind.train.trainer import Trainer  # noqa: E402
@@ -45,6 +46,7 @@ def main() -> None:
         source = "untrained"
     cfg.name = f"eval_{source}_{args.split}_{args.actor}"
     cfg.wandb.enabled = False
+    set_title(cfg.name)
     meta = {"kind": "eval", "source_run": args.run.name if args.run else None, "ckpt": args.ckpt if args.run else None,
             "split": args.split, "actor": args.actor, "overrides": args.overrides}
     logger = RunLogger(cfg, meta)

@@ -12,6 +12,7 @@ import hydra  # noqa: E402
 from hydra.core.hydra_config import HydraConfig  # noqa: E402
 from omegaconf import DictConfig  # noqa: E402
 
+from tacfind.proc import set_title  # noqa: E402
 from tacfind.train.logger import RunLogger  # noqa: E402
 from tacfind.train.trainer import Trainer  # noqa: E402
 
@@ -24,6 +25,7 @@ def train(cfg: DictConfig, choices: dict | None = None, overrides: list[str] | N
     Returns:
         the run's logger (its `dir` is the run directory).
     """
+    set_title(cfg.proc_name)
     logger = RunLogger(cfg, {"kind": "train", "choices": choices or {}, "overrides": overrides or []})
     trainer = None
     try:

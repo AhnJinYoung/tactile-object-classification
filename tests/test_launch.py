@@ -81,3 +81,14 @@ def test_preflight_cpu():
     assert {lines[k] for k in ("python_torch", "assets", "runs_dir", "environment", "egl_render")} == {"PASS"}, out
     has_wandb = iu.find_spec("wandb") is not None
     assert lines["wandb"] == ("PASS" if has_wandb else "FAIL") and out.returncode == (0 if has_wandb else 1)
+
+
+def test_capped_command():
+    """scripts/capped.py: a systemd scope with CPU / memory caps, the taskset fallback, thread caps, or no caps."""
+    cmd = ["python", "x.py"]
+    scope = launch.capped_argv(cmd, 16, 64, "tacfind", None, systemd=True)
+    assert scope[:3] == ["systemd-run", "--user", "--scope"] and scope[-2:] == cmd
+    assert {"CPUQuota=1600%", "MemoryMax=64G", "MemorySwapMax=0", "--slice=tacfind.slice"} <= set(scope)
+    fallback = launch.capped_argv(cmd, 2, 8, systemd=False)
+    assert fallback[:4] == ["nice", "-n", "19", "taskset"] and len(fallback[4 + 1].split(",")) <= 2
+    assert launch.capped_argv(cmd, 0, 8) == cmd and launch.capped_env(4, {})["OMP_NUM_THREADS"] == "4"

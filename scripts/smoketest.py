@@ -1,0 +1,188 @@
+"""GPU smoke test: world-count sweep, host-core data point, two-GPU proxy and the wall-time estimate of a long run.
+
+    python scripts/smoketest.py --gpus 0          # sweep + core points on GPU 0
+    python scripts/smoketest.py --gpus 0,1        # also the two-process proxy on GPUs 0 and 1 (both must be idle)
+    python scripts/smoketest.py --dry-cpu         # no GPU: parse the config, build a tiny CPU env, one iteration
+Settings: `configs/diagnostics/gpu_smoketest.yaml`. Each measurement is `python -m tacfind.train.bench` in its own
+capped process (`scripts/capped.py`). A GPU with another process or memory in use is refused (and the reason
+printed); while the machine is short of RAM or saturated the test waits. The two-process proxy runs two independent
+trainings at once: the upper bound of data-parallel two-GPU training before gradient synchronisation, not a real
+two-GPU mode. Results: <out>/results.json and <out>/table.md.
+"""
+
+import argparse
+import json
+import math
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+from omegaconf import OmegaConf
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from capped import capped_argv, capped_env, set_slice_caps, systemd_ok  # noqa: E402
+
+REPO = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO))
+from tacfind.proc import set_title  # noqa: E402
+
+
+def smi(query: str, what: str = "gpu") -> list[list[str]]:
+    out = subprocess.run(["nvidia-smi", f"--query-{what}={query}", "--format=csv,noheader,nounits"],
+                         capture_output=True, text=True, check=True).stdout
+    return [[c.strip() for c in line.split(",")] for line in out.strip().splitlines() if line.strip()]
+
+
+def refused(gpus: list[int], max_mb: float) -> dict[int, str]:
+    """GPU index -> why it is not idle (another compute process, or memory in use)."""
+    gpu = {int(i): (bus, float(mem)) for i, bus, mem in smi("index,pci.bus_id,memory.used")}
+    apps = smi("gpu_bus_id,pid,process_name,used_memory", "compute-apps")
+    out = {}
+    for g in gpus:
+        bus, mem = gpu.get(g, ("", math.inf))
+        procs = [f"pid {p} {name} {m} MiB" for b, p, name, m in apps if b == bus]
+        if g not in gpu or procs or mem > max_mb:
+            out[g] = "not found" if g not in gpu else "; ".join(procs) or f"{mem:.0f} MiB in use"
+    return out
+
+
+def wait_for_room(c) -> None:
+    """Block while the machine has too little available RAM or too much load (checked every minute)."""
+    while True:
+        avail = int(next(l for l in Path("/proc/meminfo").read_text().splitlines()
+                         if l.startswith("MemAvailable")).split()[1]) / 2**20
+        load, cores = os.getloadavg()[0], os.cpu_count()
+        if avail >= c.min_avail_ram_gb and load <= c.max_load_per_core * cores:
+            print(f"  machine: load {load:.0f} / {cores} cores, {avail:.0f} GB RAM available", flush=True)
+            return
+        print(f"  waiting: load {load:.0f} / {cores} cores, {avail:.0f} GB RAM available", flush=True)
+        time.sleep(60)
+
+
+def start(c, out: Path, tag: str, gpu: int | None, cpus: int, overrides: list[str], extra: list[str], systemd: bool):
+    """Start one measurement process; returns (process, json path, log path)."""
+    path, log = out / f"{tag}.json", out / f"{tag}.log"
+    argv = [sys.executable, "-m", "tacfind.train.bench", str(path), "--preset", c.preset, "--iters", str(c.iters),
+            "--split", str(c.split_iters), *extra, *overrides]
+    env = capped_env(cpus) | {"WANDB_MODE": "disabled"}
+    if gpu is not None:
+        env |= {"CUDA_VISIBLE_DEVICES": str(gpu), "MUJOCO_GL": "egl", "MUJOCO_EGL_DEVICE_ID": str(gpu)}
+    proc = subprocess.Popen(capped_argv(argv, cpus, c.mem_gb, "tacfind", "gpu-smoketest", systemd), cwd=REPO, env=env,
+                            stdout=open(log, "w"), stderr=subprocess.STDOUT, start_new_session=True)
+    print(f"  [start] {tag} on {'gpu ' + str(gpu) if gpu is not None else 'cpu'}, {cpus} cores", flush=True)
+    return proc, path, log
+
+
+def finish(c, job) -> dict:
+    """Wait for a measurement; its json, or {"error": last log lines} on failure or time-out."""
+    proc, path, log = job
+    try:
+        code = proc.wait(c.timeout_s)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        code = "timeout"
+    if code == 0 and path.is_file():
+        return json.loads(path.read_text())
+    return {"error": f"exit {code}: " + " | ".join(log.read_text().splitlines()[-4:])}
+
+
+def estimate(r: dict, cfg) -> dict:
+    """Wall time of `target_steps` env steps at a measured setting, with the video / curves cost of the preset."""
+    steps_per_iter = r["n_envs"] * r["rollout_steps"]
+    iters = math.ceil(cfg.target_steps / steps_per_iter)
+    v = r.get("video") or {}
+    period = cfg.viz_every * math.ceil(v.get("iterations_per_video", 1) / cfg.viz_every)  # a clip spans iterations
+    viz = iters / period * v.get("extra_s_per_video", 0.0) + iters / cfg.viz_every * v.get("curves_s", 0.0)
+    return {"iterations": iters, "ppo_updates": iters, "train_h": iters * r["iter_s"] / 3600, "viz_h": viz / 3600,
+            "total_h": (iters * r["iter_s"] + viz) / 3600}
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--gpus", default="", help="comma-separated GPU indices (the first one runs the sweep)")
+    ap.add_argument("--dry-cpu", action="store_true", help="CPU only: tiny env, one iteration, no GPU check")
+    args = ap.parse_args()
+    set_title("gpu_smoketest")
+    c = OmegaConf.load(REPO / "configs" / "diagnostics" / "gpu_smoketest.yaml")
+    out = REPO / c.out / time.strftime("%Y%m%d-%H%M%S")
+    out.mkdir(parents=True)
+    systemd = systemd_ok()
+    if systemd and not set_slice_caps("tacfind", c.total_cpus, c.total_mem_gb):
+        print("warning: could not set the slice caps (per-process caps still apply)", flush=True)
+    print(f"caps: {c.cpus} cores / {c.mem_gb} GB per process via {'systemd scope' if systemd else 'taskset'}; "
+          f"results in {out}", flush=True)
+    if args.dry_cpu:
+        r = finish(c, start(c, out, "dry_cpu", None, min(c.cpus, 4), ["device=cpu", "env.sim=cpu", "n_envs=4",
+                   "env.bank_size=4", "rollout_steps=4", "optim.batch_size.ppo=8"], [], systemd))
+        print(json.dumps(r, indent=1))
+        sys.exit(0 if "error" not in r else 1)
+    gpus = [int(g) for g in args.gpus.split(",") if g != ""]
+    bad = refused(gpus, c.idle_max_mem_mb)
+    for g, why in bad.items():
+        print(f"refusing GPU {g}: {why}", flush=True)
+    gpus = [g for g in gpus if g not in bad]
+    if not gpus:
+        sys.exit("no idle GPU given")
+    res, best, prev = {"config": OmegaConf.to_container(c), "gpus": gpus, "refused": bad, "sweep": {}}, None, None
+
+    def run(tag: str, gpu: int, n: int, cpus: int, extra: tuple = ()) -> dict:
+        wait_for_room(c)
+        return finish(c, start(c, out, tag, gpu, cpus, [f"n_envs={n}"], list(extra), systemd))
+
+    for n in c.n_envs:
+        if refused([gpus[0]], c.idle_max_mem_mb):
+            print(f"GPU {gpus[0]} is no longer idle: sweep stopped", flush=True)
+            break
+        r = res["sweep"][n] = run(f"sweep_{n}", gpus[0], n, c.cpus)
+        print(f"  n_envs {n}: " + (r["error"] if "error" in r else f"{r['iter_steps_per_s']:.0f} steps/s, "
+              f"{r['device_used_gb']:.1f} GB, overflow {r['health']['overflow']}"), flush=True)
+        if "error" in r:
+            break
+        rate = r["iter_steps_per_s"]
+        best = n if best is None or rate > res["sweep"][best]["iter_steps_per_s"] else best
+        if prev is not None and rate < (1 + c.min_gain) * prev:
+            break
+        prev = rate
+    if best is None:
+        sys.exit("no successful measurement")
+    res["best_n_envs"] = best
+    res["cpu_points"] = {p: res["sweep"][best] if p == c.cpus else run(f"cpus{p}_{best}", gpus[0], best, p)
+                         for p in c.cpu_points}
+    res["video"] = run(f"video_{best}", gpus[0], best, c.cpus, ["--video", "--split", "0", "--iters", "1"])
+    if len(gpus) >= 2 and not refused(gpus[:2], c.idle_max_mem_mb):
+        wait_for_room(c)
+        jobs = [start(c, out, f"proxy_gpu{g}", g, c.cpus, [f"n_envs={best}"], [], systemd) for g in gpus[:2]]
+        res["proxy"] = {g: finish(c, j) for g, j in zip(gpus[:2], jobs)}
+    write_results(res, out)
+
+
+def write_results(res: dict, out: Path) -> None:
+    """results.json and table.md (sweep, core points, proxy, estimates for target_steps)."""
+    from hydra import compose, initialize_config_dir
+    with initialize_config_dir(str(REPO / "configs"), version_base="1.3"):
+        pre = compose("config", [f"+experiment={res['config']['preset']}"])
+    cfg = OmegaConf.create({"target_steps": res["config"]["target_steps"], "viz_every": pre.viz_every})
+    video = res.get("video") if "error" not in res.get("video", {"error": 1}) else {}
+    rows = ["| setting | n_envs | rollout steps/s | update s | iteration steps/s | GPU GB | overflow | est. h |",
+            "|---|---|---|---|---|---|---|---|"]
+    named = [(f"sweep {n}", r) for n, r in res["sweep"].items()] + [(f"{p} cores", r) for p, r in
+             res["cpu_points"].items()] + [(f"proxy gpu {g}", r) for g, r in res.get("proxy", {}).items()]
+    for name, r in named:
+        if "error" in r:
+            rows.append(f"| {name} | | error: {r['error'][:80]} | | | | | |")
+            continue
+        r["estimate"] = estimate(r | {"video": video.get("video")}, cfg)
+        upd = sum(r["update_s"]) / len(r["update_s"])
+        rows.append(f"| {name} | {r['n_envs']} | {r['rollout_steps_per_s']:.0f} | {upd:.2f}"
+                    f" | {r['iter_steps_per_s']:.0f} | {r['device_used_gb']:.1f} | {r['health']['overflow']} | "
+                    f"{r['estimate']['total_h']:.2f} |")
+    (out / "results.json").write_text(json.dumps(res, indent=1))
+    (out / "table.md").write_text(f"target {cfg.target_steps:.0e} env steps, videos every {cfg.viz_every} "
+                                  "iterations included\n\n" + "\n".join(rows) + "\n")
+    print("\n".join(rows), flush=True)
+
+
+if __name__ == "__main__":
+    main()

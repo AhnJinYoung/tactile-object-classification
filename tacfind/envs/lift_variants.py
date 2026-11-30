@@ -17,6 +17,7 @@ from tacfind.envs import ycb
 from tacfind.envs.bin_env import REPO, plain
 from tacfind.envs.grasp_check import LiftTrial
 from tacfind.envs.objects import catalogue_object
+from tacfind.proc import set_title
 
 VARIANTS = REPO / "configs" / "diagnostics" / "lift_variants.yaml"
 OUT = REPO / "runs" / "dev" / "objects" / "lift.json"
@@ -97,6 +98,7 @@ if __name__ == "__main__":
     parser.add_argument("--workers", type=int, default=4)
     parser.add_argument("--only", default="", help="comma-separated catalogue names (default: all)")
     args = parser.parse_args()
+    set_title("lift_variants")
     env = plain(OmegaConf.load(REPO / "configs" / "env" / "bin.yaml"))
     env.randomize.enabled = False
     lv = OmegaConf.load(VARIANTS)

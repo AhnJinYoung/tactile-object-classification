@@ -25,6 +25,7 @@ from tacfind.envs.bin_env import REPO, BinEnv  # noqa: E402
 from tacfind.envs.explorer import Explorer  # noqa: E402
 from tacfind.envs.render import WorldRenderer, caption  # noqa: E402
 from tacfind.envs.scene import ROBOT  # noqa: E402
+from tacfind.proc import set_title  # noqa: E402
 from tacfind.train.logger import RunLogger  # noqa: E402
 from tacfind.train.stages import parse_stages  # noqa: E402
 from tacfind.train.trainer import Trainer  # noqa: E402
@@ -168,6 +169,7 @@ def main() -> None:
     ap.add_argument("--out", default=str(REPO / "runs" / "dev" / "collector_preview"))
     ap.add_argument("overrides", nargs="*", help="config overrides, e.g. +experiment=collector n_envs=4096")
     args = ap.parse_args()
+    set_title("preview")
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     with initialize_config_dir(str(REPO / "configs"), version_base="1.3"):

@@ -14,6 +14,7 @@ defaults:
   - override hydra/job_logging: stdout  # console only: no log file in the working directory
 
 name: dev        # run name -> runs/<timestamp>_<name>/
+proc_name: ${name}   # process title in ps / top / nvidia-smi, plus $TACFIND_PROC_SUFFIX (tacfind/proc.py)
 seed: 0
 device: auto     # auto = cuda when available, else cpu
 history: 30      # H: past steps seen by the spatial-temporal encoder and kept in the tactile point cloud
