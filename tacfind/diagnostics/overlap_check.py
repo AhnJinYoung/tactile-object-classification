@@ -15,7 +15,6 @@ import time
 import numpy as np
 import torch
 from omegaconf import OmegaConf
-from scipy.spatial import ConvexHull
 
 import tacfind.envs.bin_env as bin_env
 from tacfind.envs.bin_env import N_ARM, REPO, BinEnv
@@ -55,18 +54,34 @@ def make_env(opts: dict, n: int, seed: int = 0, sets: np.ndarray | None = None) 
         bin_env.draw_sets = draw
 
 
+def hull_of(m, mesh: int) -> tuple[np.ndarray, np.ndarray]:
+    """MuJoCo's own convex hull of a mesh (`mesh_graph`): vertices (V, 3) and outward face planes (F, 4), mesh frame."""
+    adr = int(m.mesh_graphadr[mesh])
+    if adr < 0:
+        raise ValueError("no hull data")
+    g, v0 = m.mesh_graph[adr:], m.mesh_vert[m.mesh_vertadr[mesh]:m.mesh_vertadr[mesh] + m.mesh_vertnum[mesh]]
+    nv, nf = int(g[0]), int(g[1])
+    vid = g[2 + nv:2 + 2 * nv]
+    faces = g[2 + 3 * nv + 3 * nf:2 + 3 * nv + 6 * nf].reshape(nf, 3)
+    v, (a, b, c) = v0[vid].astype(np.float64), v0[faces].astype(np.float64).transpose(1, 0, 2)
+    n = np.cross(b - a, c - a)
+    area = np.linalg.norm(n, axis=1)
+    keep = area > 1e-6 * area.max()  # sliver faces have no reliable normal (their neighbours bound the hull)
+    n, a = n[keep] / area[keep, None], a[keep]
+    n *= np.sign(((a - v.mean(0)) * n).sum(1, keepdims=True) + 1e-12)  # outward
+    return v, np.concatenate([n, -(n * a).sum(1, keepdims=True)], 1)
+
+
 def hulls(m, geoms) -> tuple[torch.Tensor, torch.Tensor]:
     """Convex hulls of mesh geoms in their geom frames: vertices (G, V, 3) (padded by repeating) and face planes
     (G, F, 4) [outward normal, offset] (padded by a never-binding plane)."""
     vs, es = [], []
     for g in geoms:
-        mid = int(m.geom_dataid[g])
-        v = m.mesh_vert[m.mesh_vertadr[mid]:m.mesh_vertadr[mid] + m.mesh_vertnum[mid]].astype(np.float64)
         try:
-            h = ConvexHull(v)
-            vs.append(v[h.vertices]), es.append(h.equations)
-        except Exception:  # a degenerate placeholder mesh (unused hull slot): never overlaps
-            vs.append(v[:1]), es.append(np.array([[0.0, 0.0, 0.0, 1.0]]))
+            v, e = hull_of(m, int(m.geom_dataid[g]))
+            vs.append(v), es.append(e)
+        except (ValueError, IndexError):  # a placeholder mesh without hull (unused hull slot): never overlaps
+            vs.append(np.zeros((1, 3))), es.append(np.array([[0.0, 0.0, 0.0, 1.0]]))
     V, F = max(len(v) for v in vs), max(len(e) for e in es)
     vp = np.stack([np.concatenate([v, np.repeat(v[:1], V - len(v), 0)]) for v in vs])
     ep = np.stack([np.concatenate([e, np.tile([0, 0, 0, -1e3], (F - len(e), 1))]) for e in es])
