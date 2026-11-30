@@ -33,10 +33,14 @@ _Updated after every change or finished experiment. Last update: 2026-11-30._
 
 ### Ongoing
 
-- **What:** v5 dry run and launch on 4 H100 (4096 worlds each, 954 iterations = 500 M env steps).
-- **Why:** First privileged run: does the policy find objects and lift them when it knows where they are?
-- **Predicted outcomes (predictions):** new-touch reward from the first iterations; first carried lifts within
-  ~50 M steps; small lifts before full 10 cm successes.
+- **What:** v5 is running on 4 H100 (GPUs 0-3, 4096 worlds each, 954 iterations = 500 M env steps), run
+  `20261130-131105_v5_teacher_touch_lift`, commit bde7b51. Dry run before it (measured, 10 iterations,
+  5.2 M steps): ~60 k env steps/s, no bad or overflowed worlds, nothing carried or lifted with the hand still after
+  reset (GPU check, 1024 worlds), privileged input finite; new-touch reward per step rose from 1.2e-4 to 1.2e-3,
+  objects touched per episode 0.003 -> 0.44, lift reward small but non-zero (rare carried moments).
+- **Why:** First privileged run: does the policy touch objects and lift them when it knows where they are?
+- **Predicted outcomes (predictions):** new-touch reward and objects touched keep rising; first sustained carried
+  lifts within ~50 M steps; small lifts long before full 10 cm successes.
 
 ### Future works
 
