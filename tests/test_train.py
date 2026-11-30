@@ -299,7 +299,8 @@ def test_collector_preset(tmp_path):
         assert key in rows[-1], key
     assert {f"lift_obj/{o.family}" for o in tr.env.split_objects} <= set(rows[-1])
     assert (logger.dir / "figures" / "lift_per_object.png").is_file()
-    (video,) = (logger.dir / "videos").glob("collector_*.mp4")
+    (video,) = [v for v in (logger.dir / "videos").glob("collector_*.mp4") if not v.stem.endswith("_field")]
+    assert len(list((logger.dir / "videos").glob("collector_*_field.mp4"))) == 1  # the many-robot field view too
     frame = imageio.get_reader(video).get_data(0)
     w, h = cfg.env.render.view_size
     assert frame.shape[1] == 3 * w and frame.shape[0] > h  # overview, side, hand side by side, caption below

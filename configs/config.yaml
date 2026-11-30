@@ -20,6 +20,8 @@ device: auto     # auto = cuda when available, else cpu
 gpus: null       # data-parallel run on these GPU indices, one worker each, e.g. [0,1,2,3] (tacfind/train/dist.py);
                  # an iteration is then n_envs x rollout_steps x workers global env steps. null: one process
 worker_caps: {cpus: 16, mem_gb: 64, total_cpus: 128, total_mem_gb: 512}   # per worker / all our jobs (proc.py)
+stall_timeout: 900   # s without an iteration (or a collective) before a data-parallel worker dumps its stacks
+                     # and exits, so a stuck run frees its GPUs (dist.py)
 history: 30      # H: past steps seen by the spatial-temporal encoder and kept in the tactile point cloud
 description: ""  # one line: what this run changes and why (shown in summary.json and the report)
 runs_dir: runs  # run directories are created under this path (relative to the repository root)
@@ -52,7 +54,9 @@ init_from: null        # checkpoint file or run directory (-> ckpt/last.pt) whos
 run_stages: null       # run only these stages of the scheme, e.g. [encoder_ppo,policy_ppo] (null = all)
 max_iters: null        # cap on every stage's iterations (smoke tests)
 log_every: 1           # iterations between metrics.jsonl rows
-ckpt_every: 100        # iterations between ckpt/last.pt saves (and at the end of each stage)
+ckpt_every: 100        # iterations between ckpt/last.pt (weights) + a numbered copy, and at each stage end
+ckpt_latest_every: 10  # iterations between ckpt/latest.pt (full state for resume: train/checkpoint.py)
+resume: null           # run directory to continue in place (raise train.stages.<s>.iters to extend it)
 viz_every: 50          # iterations between rollout videos and curves.png (and at the end of each stage)
 viz_steps: 200         # env steps per video (10 s at 20 Hz; may span several iterations)
 viz_world: 0           # world rendered in the videos (and first shown by the live view)

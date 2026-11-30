@@ -9,12 +9,15 @@ stops the others when one fails. Workers join the process group in `init` (NCCL 
 logs (metrics summed / averaged over the workers), renders videos from its own env and saves checkpoints.
 """
 
+import faulthandler
 import os
 import signal
 import socket
 import subprocess
 import sys
+import threading
 import time
+from datetime import timedelta
 
 import torch
 import torch.distributed as tdist
@@ -22,20 +25,66 @@ import torch.distributed as tdist
 from tacfind.proc import capped_argv, capped_env, refused, set_slice_caps, systemd_ok
 
 
+STOP = False  # set by Ctrl-C / SIGTERM (`request_stop`); the run stops after the current iteration
+
+
+class Stopped(Exception):
+    """The run was paused on request; ckpt/latest.pt holds its state."""
+
+
+def request_stop(*_) -> None:
+    """Signal handler: finish the current iteration, save, stop (a second signal stops at once)."""
+    global STOP
+    if STOP:
+        raise KeyboardInterrupt
+    STOP = True
+
+
+def should_stop(world: int) -> bool:
+    """True on every worker once any worker got a stop request (one tiny all-reduce per iteration)."""
+    return bool(reduce_dict({"stop": float(STOP)}, world, False)["stop"] > 0) if world > 1 else STOP
+
+
 def rank_world() -> tuple[int, int]:
     """(rank, number of workers) of this process from the launcher's environment ((0, 1) when run alone)."""
     return int(os.environ.get("RANK", 0)), int(os.environ.get("WORLD_SIZE", 1))
 
 
-def init(device: torch.device) -> tuple[int, int]:
-    """Join the worker group (once) and return (rank, number of workers)."""
+_beat = [time.time()]
+
+
+def beat() -> None:
+    """Progress heartbeat of this worker (once per iteration)."""
+    _beat[0] = time.time()
+
+
+def start_watchdog(stall_s: float) -> None:
+    """A worker that makes no progress for `stall_s` seconds dumps every thread's Python stack to its log and exits
+    with code 3 (the launcher then stops the others): a stuck run never holds its GPUs silently. `kill -USR1 <pid>`
+    dumps the stacks on demand."""
+    faulthandler.register(signal.SIGUSR1, all_threads=True)
+
+    def watch() -> None:
+        while True:
+            time.sleep(min(30.0, stall_s / 4))
+            if time.time() - _beat[0] > stall_s:
+                print(f"[watchdog] rank {rank_world()[0]}: no progress for {stall_s:.0f} s; stacks:", flush=True)
+                faulthandler.dump_traceback(all_threads=True)
+                os._exit(3)
+
+    threading.Thread(target=watch, daemon=True, name="watchdog").start()
+
+
+def init(device: torch.device, stall_s: float = 900.0) -> tuple[int, int]:
+    """Join the worker group (once; collectives time out after `stall_s`) and return (rank, number of workers)."""
     rank, world = rank_world()
     if world > 1 and not tdist.is_initialized():
         cuda = device.type == "cuda"
         if cuda:  # the worker sees only its own GPU
             torch.cuda.set_device(device.index or 0)
-        tdist.init_process_group("nccl" if cuda else "gloo",
+        tdist.init_process_group("nccl" if cuda else "gloo", timeout=timedelta(seconds=stall_s),
                                  device_id=torch.device("cuda", device.index or 0) if cuda else None)
+        start_watchdog(stall_s)
     return rank, world
 
 
@@ -132,7 +181,7 @@ def spawn(argv: list[str], gpus: list[int], caps, max_idle_mb: float = 500.0) ->
         if not stopping and any(p.poll() not in (None, 0) for p in procs):  # the others would wait for it forever
             print("[launcher] a worker failed: stopping the others", flush=True)
             stop()
-        if stopping and time.time() - stopping[0] > 60:  # a worker stuck in a collective with a dead peer
+        if stopping and time.time() - stopping[0] > 300:  # stuck (a collective with a dead peer): kill
             for p in procs:
                 if p.poll() is None:
                     os.killpg(p.pid, signal.SIGKILL)

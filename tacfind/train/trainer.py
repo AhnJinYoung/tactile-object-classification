@@ -19,6 +19,7 @@ from tacfind.envs.bin_env import BinEnv
 from tacfind.envs.explorer import Explorer
 from tacfind.networks.model import Percept, TacFind
 from tacfind.train import dist
+from tacfind.train.checkpoint import load_resume, save_state
 from tacfind.train.logger import RunLogger, gpu_mem_gb, rates, to_floats
 from tacfind.train.losses import chamfer_loss, confidence_loss, contrastive_loss, ppo_loss, uniformity_loss
 from tacfind.train.rollout import Rollout, gae
@@ -57,14 +58,17 @@ class Trainer:
     def __init__(self, cfg: DictConfig, logger: RunLogger | None, split: str = "train"):
         self.cfg, self.log = cfg, logger
         device = torch.device(resolve_device(cfg.device))
-        self.rank, self.world = dist.init(device)
+        self.rank, self.world = dist.init(device, cfg.stall_timeout)
         seed = cfg.seed + self.rank  # each worker its own env and sampling streams
         torch.manual_seed(seed)
         self.env = env = BinEnv(cfg.env, cfg.n_envs, cfg.history, str(device), seed, split)
         self.dev, self.N, self.T, self.H = env.device, cfg.n_envs, cfg.rollout_steps, cfg.history
         self.explorer = Explorer(env, seed)
         self.model = TacFind(cfg, env.spec).to(self.dev)
-        if cfg.init_from:
+        self.resumed = load_resume(cfg.resume, self.dev) if cfg.resume else None  # pause / resume, checkpoint.py
+        if self.resumed:
+            self.model.load_state_dict(self.resumed["model"])
+        elif cfg.init_from:
             self.model.load_state_dict(load_checkpoint(cfg.init_from, self.dev)["model"])
         if self.world > 1:
             dist.broadcast_module(self.model)
@@ -77,6 +81,7 @@ class Trainer:
         self._store_obs(self.T + self.H - 1, self.obs, None)  # the "next" slot: `advance` moves it to step 0
         self.ep_ret, self.ep_len = torch.zeros(self.N, device=self.dev), torch.zeros(self.N, device=self.dev)
         self.env_steps, self.clip, self.deterministic, self.recompute = 0, None, False, (True, True)
+        self.env_steps = self.resumed["env_steps"] if self.resumed else 0
         self.augment = cfg.loss.augment_rotate  # off in evaluation
         self.live = None
         if cfg.live_port is not None:  # spectate world viz_world in the browser (see tacfind/viz/live.py)
@@ -93,18 +98,38 @@ class Trainer:
     # ------------------------------------------------------------------------------------------------ stages --
     def run(self) -> None:
         """Run every selected stage of the training scheme."""
-        cfg = self.cfg
-        for stage in parse_stages(cfg.train, self.model, cfg.optim, cfg.run_stages, cfg.max_iters):
-            self.run_stage(stage)
+        cfg, r = self.cfg, self.resumed
+        stages = parse_stages(cfg.train, self.model, cfg.optim, cfg.run_stages, cfg.max_iters)
+        names = [s.name for s in stages]
+        for k, stage in enumerate(stages):
+            if r and k < names.index(r["stage"]):
+                continue  # finished before the pause
+            start = r["iter"] + 1 if r and stage.name == r["stage"] else 0
+            self.run_stage(stage, start, r["optim"] if r and stage.name == r["stage"] else None)
 
-    def run_stage(self, stage: Stage) -> None:
-        """Collect / update for `stage.iters` iterations; checkpoint, video and curves at the end."""
+    def run_stage(self, stage: Stage, start: int = 0, optim_state: dict | None = None) -> None:
+        """Collect / update for iterations start..stage.iters-1; checkpoints, video and curves along the way. Ctrl-C
+        or SIGTERM saves ckpt/latest.pt (the last finished iteration) before stopping."""
         cfg, model = self.cfg, self.model
         params = model.set_trainable(stage.train)
         opt = torch.optim.Adam(params, lr=stage.lr)
-        self.recompute = (overlaps(stage.train, ["touch_encoder"]), overlaps(stage.train, matcher_inputs(model)))
+        if optim_state is not None:
+            opt.load_state_dict(optim_state)
+        try:
+            self._iterations(stage, start, opt, params)
+        except KeyboardInterrupt:
+            if self.log:
+                self.save_latest(stage, self.done_iter, opt)
+                print(f"stopped: ckpt/latest.pt holds iteration {self.done_iter}, step {self.env_steps}", flush=True)
+            raise
+
+    def _iterations(self, stage: Stage, start: int, opt: torch.optim.Optimizer, params: list) -> None:
+        cfg = self.cfg
+        self.recompute = (overlaps(stage.train, ["touch_encoder"]), overlaps(stage.train, matcher_inputs(self.model)))
         clip_start = max(0, stage.iters - math.ceil(cfg.viz_steps / self.T))  # the last clip ends with the stage
-        for it in range(stage.iters):
+        self.done_iter = start - 1
+        for it in range(start, stage.iters):
+            dist.beat()
             if self.log and self.clip is None and (it % cfg.viz_every == 0 or it == clip_start):
                 self.clip = Clip(self.env, cfg.viz_world, self.log.dir / "videos" / f"{stage.name}_{it:05d}.mp4",
                                  cfg.viz_steps)
@@ -113,12 +138,21 @@ class Trainer:
             t1 = time.time()
             upd = self.update(stage, opt, params)
             self.env_steps += self.N * self.T * self.world  # global env steps
+            self.done_iter = it
             if it % cfg.log_every == 0 or it == stage.iters - 1:  # every worker: the metrics are reduced
                 self._log(stage, it, roll, upd, t1 - t0, time.time() - t0)
             if self.log and (it + 1) % cfg.ckpt_every == 0:
                 self.save("last", stage, it)
+                self.save(f"{stage.name}_{it + 1:06d}", stage, it)  # numbered weights at the coarse interval
+            if self.log and ((it + 1) % cfg.ckpt_latest_every == 0 or it == stage.iters - 1):
+                self.save_latest(stage, it, opt)
             if self.log and it % cfg.viz_every == 0 and it < stage.iters - 1:  # the last iteration plots below
                 self._plot()
+            if dist.should_stop(self.world) and it < stage.iters - 1:  # pause: every worker after this iteration
+                if self.log:
+                    self.save_latest(stage, it, opt)
+                    self._plot()
+                raise dist.Stopped(f"paused after iteration {it}, step {self.env_steps}: resume=<this run dir>")
         self._finish_clip()
         if self.log:
             self.save(stage.name, stage, stage.iters - 1)
@@ -139,6 +173,11 @@ class Trainer:
             self.env.sim.pool.shutdown()
         dist.close()
 
+    def save_latest(self, stage: Stage, it: int, opt: torch.optim.Optimizer) -> None:
+        """ckpt/latest.pt: everything a resume needs (checkpoint.py), written atomically."""
+        save_state(self.log.dir / "ckpt" / "latest.pt", model=self.model.state_dict(), optim=opt.state_dict(),
+                   stage=stage.name, iter=it, env_steps=self.env_steps, time=self.log.elapsed())
+
     def save(self, tag: str, stage: Stage, it: int) -> None:
         """ckpt/<tag>.pt: model weights and where training stood."""
         torch.save({"model": self.model.state_dict(), "stage": stage.name, "iter": it, "env_steps": self.env_steps},
@@ -146,7 +185,7 @@ class Trainer:
 
     def _log(self, stage: Stage, it: int, roll: dict, upd: dict, t_roll: float, t_iter: float) -> None:
         """Metrics of the iteration over all workers (rollout sums added, means and losses averaged); rank 0 writes."""
-        counts = ("episodes", "ret", "success", "wrong", "len")  # summed over workers; other rollout terms averaged
+        counts = ("episodes", "ret", "ret2", "success", "wrong", "len")  # summed over workers; other terms averaged
         roll = dist.reduce_dict({k: v for k, v in roll.items() if k in counts}, self.world, False) | dist.reduce_dict(
             {k: v for k, v in roll.items() if k not in counts}, self.world, True)
         scalars = rates(roll) | dist.reduce_dict(upd, self.world, True)
@@ -202,8 +241,8 @@ class Trainer:
         self.model.eval()
         self.buf.advance()
         code = self.model.encode_target(self.clouds) if (policy or self.clip) and not self.model.blind else None
-        s = {k: torch.zeros((), device=self.dev) for k in ("episodes", "ret", "success", "wrong", "len", "contact",
-                                                           "touch_target")}
+        s = {k: torch.zeros((), device=self.dev) for k in ("episodes", "ret", "ret2", "success", "wrong", "len",
+                                                           "contact", "touch_target")}
         out = {}
         for t in range(self.T):
             out = self._act_all(t, code) if policy else {}
@@ -220,6 +259,7 @@ class Trainer:
             self.ep_len += 1
             s["episodes"] += done.sum()
             s["ret"] += (self.ep_ret * done).sum()
+            s["ret2"] += (self.ep_ret.square() * done).sum()  # spread of the episode returns
             s["len"] += (self.ep_len * done).sum()
             s["success"] += info["success"].sum()
             s["wrong"] += (info["wrong_pick"] & ~info["success"]).sum()

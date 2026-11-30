@@ -53,20 +53,38 @@ class RunLogger:
     """Writes one run directory.
 
     Args:
-        cfg: resolved root config (keys name, description, runs_dir, wandb).
+        cfg: resolved root config (keys name, description, runs_dir, wandb, resume).
         meta: extra summary fields (choices, overrides, kind, ...).
+        resume_at: with `cfg.resume`: continue that run directory after global env step `resume_at` (rows logged
+            after it are dropped, so the step axis stays continuous; the clock continues from the saved time).
+        resume_time: elapsed run time at the resumed checkpoint, s (None: the last kept row's).
     """
 
-    def __init__(self, cfg: DictConfig, meta: dict | None = None):
-        self.dir = make_run_dir(REPO / cfg.runs_dir, cfg.name)
-        for sub in ("videos", "figures", "ckpt"):
-            (self.dir / sub).mkdir()
-        OmegaConf.save(cfg, self.dir / "config.yaml", resolve=True)
+    def __init__(self, cfg: DictConfig, meta: dict | None = None, resume_at: int | None = None,
+                 resume_time: float | None = None):
+        if cfg.get("resume"):
+            from tacfind.train.checkpoint import run_dir
+            self.dir = run_dir(cfg.resume)
+            rows = [json.loads(line) for line in (self.dir / "metrics.jsonl").read_text().splitlines() if line]
+            self.records = [r for r in rows if r["step"] <= resume_at]
+            (self.dir / "metrics.jsonl").write_text("".join(json.dumps(r) + "\n" for r in self.records))
+            n = len(list(self.dir.glob("config_resume*.yaml")))
+            OmegaConf.save(cfg, self.dir / f"config_resume{n + 1}.yaml", resolve=True)  # what changed on resume
+            self.t0 = time.time() - (resume_time if resume_time is not None else
+                                     (self.records[-1]["time"] if self.records else 0.0))
+            old = json.loads((self.dir / "summary.json").read_text())
+            self.summary = old | {"status": "running", "end_time": None, **(meta or {}),
+                                  "resumes": old.get("resumes", 0) + 1}
+        else:
+            self.dir = make_run_dir(REPO / cfg.runs_dir, cfg.name)
+            for sub in ("videos", "figures", "ckpt"):
+                (self.dir / sub).mkdir()
+            OmegaConf.save(cfg, self.dir / "config.yaml", resolve=True)
+            self.t0, self.records = time.time(), []
+            self.summary = {"status": "running", "name": cfg.name, "description": cfg.get("description", ""),
+                            "start_time": datetime.now().isoformat(timespec="seconds"), "end_time": None,
+                            "run_dir": self.dir.name, **(meta or {}), "stages": {}}
         git_state(self.dir)
-        self.t0, self.records = time.time(), []
-        self.summary = {"status": "running", "name": cfg.name, "description": cfg.get("description", ""),
-                        "start_time": datetime.now().isoformat(timespec="seconds"), "end_time": None,
-                        "run_dir": self.dir.name, **(meta or {}), "stages": {}}
         from torch.utils.tensorboard import SummaryWriter
         self.tb = SummaryWriter(str(self.dir / "tb"))
         self.wandb = None
@@ -75,6 +93,10 @@ class RunLogger:
             self.wandb = wandb.init(project=cfg.wandb.project, entity=cfg.wandb.entity, name=self.dir.name,
                                     dir=str(self.dir), config=OmegaConf.to_container(cfg, resolve=True))
         self.write_summary()
+
+    def elapsed(self) -> float:
+        """Run time so far, s (continues across resumes)."""
+        return time.time() - self.t0
 
     def write_summary(self, **fields) -> None:
         """Update and atomically rewrite summary.json."""
@@ -129,6 +151,7 @@ def rates(s: dict) -> dict:
     success rate (episodes that ended with an object lifted and held)."""
     n, steps = s["episodes"], s["steps"]
     out = {"rollout/return": s["ret"] / n, "rollout/success_rate": s["success"] / n,
+           "rollout/return_std": (s["ret2"] / n - (s["ret"] / n) ** 2).clamp(min=0).sqrt() if "ret2" in s else n * 0,
            "rollout/wrong_pick_rate": s["wrong"] / n, "rollout/episode_len": s["len"] / n,
            "rollout/episodes": n, "rollout/contact_frac": s["contact"] / steps,
            "rollout/touch_target_frac": s["touch_target"] / steps}

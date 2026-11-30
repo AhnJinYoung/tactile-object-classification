@@ -6,6 +6,7 @@
 """
 
 import os
+import signal
 import sys
 
 os.environ.setdefault("MUJOCO_GL", "egl")  # headless rendering of the videos; must precede the mujoco import
@@ -16,6 +17,7 @@ from omegaconf import DictConfig  # noqa: E402
 
 from tacfind.proc import set_title  # noqa: E402
 from tacfind.train import dist  # noqa: E402
+from tacfind.train.checkpoint import load_resume  # noqa: E402
 from tacfind.train.logger import RunLogger  # noqa: E402
 from tacfind.train.trainer import Trainer  # noqa: E402
 
@@ -30,14 +32,19 @@ def train(cfg: DictConfig, choices: dict | None = None, overrides: list[str] | N
     """
     set_title(cfg.proc_name)
     rank, _ = dist.rank_world()
-    logger = RunLogger(cfg, {"kind": "train", "choices": choices or {}, "overrides": overrides or [],
-                             "gpus": list(cfg.gpus or [])}) if rank == 0 else None
+    r = load_resume(cfg.resume, "cpu") if cfg.resume else None
+    meta = {"kind": "train", "choices": choices or {}, "overrides": overrides or [], "gpus": list(cfg.gpus or [])}
+    logger = RunLogger(cfg, meta, r and r["env_steps"], r and r["time"]) if rank == 0 else None
     trainer = None
     try:
         trainer = Trainer(cfg, logger)
         trainer.run()
         if logger:
             logger.close("done")
+    except dist.Stopped as stop:
+        if logger:
+            logger.close("paused")
+        print(stop, flush=True)
     except BaseException:
         if logger:
             logger.close("failed")
@@ -55,6 +62,8 @@ def main(cfg: DictConfig) -> None:
     if cfg.gpus and len(cfg.gpus) > 1 and "RANK" not in os.environ:  # the launcher of a data-parallel run
         set_title(cfg.proc_name)
         sys.exit(dist.spawn(sys.argv, list(cfg.gpus), cfg.worker_caps))
+    signal.signal(signal.SIGINT, dist.request_stop)  # pause cleanly: finish the iteration, save latest.pt
+    signal.signal(signal.SIGTERM, dist.request_stop)
     hc = HydraConfig.get()
     choices = {k: v for k, v in hc.runtime.choices.items() if not k.startswith("hydra")}
     train(cfg, {"experiment": None} | choices, list(hc.overrides.task))
