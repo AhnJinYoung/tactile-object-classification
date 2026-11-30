@@ -19,9 +19,11 @@ above are then unchanged):
     sense_mode    "novel": no per-step sense; instead w_new_point per object surface point felt for the first time in
                   the episode and w_new_object per object touched for the first time (`novelty.py`)
     new_cell      w_new_cell per table cell a fingertip visits for the first time in the episode
-Every mode logs the episode's coverage (mean fraction of surface points felt per touched object) and the number of
-objects touched ("ep/..." fields, averaged over finished episodes by the trainer).
-Success: a held object with
+    overforce     w_overforce (<= 0) x the force above `pad_force_limit` on each pad plus the hand-link (non-pad)
+                  object contact force above `link_force_limit`, N; `pad_force_max`: a pad above it ends the episode
+Every mode also logs physical validity per step ("m/..."): the share of pad readings above 30 N and 50 N and of
+hand-object contacts deeper than 5 mm and 10 mm; and per finished episode ("ep/...") the coverage (mean fraction of
+surface points felt per touched object) and the number of objects touched. Success: a held object with
 h >= lift_height for `hold_time` s; the world then resets. The reset is a truncation for PPO (bootstrapped with the
 value, like the time-out), so ending an episode early by succeeding never costs the policy its per-step rewards.
 """
@@ -53,6 +55,13 @@ class CollectTask:
         self.novel = getattr(c, "sense_mode", "per_step") == "novel"
         self.novelty = Novelty(env)
         self.obj_episodes, self.obj_success = z(len(env.clouds)), z(len(env.clouds))  # per library object, see `count`
+        if hasattr(env, "mjm"):  # hand and object geoms, for the hand-link forces and the penetration depths
+            m, t = env.mjm, lambda x: torch.tensor(x, device=env.device)  # noqa: E731
+            body = [m.body(int(b)).name for b in m.geom_bodyid]
+            hit = t((m.geom_contype | m.geom_conaffinity) > 0)
+            self.hand = t([b.startswith("hand/") for b in body]) & hit
+            self.link = self.hand & ~t([m.geom(g).name.endswith("_elastomer") for g in range(m.ngeom)])
+            self.obj = t([b.startswith("obj") for b in body]) & hit
 
     def reset(self, mask: torch.Tensor) -> None:
         """Clear the counters of the worlds in `mask` (N,) at their episode start."""
@@ -87,7 +96,7 @@ class CollectTask:
         self.hold = torch.where(held & (h >= c.lift_height), self.hold + 1, 0)
         done_k = self.hold >= self.hold_steps
         success = done_k.any(1)
-        sense = r["valid"].any(1)
+        sense = touch.any(2).any(1)  # an object, not the table (pads may feel it: `tactile_table`)
         nov = self.novelty(r)
         per_step = 0.0 if self.novel else c.w_sense  # novel mode: pay new points / objects instead (below)
         terms = {"r/sense": per_step * self._budget("sense", sense, self.sense_cap).float(),
@@ -106,14 +115,40 @@ class CollectTask:
             terms["r/new_cell"] = c.w_new_cell * nov["new_cells"].float()
         if getattr(c, "w_success", 0.0):
             terms["r/success"] = c.w_success * success.float()
+        raw = r["force_raw"] if "force_raw" in r else r["slot_force"].sum(-1)  # unclipped pad force (N, 5), N
+        link, metrics = self._physical(r, raw)
+        if getattr(c, "w_overforce", 0.0):
+            excess = (raw - c.pad_force_limit).clamp(min=0).sum(1) + (link - c.link_force_limit).clamp(min=0)
+            terms["r/overforce"] = c.w_overforce * excess
         done = success | info["timeout"]
+        terminal = (raw > c.pad_force_max).any(1) if getattr(c, "pad_force_max", None) else torch.zeros_like(done)
+        done = done | terminal
         lib_active = env.lib_of(env.active)
         lifted = torch.where(success, lib_active.gather(1, done_k.float().argmax(1, keepdim=True))[:, 0], -1)
         self.count(done, lib_active, lifted)
         reward = sum(terms.values())
         episode = {"ep/coverage_frac": nov["coverage"] * done, "ep/objects_touched": nov["objects"].float() * done}
-        return reward, done, terms | episode | {"sense": sense, "grab": held.any(1), "success": success,
-                                                "lifted": lifted}
+        flags = {"terminal": terminal, "sense": sense, "grab": held.any(1), "success": success, "lifted": lifted}
+        return reward, done, terms | episode | metrics | flags
+
+    def _physical(self, r: dict, raw: torch.Tensor) -> tuple[torch.Tensor, dict]:
+        """Hand-link (non-pad) object contact force per world (N,), N, and the per-step validity metrics ("m/...":
+        share of pad readings above 30 / 50 N, share of hand-object contacts deeper than 5 / 10 mm)."""
+        env, ones = self.env, torch.ones(self.env.n, device=self.env.device)
+        valid = r["valid"]
+        metrics = {f"m/pad_force_over_{f}n": ((raw > f) & valid).sum() / valid.sum().clamp(min=1) * ones
+                   for f in (30, 50)}
+        link = torch.zeros(env.n, device=env.device)
+        if hasattr(self, "hand"):
+            cc = env.sim.contacts()
+            g = cc["geom"]
+            pair = cc["valid"] & ((self.hand[g[:, 0]] & self.obj[g[:, 1]]) | (self.hand[g[:, 1]] & self.obj[g[:, 0]]))
+            depth = (-cc["dist"]).clamp(min=0) * pair
+            for mm in (5, 10):
+                metrics[f"m/penetration_over_{mm}mm"] = (depth > mm / 1000).sum() / pair.sum().clamp(min=1) * ones
+            is_link = pair & (self.link[g[:, 0]] | self.link[g[:, 1]])
+            link.index_add_(0, cc["world"], cc["force"][:, 0].clamp(min=0) * is_link)
+        return link, metrics
 
     def count(self, done: torch.Tensor, lib_active: torch.Tensor, lifted: torch.Tensor) -> None:
         """Per library object: finished episodes it was in, and those that ended with it lifted (no host sync)."""

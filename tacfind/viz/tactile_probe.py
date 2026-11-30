@@ -83,7 +83,7 @@ class Recorder:
     def __call__(self, phase: int) -> None:
         w, axes = self.world, np.stack([p["axes"] for p in self.pads])  # (5, 3, 3)
         c, r = w.contacts(), self.tactile.read(w, self.slot, 1)
-        sel, pad_first, pad, _ = self.tactile.select(w, c, self.slot)
+        sel, pad_first, pad, _, _ = self.tactile.select(w, c, self.slot)
         g = c["geom"]
         hand, obj = self.hand_geom[g], self.obj_geom[g]  # (C, 2)
         hand_obj = (hand[:, 0] & obj[:, 1]) | (hand[:, 1] & obj[:, 0])

@@ -34,11 +34,16 @@ class Tactile:
         device: simulation device.
         pad_only: keep only contacts within the pad's bounding box.
         pad_margin: growth of that box, m.
+        table: pads also feel the table (`tactile_table`): its contacts add to the pad wrench, flag, point and
+            normal like an object's, but never to the per-object fields (labels, rewards).
+        force_clip: the reported pad force saturates at this magnitude, N (the real sensor's range; None: no limit);
+            "force_raw" keeps the unclipped magnitude.
     """
 
     def __init__(self, model: mujoco.MjModel, threshold: float, device: torch.device, pad_only: bool = True,
-                 pad_margin: float = 0.002):
-        self.threshold, self.pad_only = threshold, pad_only
+                 pad_margin: float = 0.002, table: bool = False, force_clip: float | None = None):
+        self.threshold, self.pad_only, self.force_clip = threshold, pad_only, force_clip
+        self.table = model.geom("table").id if table else -1
         tip_of_geom, obj_of_geom = torch.full((model.ngeom,), -1), torch.full((model.ngeom,), -1)
         self.tip_body = torch.tensor([model.body(f"{HAND}right_{f}_DP").id for f in FINGERS])
         for g in range(model.ngeom):
@@ -67,21 +72,25 @@ class Tactile:
             sim: the backend. c: its `contacts()` (C contacts). obj_slot: (N, n_objects) as in `read`.
 
         Returns:
-            sel (C,) bool kept contacts; pad_first (C,) bool the pad is geom0; pad (C,) long finger index;
-            slot (C,) long object slot (clamped to >= 0 where not kept).
+            sel (C,) bool kept pad-object contacts; pad_first (C,) bool the pad is geom0; pad (C,) long finger index;
+            slot (C,) long object slot (clamped to >= 0 where not kept); table (C,) bool kept pad-table contacts.
         """
-        tip, obj = self.tip_of_geom[c["geom"]], self.obj_of_geom[c["geom"]]  # (C, 2)
-        pad_first = (tip[:, 0] >= 0) & (obj[:, 1] >= 0)
-        sel = c["valid"] & (pad_first | ((tip[:, 1] >= 0) & (obj[:, 0] >= 0)))
+        g = c["geom"]
+        tip, obj = self.tip_of_geom[g], self.obj_of_geom[g]  # (C, 2)
+        obj = torch.where(g == self.table, -2, obj)  # the table: an object for the pads only (-2), if enabled
+        pad_first = (tip[:, 0] >= 0) & (obj[:, 1] != -1)
+        sel = c["valid"] & (pad_first | ((tip[:, 1] >= 0) & (obj[:, 0] != -1)))
         i = torch.where(pad_first, tip[:, 0], tip[:, 1]).clamp(min=0)
         j = torch.where(pad_first, obj[:, 1], obj[:, 0]).clamp(min=0)
-        slot = obj_slot[c["world"], j]
+        table = torch.where(pad_first, obj[:, 1], obj[:, 0]) == -2
+        slot = torch.where(table, -1, obj_slot[c["world"], j])
         if self.pad_only:  # contact point in the distal-phalanx frame must lie in the pad box
             body = self.tip_body[i]
             local = torch.einsum("cji,cj->ci", sim.xmat[c["world"], body], c["pos"] - sim.xpos[c["world"], body])
             sel &= ((local >= self.pad_box[i, 0]) & (local <= self.pad_box[i, 1])).all(1)
+        table &= sel
         sel &= slot >= 0
-        return sel, pad_first, i, slot.clamp(min=0)
+        return sel, pad_first, i, slot.clamp(min=0), table
 
     def read(self, sim, obj_slot: torch.Tensor, n_slots: int, threshold: torch.Tensor | None = None,
              noise: float = 0.0, gen: torch.Generator | None = None) -> dict:
@@ -99,12 +108,14 @@ class Tactile:
             dict (rows = fingers thumb..pinky): "wrench_tip" / "wrench_base" (N, 5, 6) pad force N and moment about the
             pad centre N m; "point_tip" / "point_base" (N, 5, 3) force-weighted contact point m (tip frame relative to
             the pad centre); "normal_tip" / "normal_base" (N, 5, 3) outward unit normal of the touched object; "force"
-            (N, 5) N; "valid" (N, 5) bool (force >= threshold); "slot" (N, 5) long (-1 if invalid); "slot_force"
+            (N, 5) N (clipped at `force_clip`; "force_raw" unclipped); "valid" (N, 5) bool (force >= threshold);
+            "slot" (N, 5) long (-1 if invalid); "slot_force"
             (N, 5, K) N; "slot_point" (N, 5, K, 3) force-weighted contact point per object, base frame m.
             Invalid pads read zero.
         """
         c, n = sim.contacts(), sim.nworld
-        sel, pad_first, i, slot = self.select(sim, c, obj_slot)
+        sel_obj, pad_first, i, slot, table = self.select(sim, c, obj_slot)
+        sel = sel_obj | table  # the pad wrench, flag, point and normal include the table (if it is felt)
         sign = torch.where(pad_first, -1.0, 1.0)[:, None] * sel[:, None]  # +: the pad is geom1; 0: not a pad contact
         f_base = sign * torch.einsum("cji,cj->ci", c["frame"], c["force"])  # force on the pad, base frame
         normal = sign * c["frame"][:, 0]  # contact normal points from geom0 to geom1: here away from the object
@@ -122,8 +133,12 @@ class Tactile:
         acc = acc.view(n, N_TIPS, 7)
         pair = pad * n_slots + slot
         per_pair = torch.cat([fn[:, None], fn[:, None] * c["pos"], f_base.norm(dim=1, keepdim=True)], 1)
+        per_pair = per_pair * sel_obj[:, None]  # objects only (not the table)
         acc_slot = scat(per_pair, pair, n * N_TIPS * n_slots).view(n, N_TIPS, n_slots, 5)
-        mag = force.norm(dim=-1)
+        mag = raw = force.norm(dim=-1)
+        if self.force_clip is not None:  # the real sensor saturates: scale the wrench down to the range
+            scale = (self.force_clip / mag.clamp(min=1e-9)).clamp(max=1.0)[..., None]
+            force, moment, mag = force * scale, moment * scale, mag.clamp(max=self.force_clip)
         thr = self.threshold if threshold is None else threshold[:, None]
         valid = (mag >= thr) & (acc[..., 0] > 0)  # a reading needs a real contact, not noise alone
         v3 = valid[..., None]
@@ -140,6 +155,7 @@ class Tactile:
             "normal_tip": to_tip(normal_base),
             "normal_base": normal_base,
             "force": mag,
+            "force_raw": raw,
             "valid": valid,
             "slot": torch.where(valid, slot_force.argmax(-1), -1),
             "slot_force": slot_force,

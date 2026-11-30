@@ -92,7 +92,8 @@ class BinEnv:
         self.world_objs = torch.as_tensor(world_objs, device=dev)
         self.clouds = torch.as_tensor(np.stack([o.cloud for o in lib]), device=dev)  # (n_lib, N_pts, 6)
         self.lib_ids = self.lib_ids.to(dev)
-        self.tactile = Tactile(self.mjm, cfg.force_threshold, dev, cfg.pad_only, cfg.pad_margin)
+        self.tactile = Tactile(self.mjm, cfg.force_threshold, dev, cfg.pad_only, cfg.pad_margin,
+                               getattr(cfg, "tactile_table", False), getattr(cfg, "pad_force_clip", None))
         self.gen = torch.Generator(dev).manual_seed(seed)
         self._init_constants()
         self.spec = EnvSpec(obs_dim=sum(GROUP_SIZES[g] for g in cfg.obs_groups), act_dim=N_ARM + N_HAND,
@@ -159,6 +160,8 @@ class BinEnv:
     def reset(self) -> dict:
         """Reset all worlds. Returns the batched first observation (see `step`)."""
         self._reset(torch.ones(self.n, dtype=torch.bool, device=self.device))
+        if getattr(self.cfg, "stagger_start", False):  # random episode phases: resets spread over the rollouts
+            self.t = torch.randint(0, self.max_steps, (self.n,), generator=self.gen, device=self.device)
         return self._obs(self._read(), first=torch.ones_like(self.t, dtype=torch.bool))
 
     def step(self, action: torch.Tensor) -> tuple[dict, torch.Tensor, torch.Tensor, dict]:
@@ -183,6 +186,9 @@ class BinEnv:
         q = self.sim.qpos[:, self.qadr]
         target = torch.clamp(self.q_target + action * self.step_size, self.q_lo, self.q_hi)
         self.q_target = torch.clamp(target, q - self.lead, q + self.lead)
+        if getattr(self.cfg, "arm_force_limit", None):  # the hand presses harder than the limit: hold the arm still
+            over = self.flange_force().norm(dim=1) > self.cfg.arm_force_limit
+            self.q_target[:, :N_ARM] = torch.where(over[:, None], q[:, :N_ARM], self.q_target[:, :N_ARM])
         self.sim.set_ctrl(self.q_target)
         self.sim.set_xfrc(self.xfrc_park + self.xfrc_extra)
         self.sim.step(self.cfg.substeps)
@@ -192,7 +198,7 @@ class BinEnv:
         info, n_dropped = self._labels(r)
         if self.task:  # collect: any object, no target; every episode end is bootstrapped (see collect.py)
             reward, done, extra = self.task(r, info, action, self.prev_action)
-            info |= extra | {"wrong_pick": torch.zeros_like(done), "trunc": done}
+            info |= extra | {"wrong_pick": torch.zeros_like(done), "trunc": done & ~extra["terminal"]}
         else:
             w = self.cfg.reward
             tz = self.sim.xpos[torch.arange(self.n, device=self.device), self.obj_body[self.active_target()], 2]
@@ -219,6 +225,12 @@ class BinEnv:
         obs = self._obs(r, first=done)
         obs["o"], obs["pts"] = torch.nan_to_num(obs["o"]), torch.nan_to_num(obs["pts"])  # never pass a NaN on
         return obs, reward.float(), done, info
+
+    def flange_force(self) -> torch.Tensor:
+        """(N, 3) contact force on the hand at the flange F/T sensor, flange frame, N (hand weight compensated)."""
+        mg = self.hand_mass * self.gravity
+        rot = self.sim.site_xmat[:, self.flange_site]  # (N, 3, 3)
+        return self.sim.sensordata[:, self.sens_force:self.sens_force + 3] + mg @ rot
 
     def active_target(self) -> torch.Tensor:
         """(N,) long object body index j of each world's target."""

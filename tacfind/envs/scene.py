@@ -220,7 +220,7 @@ def build_scene(cfg, root: Path, objects: list[LibObject], textured: bool = Fals
     if slots is None:
         for j, obj in enumerate(objects):
             add_object(spec, j, obj, root, textured)
-        return spec.compile()
+        return contact_preset(spec.compile(), cfg)
     assert all(o.mesh for o in objects), "the slot model needs YCB (mesh) objects"
     add_null_mesh(spec)
     for o, obj in enumerate(objects):
@@ -238,4 +238,19 @@ def build_scene(cfg, root: Path, objects: list[LibObject], textured: bool = Fals
                                     pos=[cfg.table.edge_x - cfg.table.size[0] / 2, 0, cfg.floor_z - 0.3])
     if field:
         add_table_legs(spec, cfg)
-    return spec.compile()
+    return contact_preset(spec.compile(), cfg)
+
+
+def contact_preset(m: mujoco.MjModel, cfg) -> mujoco.MjModel:
+    """`contact: stiff`: shorter contact time constants (dampratio 1) for every colliding geom: the pads
+    (`contact_stiff.pad`) and everything else, hand links, object hulls, table (`contact_stiff.rigid`). MuJoCo's
+    contact stiffness scales with 1 / timeconst^2 and with the colliding bodies' mass, so the default 0.02 s (0.06 s on
+    the Sharpa pads) let light objects and the pads overlap by up to centimetres under the arm's force. `soft`: the
+    MJCF values. Returns `m`."""
+    if getattr(cfg, "contact", "soft") != "stiff":
+        return m
+    for g in range(m.ngeom):
+        if m.geom_contype[g] or m.geom_conaffinity[g]:
+            pad = m.geom(g).name.endswith("_elastomer")
+            m.geom_solref[g] = (cfg.contact_stiff.pad if pad else cfg.contact_stiff.rigid, 1.0)
+    return m

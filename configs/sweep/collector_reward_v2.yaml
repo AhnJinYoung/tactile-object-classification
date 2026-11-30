@@ -1,0 +1,17 @@
+# Reward variants, generation 2, 100 M env steps each, one GPU each, on top of the physical-validity preset:
+#   python scripts/launch.py collector_reward_v2 --gpus 0,1,2,3 --exclusive --cpus 16 --mem-gb 64
+# Preset (common): stiff contacts, arm force limit 40 N at the flange, overforce penalty (pads > 30 N, hand links
+# > 50 N), pad force observed clipped at 30 N, staggered episode starts, pads feel the table.
+# P0 old reward (sense / grab / lift); P1 sense budget + success bonus + lower noise; P2 = P1 + ladder;
+# P3 novelty (new points / objects / table cells) + success bonus + lower noise.
+common: [+experiment=collector, n_envs=4096, train.stages.collector.iters=763, viz_every=48, ckpt_every=48,
+         ckpt_latest_every=10, stall_timeout=900, env.render.field.enabled=false, wandb.enabled=false,
+         env.contact=stiff, env.arm_force_limit=40.0, env.collect.w_overforce=-0.02, env.pad_force_clip=30.0,
+         env.stagger_start=true, env.tactile_table=true]
+runs:
+  - [name=collector_p0]
+  - [name=collector_p1, env.collect.sense_budget=1.0, env.collect.w_success=20.0, policy.init_log_std=-1.0]
+  - [name=collector_p2, env.collect.sense_budget=1.0, env.collect.w_success=20.0, policy.init_log_std=-1.0,
+     env.collect.w_multi=0.1, env.collect.w_oppose=0.3, env.collect.ladder_budget=1.0]
+  - [name=collector_p3, env.collect.sense_mode=novel, env.collect.w_new_cell=0.02, env.collect.w_success=20.0,
+     policy.init_log_std=-1.0]

@@ -269,6 +269,8 @@ class Trainer:
             s["touch_target"] += info["touch_target"].float().mean()
             for k in [k for k in info if k.startswith("r/")] + ["grab"] * ("grab" in info):  # collect task terms
                 s[k] = s.get(k, 0.0) + info[k].float().mean()
+            for k in [k for k in info if k.startswith("m/")]:  # physical validity, per step
+                s[k] = s.get(k, 0.0) + info[k].float().mean()
             for k in [k for k in info if k.startswith("ep/")]:  # per finished episode (zero for the others)
                 s[k] = s.get(k, 0.0) + info[k].float().sum()
             self.ep_ret, self.ep_len = self.ep_ret * ~done, self.ep_len * ~done

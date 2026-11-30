@@ -89,6 +89,12 @@ force_threshold: 0.2           # N; weaker contacts read as no contact (the real
 # a fingertip sensor collects the contacts of its distal phalanx (elastomer pad + phalanx hull), see tactile.py
 pad_only: true                 # keep only contacts inside the pad's bounding box (the real sensor senses on the pad)
 pad_margin: 0.002              # growth of that box, m
+tactile_table: false           # true: pads also feel the table (wrench, flag, point, normal; never object labels)
+pad_force_clip: null           # N: the reported pad force saturates here (real sensor range 30 N); null: no limit
+contact: soft                  # soft: MJCF contact time constants (pads 0.06 s, rest 0.02 s) | stiff: contact_stiff
+contact_stiff: {rigid: 0.004, pad: 0.012}   # s; stiff preset (2 x the 2 ms step at the shortest, MuJoCo's guideline)
+arm_force_limit: null          # N at the flange F/T sensor; above it the arm targets hold the current pose (null: off)
+stagger_start: false           # true: the first reset gives every world a random episode phase
 
 # --- observation o_t: concatenation of these groups (all available on the real robot) -----------------------------
 # group        size  meaning (normalisation)                                       real-hardware source
@@ -152,6 +158,10 @@ collect:                       # task collect: per-step weights, sense < lift < 
   w_new_cell: 0.0              # per table cell a fingertip visits for the first time (pad centre below cell_height)
   cell_size: 0.05              # m, grid over the object zone + 5 cm
   cell_height: 0.02            # m above the table top
+  w_overforce: 0.0             # (<= 0) x N above the limits below, per step (0: off)
+  pad_force_limit: 30.0        # N per pad (the real sensor's range)
+  link_force_limit: 50.0       # N, hand-link (non-pad) contact force on objects, per world
+  pad_force_max: null          # N: a pad above it ends the episode as a failure (Sharpa's 50 N max load); null: off
 
 # --- rendering ----------------------------------------------------------------------------------------------------
 render:

@@ -158,6 +158,7 @@ def rates(s: dict) -> dict:
     if "grab" in s:  # collect task: mean reward per step of each term, fraction of steps holding an object
         out |= {f"reward/{k[2:]}": v / steps for k, v in s.items() if k.startswith("r/")}
         out |= {f"rollout/{k[3:]}": v / n for k, v in s.items() if k.startswith("ep/")}  # per finished episode
+        out |= {f"rollout/{k[2:]}": v / steps for k, v in s.items() if k.startswith("m/")}  # physical validity
         out["rollout/grab_frac"] = s["grab"] / steps
     return out
 
