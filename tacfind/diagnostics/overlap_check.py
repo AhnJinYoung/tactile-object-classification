@@ -22,6 +22,7 @@ from tacfind.envs.bin_env import N_ARM, REPO, BinEnv
 from tacfind.envs.explorer import Explorer, hand_points
 from tacfind.envs.ik import tilt_rotation
 from tacfind.envs.objects import build_library, split_indices
+from tacfind.proc import set_title
 
 OUT = REPO / "runs" / "dev" / "v4" / "overlap_check"
 OBJECTS = ["flat_screwdriver", "fork", "large_marker", "a_marbles", "dice", "sponge", "tennis_ball", "mug"]
@@ -292,6 +293,7 @@ def main() -> None:
     ap.add_argument("--steps", type=int, default=300)
     ap.add_argument("--skip-press", action="store_true")
     args = ap.parse_args()
+    set_title("v4_check")
     OUT.mkdir(parents=True, exist_ok=True)
     opts, res = SETTINGS[args.setting], {"setting": SETTINGS[args.setting]}
     if not args.skip_press:
