@@ -32,7 +32,10 @@ def init(device: torch.device) -> tuple[int, int]:
     rank, world = rank_world()
     if world > 1 and not tdist.is_initialized():
         cuda = device.type == "cuda"
-        tdist.init_process_group("nccl" if cuda else "gloo", device_id=device if cuda else None)
+        if cuda:  # the worker sees only its own GPU
+            torch.cuda.set_device(device.index or 0)
+        tdist.init_process_group("nccl" if cuda else "gloo",
+                                 device_id=torch.device("cuda", device.index or 0) if cuda else None)
     return rank, world
 
 
