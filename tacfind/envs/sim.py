@@ -91,6 +91,7 @@ class CpuSim:
 
         Returns:
             dict of tensors over contacts C: "world" (C,) long, "geom" (C, 2) long, "pos" (C, 3) base frame m,
+            "dist" (C,) signed distance m (negative: penetration),
             "frame" (C, 3, 3) rows = normal (geom0 -> geom1), tangents, "force" (C, 3) N in the contact frame (force of
             geom0 on geom1), "valid" (C,) bool.
         """
@@ -101,11 +102,12 @@ class CpuSim:
             for c in range(n):  # elliptic cones: efc_force holds [normal, tangent1, tangent2] directly
                 adr = d.contact.efc_address[c]
                 f[c] = d.efc_force[adr:adr + 3] if adr >= 0 else 0.0
-            rows.append((np.full(n, w), d.contact.geom[:n], d.contact.pos[:n], d.contact.frame[:n].reshape(n, 3, 3), f))
-        world, geom, pos, frame, force = (np.concatenate(x) for x in zip(*rows))
+            rows.append((np.full(n, w), d.contact.geom[:n], d.contact.pos[:n], d.contact.frame[:n].reshape(n, 3, 3), f,
+                         d.contact.dist[:n]))
+        world, geom, pos, frame, force, dist = (np.concatenate(x) for x in zip(*rows))
         t = lambda x, dt=torch.float32: torch.as_tensor(np.ascontiguousarray(x), dtype=dt)
         return {"world": t(world, torch.long), "geom": t(geom, torch.long), "pos": t(pos), "frame": t(frame),
-                "force": t(force), "valid": torch.ones(len(world), dtype=torch.bool)}
+                "force": t(force), "dist": t(dist), "valid": torch.ones(len(world), dtype=torch.bool)}
 
     def health(self) -> dict:
         """Buffer use (CPU MuJoCo grows its buffers itself): largest contact and constraint counts of any world."""
@@ -237,7 +239,8 @@ class WarpSim:
         v = valid[:, None]
         return {"world": world.clamp(min=0), "geom": t(c.geom).long().clamp(min=0),
                 "pos": torch.where(v, t(c.pos), 0.0), "frame": torch.where(v[..., None], t(c.frame), 0.0),
-                "force": torch.where(valid_force, force, 0.0), "valid": valid}  # padding rows zeroed: may be stale
+                "force": torch.where(valid_force, force, 0.0), "dist": torch.where(valid, t(c.dist), 0.0),
+                "valid": valid}  # padding rows zeroed: may be stale
 
     def health(self) -> dict:
         """Buffer use and solver effort after the last step (host sync: for checks and logs, not every tick).

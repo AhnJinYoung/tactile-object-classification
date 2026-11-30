@@ -74,6 +74,8 @@ data for later perception training; it is not a finished manipulation policy. Co
   last {cfg['history']} steps. Action: 28 joint-target increments (6 arm, 22 hand) at 20 Hz.
 - Reward per step: sense {c['w_sense']}, grab {c['w_grab']} (thumb + another pad on one object for {c['grab_time']} s,
   off the table), lift {c['w_lift']} x min(height / {c['lift_height']} m, 1). Simulation: MuJoCo Warp, 40 YCB objects.
+- Note: checkpoints up to step 103 M came from a run with faulty object contacts (32 of the 40 objects collided
+  with single-point contacts; fixed in commit history on 2026-11-30); do not draw conclusions from them.
 - Files: `latest.pt` (newest; with `optim` when saved by a resumable run), `checkpoints/step_<N>M.pt`, `config.yaml`,
   `metrics.jsonl`, `curves.png`. Load with `torch.load(path)["model"]` into `tacfind.networks.model.TacFind`.
 """

@@ -24,7 +24,7 @@ FINGERS = ("thumb", "index", "middle", "ring", "pinky")
 ARM_JOINTS = ("shoulder_pan", "shoulder_lift", "elbow", "wrist_1", "wrist_2", "wrist_3")
 # Collision bitmasks (contact iff contype_a & conaffinity_b or contype_b & conaffinity_a): robot-robot contacts are
 # off (saves the costly finger mesh-mesh tests), everything else collides.
-ROBOT, STATIC, OBJECT = 1, 2, 4
+ROBOT, STATIC, OBJECT, HULL_HOLDER = 1, 2, 4, 8
 GEOM_TYPE = {
     "box": mujoco.mjtGeom.mjGEOM_BOX,
     "cylinder": mujoco.mjtGeom.mjGEOM_CYLINDER,
@@ -190,7 +190,7 @@ def add_null_mesh(spec: mujoco.MjSpec) -> None:
 
 
 def build_scene(cfg, root: Path, objects: list[LibObject], textured: bool = False,
-                slots: int | None = None, field: bool = False) -> mujoco.MjModel:
+                slots: int | None = None, field: bool = False, hull_holders: bool = True) -> mujoco.MjModel:
     """Compile the scene model.
 
     Args:
@@ -201,6 +201,7 @@ def build_scene(cfg, root: Path, objects: list[LibObject], textured: bool = Fals
         textured: add the YCB textures (render-only model: same bodies, joints and geoms, so a physics qpos fits it).
         slots: K slot bodies (YCB objects only), or None for the plain layout.
         field: render-only extras of the many-robot field view (`add_table`; offscreen buffer `render.field.size`).
+        hull_holders: slot model: keep every library hull's convex-hull data (False only to show the old fault).
 
     Returns:
         The compiled model: robot joints first (6 arm, 22 hand), then one free joint per object body.
@@ -223,6 +224,13 @@ def build_scene(cfg, root: Path, objects: list[LibObject], textured: bool = Fals
         add_object_assets(spec, f"lib{o}", obj, root, textured)
     for j in range(slots):
         add_object(spec, j, objects[j % len(objects)], root, textured, f"lib{j % len(objects)}", MAX_HULLS)
+    # MuJoCo builds a mesh's convex-hull data (graph, polygons) only for meshes that a colliding geom uses; without it
+    # a mesh swapped into a slot collides with one point and the wrong depth (objects sank ~5 mm into the table and
+    # more under the hand). One geom per library hull, in a collision class nothing collides with, keeps it.
+    for o, obj in enumerate(objects if hull_holders else []):
+        for k in range(len(list((root / ycb.MESH_DIR / obj.mesh).glob("textured_coacd_*.stl")))):
+            spec.worldbody.add_geom(type=mujoco.mjtGeom.mjGEOM_MESH, meshname=f"lib{o}_hull{k}", group=5,
+                                    contype=HULL_HOLDER, conaffinity=0, pos=[0, 0, -50], rgba=[0, 0, 0, 0])
     if field:
         add_table_legs(spec, cfg)
     return spec.compile()
