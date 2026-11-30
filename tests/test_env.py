@@ -92,7 +92,7 @@ def test_reset_worlds_and_perturb(env):
     body = int(env.obj_body[env.active[2, 0]])
     z0 = float(env.sim.xpos[2, body, 2])
     wrench = torch.zeros(env.mjm.nbody, 6)
-    wrench[body, 2] = 2 * float(env.obj_weight[env.active[2, 0]])  # twice the weight: rises at about 1 g
+    wrench[body, 2] = 2 * float(env.randomizer.mass[2, body] * 9.81)  # twice the weight: rises at about 1 g
     env.perturb(2, wrench)
     for _ in range(2):  # 0.1 s: ~5 cm, still inside the bin (leaving it would end the episode)
         env.step(torch.zeros(N, 28))
@@ -119,7 +119,7 @@ def test_domain_randomisation_per_world(env):
     env.reset()
     body = env.obj_body
     masses = torch.stack([torch.as_tensor(m.body_mass[body.numpy()]) for m in env.sim.models])  # (N, n_obj)
-    nominal = torch.as_tensor(env.mjm.body_mass[body.numpy()])
+    nominal = env.randomizer.mass0[:, body].double()  # each world's own objects
     lo, hi = env.cfg.randomize.mass_scale
     assert ((masses / nominal >= lo - 1e-6) & (masses / nominal <= hi + 1e-6)).all()
     assert not torch.allclose(masses[0], masses[1])  # each world draws its own
