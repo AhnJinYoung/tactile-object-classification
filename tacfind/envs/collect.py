@@ -9,7 +9,14 @@ object the hand is on. Per control step, with the weights of `env.collect` (sens
                                              `held_clearance` above the table (a pinch on a resting object: sense only)
     lift  = w_lift * min(h / lift_height, 1) h = height of the held object's lowest point above the table (the highest
                                              held object if several), m
-plus the existing action-rate term `env.reward.action_rate` (0 by default). Success: a held object with
+plus the existing action-rate term `env.reward.action_rate` (0 by default). Options, all off by default (the terms
+above are then unchanged):
+    sense_budget  sense is paid only for the first `sense_budget` s of pad contact per episode
+    multi / oppose  a ladder between touch and grab, the higher rung only, never with grab, each paid for at most
+                  `ladder_budget` s per episode: w_multi when >= 2 pads touch one object, w_oppose when the thumb pad
+                  and another pad touch one object (resting on the table or not)
+    success       w_success once, at the step the lift succeeds (kept by the truncation bootstrap below)
+Success: a held object with
 h >= lift_height for `hold_time` s; the world then resets. The reset is a truncation for PPO (bootstrapped with the
 value, like the time-out), so ending an episode early by succeeding never costs the policy its per-step rewards.
 """
@@ -32,12 +39,24 @@ class CollectTask:
         self.grab_steps, self.hold_steps = max(1, round(c.grab_time / dt)), max(1, round(c.hold_time / dt))
         z = lambda *s: torch.zeros(*s, dtype=torch.long, device=env.device)
         self.pinch, self.hold = z(env.n, env.k), z(env.n, env.k)  # consecutive steps pinched / lifted while held
+        steps = lambda sec: None if sec is None else max(1, round(sec / dt))  # noqa: E731
+        self.sense_cap = steps(getattr(c, "sense_budget", None))
+        self.ladder_cap = steps(getattr(c, "ladder_budget", None))
+        self.paid = {k: z(env.n) for k in ("sense", "multi", "oppose")}  # steps paid this episode (the budgets)
         self.obj_episodes, self.obj_success = z(len(env.clouds)), z(len(env.clouds))  # per library object, see `count`
 
     def reset(self, mask: torch.Tensor) -> None:
         """Clear the counters of the worlds in `mask` (N,) at their episode start."""
         self.pinch = torch.where(mask[:, None], 0, self.pinch)
         self.hold = torch.where(mask[:, None], 0, self.hold)
+        for k, v in self.paid.items():
+            self.paid[k] = torch.where(mask, 0, v)
+
+    def _budget(self, key: str, on: torch.Tensor, cap: int | None) -> torch.Tensor:
+        """`on` (N,) limited to the first `cap` paid steps of the episode (no limit when cap is None)."""
+        pay = on if cap is None else on & (self.paid[key] < cap)
+        self.paid[key] += pay.long()
+        return pay
 
     def __call__(self, r: dict, info: dict, action: torch.Tensor,
                  prev_action: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, dict]:
@@ -59,9 +78,17 @@ class CollectTask:
         done_k = self.hold >= self.hold_steps
         success = done_k.any(1)
         sense = r["valid"].any(1)
-        terms = {"r/sense": c.w_sense * sense.float(), "r/grab": c.w_grab * held.any(1).float(),
+        terms = {"r/sense": c.w_sense * self._budget("sense", sense, self.sense_cap).float(),
+                 "r/grab": c.w_grab * held.any(1).float(),
                  "r/lift": c.w_lift * ((h / c.lift_height).clamp(0, 1) * held).amax(1),
                  "r/action_rate": self.w_rate * (action - prev_action).square().mean(1)}
+        if getattr(c, "w_multi", 0.0) or getattr(c, "w_oppose", 0.0):  # the ladder: higher rung only, never with grab
+            oppose = (touch[:, 0] & touch[:, 1:].any(1) & env.slot_valid).any(1) & ~held.any(1)
+            multi = ((touch.sum(1) >= 2) & env.slot_valid).any(1) & ~held.any(1) & ~oppose
+            terms["r/oppose"] = c.w_oppose * self._budget("oppose", oppose, self.ladder_cap).float()
+            terms["r/multi"] = c.w_multi * self._budget("multi", multi, self.ladder_cap).float()
+        if getattr(c, "w_success", 0.0):
+            terms["r/success"] = c.w_success * success.float()
         done = success | info["timeout"]
         lib_active = env.lib_of(env.active)
         lifted = torch.where(success, lib_active.gather(1, done_k.float().argmax(1, keepdim=True))[:, 0], -1)

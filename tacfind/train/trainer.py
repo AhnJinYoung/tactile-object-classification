@@ -395,7 +395,8 @@ class Trainer:
             pol, val, kl = ppo_loss(dist.log_prob(st["action"]).sum(-1), st["logp"],
                                     (adv - adv.mean()) / (adv.std() + 1e-8), value, ret, cfg.ppo.clip)
             ent = dist.entropy().sum(-1).mean()
-            terms |= {"loss/policy": pol, "loss/value": val, "ppo/entropy": ent, "ppo/kl": kl}
+            terms |= {"loss/policy": pol, "loss/value": val, "ppo/entropy": ent, "ppo/kl": kl,
+                      "ppo/action_std": dist.stddev.mean()}
             total = total + L["ppo"] * (pol + cfg.ppo.value_coef * val - cfg.ppo.entropy_coef * ent)
         if perception or st:
             conf = p.conf.detach()

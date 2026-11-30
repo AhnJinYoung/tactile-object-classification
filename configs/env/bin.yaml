@@ -138,6 +138,12 @@ collect:                       # task collect: per-step weights, sense < lift < 
                                # object earns only sense)
   lift_height: 0.10            # m: success height of the held object's lowest point above the table ...
   hold_time: 0.5               # ... held this long, s; then the world resets
+  # options (null / 0 = off: the terms above unchanged); see envs/collect.py
+  sense_budget: null           # s of paid pad contact per episode
+  w_multi: 0.0                 # >= 2 pads on one object (ladder, higher rung only, not with grab)
+  w_oppose: 0.0                # thumb pad + another pad on one object, on the table or not (ladder)
+  ladder_budget: null          # s paid per episode for each ladder rung
+  w_success: 0.0               # once, when the lift succeeds
 
 # --- rendering ----------------------------------------------------------------------------------------------------
 render:

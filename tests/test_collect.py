@@ -87,3 +87,42 @@ def test_a_pinch_on_a_resting_object_is_not_held():
     for _ in range(4):
         reward, _, out = task(reading({(0, 0): [0, 1]}), info, a, a)
     assert not out["grab"].any() and torch.allclose(reward, torch.tensor([0.05, 0.0]))  # sense only
+
+
+def options(**kw):
+    """The fake env with reward options set (dt = 0.05 s: a 0.1 s budget is 2 steps)."""
+    env = fake_env()
+    for k, v in kw.items():
+        setattr(env.cfg.collect, k, v)
+    return env
+
+
+def test_sense_budget_stops_paying():
+    task = CollectTask(options(sense_budget=0.1))
+    a, info = torch.zeros(N, 28), {"height": torch.zeros(N, K), "timeout": torch.zeros(N, dtype=torch.bool)}
+    r = reading({(0, 0): [1], (1, 0): [1]})
+    paid = [round(task(r, info, a, a)[2]["r/sense"][0].item(), 6) for _ in range(4)]
+    assert paid == [0.05, 0.05, 0.0, 0.0]  # 2 steps, then nothing until the episode restarts
+    task.reset(torch.tensor([True, False]))
+    assert torch.allclose(task(r, info, a, a)[2]["r/sense"], torch.tensor([0.05, 0.0]))
+
+
+def test_ladder_pays_the_higher_rung_within_its_budget():
+    task = CollectTask(options(w_multi=0.1, w_oppose=0.3, ladder_budget=0.1, grab_time=10.0))
+    a, info = torch.zeros(N, 28), {"height": torch.zeros(N, K), "timeout": torch.zeros(N, dtype=torch.bool)}
+    r = reading({(0, 0): [0, 1], (1, 0): [1, 2]})  # world 0: thumb + index (oppose); world 1: index + middle (multi)
+    out = [task(r, info, a, a)[2] for _ in range(3)]
+    assert torch.allclose(torch.stack([o["r/oppose"] for o in out]), torch.tensor([[0.3, 0.0], [0.3, 0.0], [0, 0]]))
+    assert torch.allclose(torch.stack([o["r/multi"] for o in out]), torch.tensor([[0.0, 0.1], [0.0, 0.1], [0, 0]]))
+
+
+def test_success_bonus_once_and_defaults_unchanged():
+    plain_task, bonus = CollectTask(fake_env()), CollectTask(options(w_success=20.0))
+    a = torch.zeros(N, 28)
+    info = {"height": torch.tensor([[0.0, 0.12, 0.0], [0.0, 0.0, 0.0]]), "timeout": torch.zeros(N, dtype=torch.bool)}
+    r = reading({(0, 1): [0, 1]})
+    for _ in range(4):
+        r0, d0, o0 = plain_task(r, info, a, a)
+        r1, d1, o1 = bonus(r, info, a, a)
+    assert d0.tolist() == d1.tolist() == [True, False] and "r/success" not in o0  # the default logs no new term
+    assert torch.allclose(r1 - r0, torch.tensor([20.0, 0.0])) and o1["r/success"].tolist() == [20.0, 0.0]
