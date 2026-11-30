@@ -1,13 +1,14 @@
-"""GPU smoke test: world-count sweep, host-core data point, two-GPU proxy and the wall-time estimate of a long run.
+"""GPU smoke test: world-count sweep, host-core data point, multi-GPU scaling proxy and the wall time of a long run.
 
     python scripts/smoketest.py --gpus 0          # sweep + core points on GPU 0
-    python scripts/smoketest.py --gpus 0,1        # also the two-process proxy on GPUs 0 and 1 (both must be idle)
+    python scripts/smoketest.py --gpus 0,1        # also the scaling proxy on GPUs 0 and 1 (both must be idle)
+    python scripts/smoketest.py --scaling-only --n-envs 16384 --gpus 0,1,2,3   # only the scaling proxy, 1..4 GPUs
     python scripts/smoketest.py --dry-cpu         # no GPU: parse the config, build a tiny CPU env, one iteration
 Settings: `configs/diagnostics/gpu_smoketest.yaml`. Each measurement is `python -m tacfind.train.bench` in its own
 capped process (`scripts/capped.py`). A GPU with another process or memory in use is refused (and the reason
-printed); while the machine is short of RAM or saturated the test waits. The two-process proxy runs two independent
-trainings at once: the upper bound of data-parallel two-GPU training before gradient synchronisation, not a real
-two-GPU mode. Results: <out>/results.json and <out>/table.md.
+printed); while the machine is short of RAM or saturated the test waits. The scaling proxy runs k = 1, 2, ... N
+independent trainings at once, one per GPU: the upper bound of data-parallel k-GPU training before gradient
+synchronisation, not a real multi-GPU mode. Results: <out>/results.json and <out>/table.md.
 """
 
 import argparse
@@ -81,10 +82,37 @@ def estimate(r: dict, cfg) -> dict:
             "total_h": (iters * r["iter_s"] + viz) / 3600}
 
 
+def scaling(c, gpus: list[int], n: int, out: Path, systemd: bool) -> dict:
+    """k = 1 .. len(gpus) independent measurements started together on gpus[:k] at n_envs = n.
+
+    Returns:
+        {k: {"procs": {gpu: measurement}, "total_steps_per_s", "min_frac_of_solo" (slowest process / k = 1)}}.
+    """
+    res, solo = {}, None
+    for k in range(1, len(gpus) + 1):
+        if refused(gpus[:k], c.idle_max_mem_mb):
+            print(f"GPUs {gpus[:k]} are no longer all idle: scaling stopped", flush=True)
+            break
+        wait_for_room(c)
+        jobs = [start(c, out, f"scale{k}_gpu{g}", g, c.cpus, [f"n_envs={n}"], [], systemd) for g in gpus[:k]]
+        procs = {g: finish(c, j) for g, j in zip(gpus[:k], jobs)}
+        rates = [r["iter_steps_per_s"] for r in procs.values() if "error" not in r]
+        solo = solo or (rates[0] if rates else None)
+        res[k] = {"procs": procs, "total_steps_per_s": sum(rates),
+                  "min_frac_of_solo": min(rates) / solo if rates and solo else None}
+        print(f"  {k} GPU(s): total {sum(rates):.0f} steps/s, per process "
+              + ", ".join(f"{x:.0f}" for x in rates), flush=True)
+        if len(rates) < k:
+            break
+    return res
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--gpus", default="", help="comma-separated GPU indices (the first one runs the sweep)")
     ap.add_argument("--dry-cpu", action="store_true", help="CPU only: tiny env, one iteration, no GPU check")
+    ap.add_argument("--scaling-only", action="store_true", help="only the scaling proxy at --n-envs")
+    ap.add_argument("--n-envs", type=int, default=None, help="worlds per process of --scaling-only")
     args = ap.parse_args()
     set_title("gpu_smoketest")
     c = OmegaConf.load(REPO / "configs" / "diagnostics" / "gpu_smoketest.yaml")
@@ -107,7 +135,17 @@ def main() -> None:
     gpus = [g for g in gpus if g not in bad]
     if not gpus:
         sys.exit("no idle GPU given")
-    res, best, prev = {"config": OmegaConf.to_container(c), "gpus": gpus, "refused": bad, "sweep": {}}, None, None
+    if c.cpus * len(gpus) > c.total_cpus:
+        sys.exit(f"{c.cpus} cores x {len(gpus)} processes exceed total_cpus {c.total_cpus}")
+    res = {"config": OmegaConf.to_container(c), "gpus": gpus, "refused": bad, "sweep": {}, "cpu_points": {}}
+    if args.scaling_only:
+        if not args.n_envs:
+            sys.exit("--scaling-only needs --n-envs")
+        res["best_n_envs"] = args.n_envs
+        res["scaling"] = scaling(c, gpus, args.n_envs, out, systemd)
+        write_results(res, out)
+        return
+    best, prev = None, None
 
     def run(tag: str, gpu: int, n: int, cpus: int, extra: tuple = ()) -> dict:
         wait_for_room(c)
@@ -133,33 +171,43 @@ def main() -> None:
     res["cpu_points"] = {p: res["sweep"][best] if p == c.cpus else run(f"cpus{p}_{best}", gpus[0], best, p)
                          for p in c.cpu_points}
     res["video"] = run(f"video_{best}", gpus[0], best, c.cpus, ["--video", "--split", "0", "--iters", "1"])
-    if len(gpus) >= 2 and not refused(gpus[:2], c.idle_max_mem_mb):
-        wait_for_room(c)
-        jobs = [start(c, out, f"proxy_gpu{g}", g, c.cpus, [f"n_envs={best}"], [], systemd) for g in gpus[:2]]
-        res["proxy"] = {g: finish(c, j) for g, j in zip(gpus[:2], jobs)}
+    if len(gpus) >= 2:
+        res["scaling"] = scaling(c, gpus, best, out, systemd)
     write_results(res, out)
 
 
 def write_results(res: dict, out: Path) -> None:
-    """results.json and table.md (sweep, core points, proxy, estimates for target_steps)."""
+    """results.json and table.md (sweep, core points, scaling proxy, estimates for target_steps)."""
     from hydra import compose, initialize_config_dir
     with initialize_config_dir(str(REPO / "configs"), version_base="1.3"):
         pre = compose("config", [f"+experiment={res['config']['preset']}"])
     cfg = OmegaConf.create({"target_steps": res["config"]["target_steps"], "viz_every": pre.viz_every})
     video = res.get("video") if "error" not in res.get("video", {"error": 1}) else {}
-    rows = ["| setting | n_envs | rollout steps/s | update s | iteration steps/s | GPU GB | overflow | est. h |",
-            "|---|---|---|---|---|---|---|---|"]
+    rows = ["| setting | n_envs | rollout steps/s | update s | iteration steps/s | GPU GB | overflow | CPU cores used "
+            "| est. h |", "|---|---|---|---|---|---|---|---|---|"]
     named = [(f"sweep {n}", r) for n, r in res["sweep"].items()] + [(f"{p} cores", r) for p, r in
-             res["cpu_points"].items()] + [(f"proxy gpu {g}", r) for g, r in res.get("proxy", {}).items()]
+             res["cpu_points"].items()]
+    for k, sc in res.get("scaling", {}).items():
+        named += [(f"{k} GPU(s): gpu {g}", r) for g, r in sc["procs"].items()]
     for name, r in named:
         if "error" in r:
-            rows.append(f"| {name} | | error: {r['error'][:80]} | | | | | |")
+            rows.append(f"| {name} | | error: {r['error'][:80]} | | | | | | |")
             continue
         r["estimate"] = estimate(r | {"video": video.get("video")}, cfg)
         upd = sum(r["update_s"]) / len(r["update_s"])
         rows.append(f"| {name} | {r['n_envs']} | {r['rollout_steps_per_s']:.0f} | {upd:.2f}"
                     f" | {r['iter_steps_per_s']:.0f} | {r['device_used_gb']:.1f} | {r['health']['overflow']} | "
-                    f"{r['estimate']['total_h']:.2f} |")
+                    f"{r.get('cpu_cores_used', float('nan')):.1f} | {r['estimate']['total_h']:.2f} |")
+    rows += ["", "| GPUs (independent processes: an upper bound) | total steps/s | slowest / solo | est. h |",
+             "|---|---|---|---|"]
+    for k, sc in res.get("scaling", {}).items():
+        ok = [r for r in sc["procs"].values() if "error" not in r]
+        if ok and sc["total_steps_per_s"]:
+            sc["estimate"] = estimate(ok[0] | {"video": video.get("video"),
+                                               "iter_s": ok[0]["n_envs"] * ok[0]["rollout_steps"]
+                                               / sc["total_steps_per_s"]}, cfg)
+            rows.append(f"| {k} | {sc['total_steps_per_s']:.0f} | {sc['min_frac_of_solo']:.2f} | "
+                        f"{sc['estimate']['total_h']:.2f} |")
     (out / "results.json").write_text(json.dumps(res, indent=1))
     (out / "table.md").write_text(f"target {cfg.target_steps:.0e} env steps, videos every {cfg.viz_every} "
                                   "iterations included\n\n" + "\n".join(rows) + "\n")

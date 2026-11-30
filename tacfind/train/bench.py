@@ -2,15 +2,16 @@
 world count, timed after a warm-up iteration (Warp graph capture, kernel compilation).
 
 Not part of the training pipeline; started by `scripts/smoketest.py` (one process per measurement, so peak memory is
-per setting). Writes one json: throughput, PPO update time, peak memory, buffer health, a synchronized time split
-(physics / observation + reward + tactile / policy inference / PPO update / other) and optionally the cost of one
-three-view training video and of the curves figure.
+per setting). Writes one json: throughput, PPO update time, peak memory, host CPU use, buffer health, a
+synchronized time split (physics / observation + reward + tactile / policy inference / PPO update / other) and
+optionally the cost of one three-view training video and of the curves figure.
     python -m tacfind.train.bench OUT.json n_envs=4096 [--iters 3] [--split 2] [--video] [overrides ...]
 """
 
 import argparse
 import json
 import os
+import resource
 import time
 from collections import defaultdict
 from pathlib import Path
@@ -119,7 +120,12 @@ def measure(cfg, iters: int, split_iters: int, video: bool) -> dict:
     res["warmup_iter_s"] = time.perf_counter() - t0
     if cuda:
         torch.cuda.reset_peak_memory_stats(tr.dev)
+    cpu0, wall0 = resource.getrusage(resource.RUSAGE_SELF), time.perf_counter()
     runs = [b.iteration() for _ in range(iters)]
+    cpu1 = resource.getrusage(resource.RUSAGE_SELF)
+    cpu_s = cpu1.ru_utime + cpu1.ru_stime - cpu0.ru_utime - cpu0.ru_stime  # all threads of this process
+    res |= {"cpu_cores_used": cpu_s / (time.perf_counter() - wall0),
+            "cpu_cap": int(os.environ.get("OMP_NUM_THREADS", 0)) or None}
     roll, upd = sum(r[0] for r in runs), sum(r[1] for r in runs)
     steps = tr.N * tr.T * iters
     res |= {"rollout_s": [r[0] for r in runs], "update_s": [r[1] for r in runs], "ppo_epochs_run": [r[2] for r in runs],
