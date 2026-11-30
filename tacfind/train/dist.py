@@ -66,7 +66,8 @@ def reduce_dict(d: dict, world: int, mean: bool) -> dict:
     if world == 1 or not d:
         return d
     names = list(d)
-    dev = next((v.device for v in d.values() if torch.is_tensor(v)), torch.device("cpu"))
+    nccl = tdist.get_backend() == "nccl"  # NCCL reduces only GPU tensors
+    dev = torch.device("cuda") if nccl else torch.device("cpu")
     flat = torch.stack([torch.as_tensor(d[k], dtype=torch.float32, device=dev).reshape(()) for k in names])
     tdist.all_reduce(flat)
     return dict(zip(names, flat / world if mean else flat))
