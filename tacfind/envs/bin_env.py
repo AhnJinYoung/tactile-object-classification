@@ -205,7 +205,9 @@ class BinEnv:
         # a world whose physics broke (non-finite state, or a buffer overflow that dropped contacts / constraints)
         # restarts, and its step is marked so the learner drops it: one bad world never poisons a worker
         bad = ~torch.isfinite(self.sim.qpos).all(1) | ~torch.isfinite(self.sim.qvel).all(1) | ~torch.isfinite(
-            reward) | ((self.sim.overflow_flags() & BAD_OVERFLOW) != 0)
+            reward) | ~torch.isfinite(info["priv"]).all(1) | ~torch.isfinite(r["wrench_base"]).flatten(1).all(1) | (
+            (self.sim.overflow_flags() & BAD_OVERFLOW) != 0)
+        info["priv"] = torch.nan_to_num(info["priv"])  # the critic's input of a bad step must not be NaN either
         reward, done = torch.where(bad, 0.0, reward), done | bad
         info |= {"bad": bad, "trunc": info["trunc"] & ~bad}
         self.prev_action = action
