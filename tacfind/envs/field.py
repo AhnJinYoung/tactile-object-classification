@@ -36,7 +36,7 @@ class FieldRenderer:
                                 np.zeros(self.cells)], 1)  # rows away from the camera, columns sideways, m
         self.cam, self.frame = mujoco.MjvCamera(), 0
         self.cam.lookat[:] = self.offset.mean(0) + [-0.4, 0.0, 0.3]  # the field's centre, at table height
-        self.cam.distance = fc.distance_per_cell * self.side + 1.5  # the near rows fill the frame, far ones recede
+        self.cam.distance = getattr(fc, "distance_per_cell", 1.6) * self.side + 1.5  # older run configs lack it
         self.cam.elevation = fc.elevation
         self.opt_floor, self.opt_cell = mujoco.MjvOption(), mujoco.MjvOption()
         self.opt_floor.geomgroup[4] = 1  # the floor: once, with cell 0
