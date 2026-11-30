@@ -106,8 +106,8 @@ def policy_run(run: Path, iters: int, opts: dict) -> dict:
     return probe.summary()
 
 
-def lift_run(objects: list[str] | None) -> dict:
-    """Scripted pinch-and-lift (2 trials per object), soft vs stiff contacts: successes and the largest net external
+def lift_run(objects: list[str] | None, variant: str = "pinch") -> dict:
+    """Scripted lift with grasp `variant` (2 trials per object), soft vs stiff contacts: successes and the largest net external
     contact force on the hand during the hold (what the arm compliance would see), N."""
     cfg = plain(OmegaConf.load(REPO / "configs" / "env" / "bin.yaml"))
     cfg.randomize.enabled = False
@@ -132,7 +132,7 @@ def lift_run(objects: list[str] | None) -> dict:
                             f += (1 if int(c.geom[1]) in hand else -1) * c.frame.reshape(3, 3).T @ f6[:3]
                     peak[0] = max(peak[0], float(np.linalg.norm(f)))
 
-            ok = sum(trial.run(np.random.default_rng([1, i, k]), **variant_args(cfg, lv, lv.variants["pinch"]),
+            ok = sum(trial.run(np.random.default_rng([1, i, k]), **variant_args(cfg, lv, lv.variants[variant]),
                                on_step=watch)["success"] for k in range(2))
             res[lib[i].family] = {"lifted": f"{ok}/2", "hold_net_force_max_n": round(peak[0], 1)}
         out[contact] = res
@@ -146,6 +146,7 @@ def main() -> None:
     ap.add_argument("--run", type=Path)
     ap.add_argument("--iters", type=int, default=6)
     ap.add_argument("--objects", default="")
+    ap.add_argument("--variant", default="pinch")
     args = ap.parse_args()
     OUT.mkdir(parents=True, exist_ok=True)
     if args.mode == "toggles":
@@ -157,8 +158,9 @@ def main() -> None:
     elif args.mode == "policy":
         res = {"today": policy_run(args.run, args.iters, {}), "preset": policy_run(args.run, args.iters, PRESET)}
     else:
-        res = lift_run(args.objects.split(",") if args.objects else None)
-    (OUT / f"{args.mode}.json").write_text(json.dumps(res, indent=1))
+        res = lift_run(args.objects.split(",") if args.objects else None, args.variant)
+    name = args.mode if args.mode != "lifts" else f"lifts_{args.variant}"
+    (OUT / f"{name}.json").write_text(json.dumps(res, indent=1))
     print(json.dumps(res, indent=1))
 
 
