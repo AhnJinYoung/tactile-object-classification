@@ -4,6 +4,8 @@
 preset: collector
 n_envs: [1024, 2048, 4096, 8192, 16384, 32768]   # sweep on the first GPU, stopped at a failure (out of memory)
 min_gain: 0.05                 # ... or when env steps/s of the whole iteration grows less than this fraction
+best_within: 0.10              # chosen world count: the smallest within this fraction of the best steps/s,
+                               # without overflow (more PPO updates per env step); --n-envs overrides
 iters: 3                       # timed iterations per setting, after one warm-up iteration (kernel compilation)
 split_iters: 2                 # instrumented iterations for the time split (synchronized timers)
 cpus: 16                       # cores per measurement process (systemd scope CPUQuota, thread pools)

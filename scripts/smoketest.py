@@ -95,7 +95,8 @@ def scaling(c, gpus: list[int], n: int, out: Path, systemd: bool) -> dict:
             print(f"GPUs {gpus[:k]} are no longer all idle: scaling stopped", flush=True)
             break
         wait_for_room(c)
-        jobs = [start(c, out, f"scale{k}_gpu{g}", g, c.cpus, [f"n_envs={n}"], [], systemd) for g in gpus[:k]]
+        jobs = [start(c, out, f"scale{k}_gpu{g}", g, c.cpus, [f"n_envs={n}"], ["--split", "0"], systemd)
+                for g in gpus[:k]]
         procs = {g: finish(c, j) for g, j in zip(gpus[:k], jobs)}
         rates = [r["iter_steps_per_s"] for r in procs.values() if "error" not in r]
         solo = solo or (rates[0] if rates else None)
@@ -108,12 +109,20 @@ def scaling(c, gpus: list[int], n: int, out: Path, systemd: bool) -> dict:
     return res
 
 
+def pick_best(sweep: dict, within: float) -> int | None:
+    """The smallest world count whose steps/s is within `within` (fraction) of the best one, without overflow: more
+    PPO updates per env step at nearly the same throughput."""
+    ok = {n: r["iter_steps_per_s"] for n, r in sweep.items() if "error" not in r and not r["health"]["overflow"]}
+    return min(n for n, v in ok.items() if v >= (1 - within) * max(ok.values())) if ok else None
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--gpus", default="", help="comma-separated GPU indices (the first one runs the sweep)")
     ap.add_argument("--dry-cpu", action="store_true", help="CPU only: tiny env, one iteration, no GPU check")
     ap.add_argument("--scaling-only", action="store_true", help="only the scaling proxy at --n-envs")
-    ap.add_argument("--n-envs", type=int, default=None, help="worlds per process of --scaling-only / --profile")
+    ap.add_argument("--n-envs", type=int, default=None,
+                    help="worlds per process: skips the sweep (and sets --scaling-only / --profile)")
     ap.add_argument("--profile", action="store_true", help="only a GPU kernel profile at --n-envs on the first GPU")
     args = ap.parse_args()
     set_title("gpu_smoketest")
@@ -153,13 +162,13 @@ def main() -> None:
         res["scaling"] = scaling(c, gpus, args.n_envs, out, systemd)
         write_results(res, out)
         return
-    best, prev = None, None
+    prev = None
 
     def run(tag: str, gpu: int, n: int, cpus: int, extra: tuple = ()) -> dict:
         wait_for_room(c)
         return finish(c, start(c, out, tag, gpu, cpus, [f"n_envs={n}"], list(extra), systemd))
 
-    for n in c.n_envs:
+    for n in [] if args.n_envs else c.n_envs:
         if refused([gpus[0]], c.idle_max_mem_mb):
             print(f"GPU {gpus[0]} is no longer idle: sweep stopped", flush=True)
             break
@@ -168,16 +177,15 @@ def main() -> None:
               f"{r['device_used_gb']:.1f} GB, overflow {r['health']['overflow']}"), flush=True)
         if "error" in r:
             break
-        rate = r["iter_steps_per_s"]
-        best = n if best is None or rate > res["sweep"][best]["iter_steps_per_s"] else best
-        if prev is not None and rate < (1 + c.min_gain) * prev:
+        if prev is not None and r["iter_steps_per_s"] < (1 + c.min_gain) * prev:
             break
-        prev = rate
+        prev = r["iter_steps_per_s"]
+    best = args.n_envs or pick_best(res["sweep"], c.best_within)
     if best is None:
         sys.exit("no successful measurement")
     res["best_n_envs"] = best
-    res["cpu_points"] = {p: res["sweep"][best] if p == c.cpus else run(f"cpus{p}_{best}", gpus[0], best, p)
-                         for p in c.cpu_points}
+    res["cpu_points"] = {p: res["sweep"][best] if p == c.cpus and best in res["sweep"] else
+                         run(f"cpus{p}_{best}", gpus[0], best, p, ("--split", "0")) for p in c.cpu_points}
     res["video"] = run(f"video_{best}", gpus[0], best, c.cpus, ["--video", "--split", "0", "--iters", "1"])
     if len(gpus) >= 2:
         res["scaling"] = scaling(c, gpus, best, out, systemd)
