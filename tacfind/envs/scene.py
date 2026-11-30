@@ -118,14 +118,15 @@ def add_table(spec: mujoco.MjSpec, cfg, field: bool = False) -> None:
 
 
 def add_table_legs(spec: mujoco.MjSpec, cfg) -> None:
-    """Render-only table legs of the field view; added last so the other geoms keep the physics model's indices."""
-    t = cfg.table
+    """Render-only table legs of the field view, on a fixed body added last: MuJoCo orders geoms by body (world body
+    first), so this keeps every other geom at its physics-model index (the per-world fields are indexed by it)."""
+    t, body = cfg.table, spec.worldbody.add_body(name="table_legs")
     sx, sy = np.asarray(t.size) / 2
     leg = (t.top_z - 0.04 - cfg.floor_z) / 2
     for dx in (0.05, 2 * sx - 0.05):
         for dy in (-sy + 0.05, sy - 0.05):
-            spec.worldbody.add_geom(type=mujoco.mjtGeom.mjGEOM_BOX, size=[0.03, 0.03, leg], contype=0, conaffinity=0,
-                                    pos=[t.edge_x - dx, dy, cfg.floor_z + leg], rgba=[0.45, 0.36, 0.27, 1])
+            body.add_geom(type=mujoco.mjtGeom.mjGEOM_BOX, size=[0.03, 0.03, leg], contype=0, conaffinity=0,
+                          pos=[t.edge_x - dx, dy, cfg.floor_z + leg], rgba=[0.45, 0.36, 0.27, 1])
 
 
 def add_object_assets(spec: mujoco.MjSpec, key: str, obj: LibObject, root: Path, textured: bool) -> int:

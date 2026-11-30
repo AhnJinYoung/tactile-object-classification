@@ -52,7 +52,8 @@ class FieldRenderer:
             self.env.paint(m, k)
             d.qpos[:] = self.env.sim.qpos[k].detach().cpu().numpy()
             parked = self.env.obj_qadr[self.env.active[k][~self.env.slot_valid[k]]].cpu().numpy()
-            d.qpos[parked + 2] = -50.0  # parked bodies wait out of sight (they float far behind the robot)
+            d.qpos[parked + 2] = self.env.cfg.floor_z - 0.5  # parked bodies out of sight, under the floor (not far:
+            # a deep shadow-map depth range speckles the floor)
             mujoco.mj_kinematics(m, d)
             mujoco.mj_camlight(m, d)
             start = 0 if k == 0 else scn.ngeom
