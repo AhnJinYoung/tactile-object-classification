@@ -12,39 +12,45 @@ _Updated after every change or finished experiment. Last update: 2026-11-30._
 
 ### Previous work done
 
-- **What:** Tactile diagnostic (`python -m tacfind.viz.tactile_viz`, `tacfind/viz/tactile_probe.py`,
-  `configs/diagnostics/tactile_viz.yaml`): a sensor-layout figure (the 5 fingertip pads in colour with their sizes,
-  every other hand part grey: no sensing), and per scenario a video with three camera views above a tactile panel.
-  The panel shows per pad the raw simulator contacts that pass the pad filter, in the pad plane (diagnostic only),
-  next to the one reading the policy receives (contact point, shear share, normal), |F| bars and force traces with
-  phase marks. Scenarios: scripted lifts of tennis ball, mug, Rubik's cube and banana (each object's best lift
-  variant) and a bump of the back of the open hand into a soup can. The pad filter became `Tactile.select`, and
-  `LiftTrial` got a per-step hook (`setup` / `follow`); both are behaviour-preserving refactors.
-- **Why:** The user asked to see the taxel map of the hand and what touch looks like in simulated scenes.
-- **Results** (server CPU, software rendering; `runs/dev/tactile_viz/`, not in git; 20 hold steps = 1 s per lift):
-  there is no taxel map: the simulation gives 0-8 raw contact points per pad. During the hold the thumb carries
-  13-26 N, the other pads 1-8 N. All four lifts succeed. Contact point and normal are steady: std <= 0.5 mm and
-  median normal change <= 0.3 deg per step, except the banana (index 2.0 mm, ring 1.1 mm and up to 13 deg). For the
-  mug only thumb and ring read anything: index and middle touch it with non-sensing parts (26 hand-object contacts,
-  12 kept by the pad filter). The bump has 4 hand-object contacts, none kept, so every pad reads 0 N. Much of the pad
-  force lies in the pad's mean plane, because contacts sit on the curved pad flanks. Unit test: the bump senses
-  nothing.
+- **What:** GPU smoke test of the collector training loop (rollout + PPO update) on the H100 server
+  (`scripts/smoketest.py`): world-count sweep with a synchronized time split, 8 / 16 / 32 host cores, a GPU kernel
+  profile, video cost, and a scaling proxy of 1-4 independent processes on 1-4 GPUs. The chosen world count is now
+  the smallest within 10 % of the best throughput without overflow (`best_within`); `--n-envs` overrides it.
+- **Why:** The user wanted the optimal world count and number of GPUs, and the wall time of 1e8 env steps.
+- **Results** (measured, one H100 80 GB per process; raw json in `runs/dev/bench_h100/`, not in git):
+  | n_envs | env steps/s (whole iteration) | s / iteration | PPO update s | GPU GB | overflow |
+  |---|---|---|---|---|---|
+  | 1024 | 2864 | 11.4 | 1.1 | 21.8 | 0 |
+  | 2048 | 3615 | 18.1 | 2.1 | 23.3 | 0 |
+  | 4096 | 3821 | 34.3 | 4.2 | 26.6 | 0 |
+  | 8192 | 4267-4308 | 61 | 8.3 | 32.9 | 0 |
+  | 16384 | 4492 | 117 | 17 | 45.4 | 1 (NEFC: a world exceeded njmax 500) |
+  | 32768 | 4526 | 232 | 33 | 70.1 | 0 |
+
+  Time split at every size: physics 85-88 %, PPO update 9-14 %, observation + reward + tactile 1-3 %, policy
+  inference ~1 %, other < 0.3 %. The GPU is busy (SM utilisation 91-100 %), the host uses one core (8, 16 or 32
+  allowed cores give the same speed). Scaling at 8192 worlds: 1 / 2 / 3 / 4 GPUs give 4308 / 8568 / 12893 /
+  17210 steps/s (every process keeps >= 99 % of its solo speed). Videos cost 44 s each. Estimated 1e8 steps:
+  6.9 h on one GPU; 3.7 / 2.6 / 2.1 h on 2 / 3 / 4 GPUs. The multi-GPU times are upper bounds from independent
+  processes: data-parallel training is not implemented. The physics model holds all 40 training objects as free
+  bodies in every world (nv 268, 203 colliding meshes), though at most 8 are on the table.
 
 ### Ongoing
 
-- **What:** The GPU smoke test (`scripts/smoketest.py`) and the collector launch
-  (`scripts/launch.py collector --exclusive ...`) are prepared and wait for the user's go and an idle GPU.
-- **Why:** Training and GPU use start only on the user's word; the GPUs are shared.
-- **Predicted outcomes (predictions):** the collector fits one H100 at 4096-16384 worlds; about 10-50 k env steps/s
-  per GPU; host cores matter little above 16 (all physics and learning are on the GPU).
+- **What:** The collector launch is prepared and waits for the user's go: 8192 worlds per GPU proposed (the
+  config default is still 4096), `viz_every` 50 proposed for long runs.
+- **Why:** Training starts only on the user's word; the GPUs are shared.
+- **Predicted outcomes (predictions):** 5.2 M steps (the preset) in about 25 min per seed on one H100; 1e8 steps in
+  about 7 h per GPU.
 
 ### Future works
 
 | Step | What | Waits for |
 |---|---|---|
-| Collector run | `python scripts/launch.py collector`: 3 seeds x ~5.2 M steps, 4096 worlds each | a free GPU and approval |
+| Collector run | `scripts/launch.py collector --gpus 0,1,2,3 --exclusive`: 3 seeds, one H100 each | the user's go |
+| Physics speed-up | Only the active objects in the model, sweep-and-prune broadphase, larger timestep (est. 2-3x) | a decision |
+| Multi-GPU PPO | Data-parallel trainer (per-GPU worlds, averaged gradients) | a decision |
 | Stages 1-2 on collector data | Contrastive and confidence stages with the trained collector as the actor | the collector |
-| GPU smoke test | Every stage for a few iterations; throughput, memory per world, cost of the 40-object library | a free GPU |
 | Stages 3-4 | PPO with the sparse target reward | stages 1-2 |
 | Experiment axes | Matcher input, training scheme, encoder type, H, label type, network scale, attention width | baseline |
 
