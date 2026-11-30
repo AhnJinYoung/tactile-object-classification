@@ -1,7 +1,8 @@
 # Reward variants of the blind collector, 100 M env steps each (763 x 4096 worlds x 32 steps), one GPU each:
 #   python scripts/launch.py collector_reward --gpus 0,1,2,3 --exclusive --cpus 16 --mem-gb 64
 # V0 baseline; V1 sense budget + success bonus + smaller action noise; V2 = V1 + the multi / oppose ladder;
-# V3 = V2 with half the noise reduction and twice the sense budget (sensitivity point; grasp-ready starts skipped).
+# V3 novelty: pay only newly felt surface points / newly touched objects / newly visited table cells, success bonus,
+# smaller action noise, no ladder.
 common: [+experiment=collector, n_envs=4096, train.stages.collector.iters=763, viz_every=48, ckpt_every=48,
          ckpt_latest_every=10, stall_timeout=900, env.render.field.enabled=false, wandb.enabled=false]
 runs:
@@ -9,5 +10,5 @@ runs:
   - [name=collector_v1, env.collect.sense_budget=1.0, env.collect.w_success=20.0, policy.init_log_std=-1.0]
   - [name=collector_v2, env.collect.sense_budget=1.0, env.collect.w_success=20.0, policy.init_log_std=-1.0,
      env.collect.w_multi=0.1, env.collect.w_oppose=0.3, env.collect.ladder_budget=1.0]
-  - [name=collector_v3, env.collect.sense_budget=2.0, env.collect.w_success=20.0, policy.init_log_std=-0.5,
-     env.collect.w_multi=0.1, env.collect.w_oppose=0.3, env.collect.ladder_budget=1.0]
+  - [name=collector_v3, env.collect.sense_mode=novel, env.collect.w_new_cell=0.02, env.collect.w_success=20.0,
+     policy.init_log_std=-1.0]

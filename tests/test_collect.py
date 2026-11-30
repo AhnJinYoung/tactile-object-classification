@@ -7,8 +7,33 @@ import torch
 
 from tacfind.envs.bin_env import BinEnv
 from tacfind.envs.collect import CollectTask
+from tacfind.envs.explorer import Explorer
 
 N, K = 2, 3
+
+
+class StubNovelty:
+    """Novelty without a simulator (the fake env has none): nothing new, ever."""
+
+    def __init__(self, env):
+        self.n = env.n
+
+    def reset(self, mask):
+        pass
+
+    def __call__(self, r):
+        z = torch.zeros(self.n)
+        return {"new_points": z, "new_objects": z, "new_cells": z, "coverage": z, "objects": z}
+
+
+def make(env):
+    """CollectTask on the fake env, with the novelty tracker stubbed."""
+    import tacfind.envs.collect as module
+    real, module.Novelty = module.Novelty, StubNovelty
+    try:
+        return CollectTask(env)
+    finally:
+        module.Novelty = real
 
 
 def fake_env():
@@ -29,7 +54,7 @@ def reading(pads_on: dict[tuple[int, int], list[int]]) -> dict:
 
 
 def test_terms_held_and_success():
-    task = CollectTask(fake_env())  # grab_time 0.1 s = 2 steps, hold_time 2 steps
+    task = make(fake_env())  # grab_time 0.1 s = 2 steps, hold_time 2 steps
     a = torch.zeros(N, 28)
     height = torch.tensor([[0.0, 0.02, 0.0], [0.0, 0.0, 0.0]])  # world 0 slot 1 is 2 cm off the table
     info = {"height": height, "timeout": torch.zeros(N, dtype=torch.bool)}
@@ -57,7 +82,7 @@ def test_terms_held_and_success():
 
 
 def test_a_break_in_the_pinch_restarts_the_count():
-    task = CollectTask(fake_env())
+    task = make(fake_env())
     a, info = torch.zeros(N, 28), {"height": torch.full((N, K), 0.05), "timeout": torch.zeros(N, dtype=torch.bool)}
     pinch, thumb_only = reading({(0, 0): [0, 2]}), reading({(0, 0): [0]})
     for r, held in [(pinch, False), (thumb_only, False), (pinch, False), (pinch, True)]:
@@ -82,7 +107,7 @@ def test_env_collect_task(cfg, steps):
 
 
 def test_a_pinch_on_a_resting_object_is_not_held():
-    task = CollectTask(fake_env())
+    task = make(fake_env())
     a, info = torch.zeros(N, 28), {"height": torch.zeros(N, K), "timeout": torch.zeros(N, dtype=torch.bool)}
     for _ in range(4):
         reward, _, out = task(reading({(0, 0): [0, 1]}), info, a, a)
@@ -98,7 +123,7 @@ def options(**kw):
 
 
 def test_sense_budget_stops_paying():
-    task = CollectTask(options(sense_budget=0.1))
+    task = make(options(sense_budget=0.1))
     a, info = torch.zeros(N, 28), {"height": torch.zeros(N, K), "timeout": torch.zeros(N, dtype=torch.bool)}
     r = reading({(0, 0): [1], (1, 0): [1]})
     paid = [round(task(r, info, a, a)[2]["r/sense"][0].item(), 6) for _ in range(4)]
@@ -108,7 +133,7 @@ def test_sense_budget_stops_paying():
 
 
 def test_ladder_pays_the_higher_rung_within_its_budget():
-    task = CollectTask(options(w_multi=0.1, w_oppose=0.3, ladder_budget=0.1, grab_time=10.0))
+    task = make(options(w_multi=0.1, w_oppose=0.3, ladder_budget=0.1, grab_time=10.0))
     a, info = torch.zeros(N, 28), {"height": torch.zeros(N, K), "timeout": torch.zeros(N, dtype=torch.bool)}
     r = reading({(0, 0): [0, 1], (1, 0): [1, 2]})  # world 0: thumb + index (oppose); world 1: index + middle (multi)
     out = [task(r, info, a, a)[2] for _ in range(3)]
@@ -117,7 +142,7 @@ def test_ladder_pays_the_higher_rung_within_its_budget():
 
 
 def test_success_bonus_once_and_defaults_unchanged():
-    plain_task, bonus = CollectTask(fake_env()), CollectTask(options(w_success=20.0))
+    plain_task, bonus = make(fake_env()), make(options(w_success=20.0))
     a = torch.zeros(N, 28)
     info = {"height": torch.tensor([[0.0, 0.12, 0.0], [0.0, 0.0, 0.0]]), "timeout": torch.zeros(N, dtype=torch.bool)}
     r = reading({(0, 1): [0, 1]})
@@ -126,3 +151,22 @@ def test_success_bonus_once_and_defaults_unchanged():
         r1, d1, o1 = bonus(r, info, a, a)
     assert d0.tolist() == d1.tolist() == [True, False] and "r/success" not in o0  # the default logs no new term
     assert torch.allclose(r1 - r0, torch.tensor([20.0, 0.0])) and o1["r/success"].tolist() == [20.0, 0.0]
+
+
+def test_novel_touch_pays_each_point_once(cfg):
+    """sense_mode novel on a real env: new surface points / objects are paid once per episode, coverage in [0, 1]."""
+    cfg.task, cfg.collect.sense_mode, cfg.collect.w_new_cell = "collect", "novel", 0.02
+    env = BinEnv(cfg, 3, history=30, device="cpu", seed=0)
+    ex, obs = Explorer(env, seed=0), env.reset()
+    paid_points, sense = 0.0, 0.0
+    for _ in range(80):
+        obs, _, done, info = env.step(ex.act(obs))
+        assert not done.any()  # one episode: the counters below are not reset
+        paid_points += float(info["r/new_point"].sum()) / cfg.collect.w_new_point
+        sense += float(info["r/sense"].sum())
+    nov = env.task.novelty
+    assert sense == 0.0 and round(paid_points) == int(nov.seen.sum()) > 0  # every felt point paid exactly once
+    assert nov.touched.any() and ((nov.seen.float().mean(2) >= 0) & (nov.seen.float().mean(2) <= 1)).all()
+    env.reset_worlds(torch.tensor([True, False, False]))
+    assert not nov.seen[0].any() and not nov.cells[0].any() and nov.seen[1:].sum() >= 0
+    env.sim.pool.shutdown()

@@ -144,6 +144,14 @@ collect:                       # task collect: per-step weights, sense < lift < 
   w_oppose: 0.0                # thumb pad + another pad on one object, on the table or not (ladder)
   ladder_budget: null          # s paid per episode for each ladder rung
   w_success: 0.0               # once, when the lift succeeds
+  sense_mode: per_step         # per_step: w_sense each step with pad contact | novel: pay new touch only (below)
+  w_new_point: 0.03            # novel: per object surface point felt for the first time in the episode (25 % of
+                               # novel_points = 32 points ~ 1.0, about 1 s of per-step sense)
+  w_new_object: 0.2            # novel: per object touched for the first time in the episode
+  novel_points: 128            # surface points per object tracked (a random subset of the cloud)
+  w_new_cell: 0.0              # per table cell a fingertip visits for the first time (pad centre below cell_height)
+  cell_size: 0.05              # m, grid over the object zone + 5 cm
+  cell_height: 0.02            # m above the table top
 
 # --- rendering ----------------------------------------------------------------------------------------------------
 render:

@@ -16,12 +16,19 @@ above are then unchanged):
                   `ladder_budget` s per episode: w_multi when >= 2 pads touch one object, w_oppose when the thumb pad
                   and another pad touch one object (resting on the table or not)
     success       w_success once, at the step the lift succeeds (kept by the truncation bootstrap below)
+    sense_mode    "novel": no per-step sense; instead w_new_point per object surface point felt for the first time in
+                  the episode and w_new_object per object touched for the first time (`novelty.py`)
+    new_cell      w_new_cell per table cell a fingertip visits for the first time in the episode
+Every mode logs the episode's coverage (mean fraction of surface points felt per touched object) and the number of
+objects touched ("ep/..." fields, averaged over finished episodes by the trainer).
 Success: a held object with
 h >= lift_height for `hold_time` s; the world then resets. The reset is a truncation for PPO (bootstrapped with the
 value, like the time-out), so ending an episode early by succeeding never costs the policy its per-step rewards.
 """
 
 import torch
+
+from tacfind.envs.novelty import Novelty
 
 TERMS = ("sense", "grab", "lift", "action_rate")
 
@@ -43,6 +50,8 @@ class CollectTask:
         self.sense_cap = steps(getattr(c, "sense_budget", None))
         self.ladder_cap = steps(getattr(c, "ladder_budget", None))
         self.paid = {k: z(env.n) for k in ("sense", "multi", "oppose")}  # steps paid this episode (the budgets)
+        self.novel = getattr(c, "sense_mode", "per_step") == "novel"
+        self.novelty = Novelty(env)
         self.obj_episodes, self.obj_success = z(len(env.clouds)), z(len(env.clouds))  # per library object, see `count`
 
     def reset(self, mask: torch.Tensor) -> None:
@@ -51,6 +60,7 @@ class CollectTask:
         self.hold = torch.where(mask[:, None], 0, self.hold)
         for k, v in self.paid.items():
             self.paid[k] = torch.where(mask, 0, v)
+        self.novelty.reset(mask)
 
     def _budget(self, key: str, on: torch.Tensor, cap: int | None) -> torch.Tensor:
         """`on` (N,) limited to the first `cap` paid steps of the episode (no limit when cap is None)."""
@@ -78,7 +88,9 @@ class CollectTask:
         done_k = self.hold >= self.hold_steps
         success = done_k.any(1)
         sense = r["valid"].any(1)
-        terms = {"r/sense": c.w_sense * self._budget("sense", sense, self.sense_cap).float(),
+        nov = self.novelty(r)
+        per_step = 0.0 if self.novel else c.w_sense  # novel mode: pay new points / objects instead (below)
+        terms = {"r/sense": per_step * self._budget("sense", sense, self.sense_cap).float(),
                  "r/grab": c.w_grab * held.any(1).float(),
                  "r/lift": c.w_lift * ((h / c.lift_height).clamp(0, 1) * held).amax(1),
                  "r/action_rate": self.w_rate * (action - prev_action).square().mean(1)}
@@ -87,6 +99,11 @@ class CollectTask:
             multi = ((touch.sum(1) >= 2) & env.slot_valid).any(1) & ~held.any(1) & ~oppose
             terms["r/oppose"] = c.w_oppose * self._budget("oppose", oppose, self.ladder_cap).float()
             terms["r/multi"] = c.w_multi * self._budget("multi", multi, self.ladder_cap).float()
+        if self.novel:
+            terms["r/new_point"] = c.w_new_point * nov["new_points"].float()
+            terms["r/new_object"] = c.w_new_object * nov["new_objects"].float()
+        if getattr(c, "w_new_cell", 0.0):
+            terms["r/new_cell"] = c.w_new_cell * nov["new_cells"].float()
         if getattr(c, "w_success", 0.0):
             terms["r/success"] = c.w_success * success.float()
         done = success | info["timeout"]
@@ -94,7 +111,9 @@ class CollectTask:
         lifted = torch.where(success, lib_active.gather(1, done_k.float().argmax(1, keepdim=True))[:, 0], -1)
         self.count(done, lib_active, lifted)
         reward = sum(terms.values())
-        return reward, done, terms | {"sense": sense, "grab": held.any(1), "success": success, "lifted": lifted}
+        episode = {"ep/coverage_frac": nov["coverage"] * done, "ep/objects_touched": nov["objects"].float() * done}
+        return reward, done, terms | episode | {"sense": sense, "grab": held.any(1), "success": success,
+                                                "lifted": lifted}
 
     def count(self, done: torch.Tensor, lib_active: torch.Tensor, lifted: torch.Tensor) -> None:
         """Per library object: finished episodes it was in, and those that ended with it lifted (no host sync)."""

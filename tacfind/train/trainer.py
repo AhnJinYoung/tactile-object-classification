@@ -186,8 +186,9 @@ class Trainer:
     def _log(self, stage: Stage, it: int, roll: dict, upd: dict, t_roll: float, t_iter: float) -> None:
         """Metrics of the iteration over all workers (rollout sums added, means and losses averaged); rank 0 writes."""
         counts = ("episodes", "ret", "ret2", "success", "wrong", "len", "bad")  # summed over workers; others averaged
-        roll = dist.reduce_dict({k: v for k, v in roll.items() if k in counts}, self.world, False) | dist.reduce_dict(
-            {k: v for k, v in roll.items() if k not in counts}, self.world, True)
+        summed = lambda k: k in counts or k.startswith("ep/")  # noqa: E731
+        roll = dist.reduce_dict({k: v for k, v in roll.items() if summed(k)}, self.world, False) | dist.reduce_dict(
+            {k: v for k, v in roll.items() if not summed(k)}, self.world, True)
         scalars = rates(roll) | dist.reduce_dict(upd, self.world, True) | {"sim/bad_worlds": roll["bad"]}
         h = self.env.sim.health()  # buffer overflows make the physics invalid: watch them in every run
         scalars |= dist.reduce_dict({"sim/overflow_worlds": h["overflow"]}, self.world, False) | dist.reduce_dict(
@@ -268,6 +269,8 @@ class Trainer:
             s["touch_target"] += info["touch_target"].float().mean()
             for k in [k for k in info if k.startswith("r/")] + ["grab"] * ("grab" in info):  # collect task terms
                 s[k] = s.get(k, 0.0) + info[k].float().mean()
+            for k in [k for k in info if k.startswith("ep/")]:  # per finished episode (zero for the others)
+                s[k] = s.get(k, 0.0) + info[k].float().sum()
             self.ep_ret, self.ep_len = self.ep_ret * ~done, self.ep_len * ~done
         if policy:
             self.last_value = self._act_all(self.T, code)["value"]
