@@ -226,11 +226,13 @@ def build_scene(cfg, root: Path, objects: list[LibObject], textured: bool = Fals
         add_object(spec, j, objects[j % len(objects)], root, textured, f"lib{j % len(objects)}", MAX_HULLS)
     # MuJoCo builds a mesh's convex-hull data (graph, polygons) only for meshes that a colliding geom uses; without it
     # a mesh swapped into a slot collides with one point and the wrong depth (objects sank ~5 mm into the table and
-    # more under the hand). One geom per library hull, in a collision class nothing collides with, keeps it.
+    # more under the hand). One geom per library hull, in a collision class nothing collides with, keeps it; they sit
+    # just under the floor (not far away: the model extent sets the cameras' near clipping plane).
     for o, obj in enumerate(objects if hull_holders else []):
         for k in range(len(list((root / ycb.MESH_DIR / obj.mesh).glob("textured_coacd_*.stl")))):
             spec.worldbody.add_geom(type=mujoco.mjtGeom.mjGEOM_MESH, meshname=f"lib{o}_hull{k}", group=5,
-                                    contype=HULL_HOLDER, conaffinity=0, pos=[0, 0, -50], rgba=[0, 0, 0, 0])
+                                    contype=HULL_HOLDER, conaffinity=0, rgba=[0, 0, 0, 0],
+                                    pos=[cfg.table.edge_x - cfg.table.size[0] / 2, 0, cfg.floor_z - 0.3])
     if field:
         add_table_legs(spec, cfg)
     return spec.compile()
