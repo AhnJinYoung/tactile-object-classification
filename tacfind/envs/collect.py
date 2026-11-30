@@ -5,7 +5,8 @@ object the hand is on. Per control step, with the weights of `env.collect` (sens
     sense = w_sense                          if any fingertip pad touches an object (pad-object contacts only: the
                                              table and the robot itself never count, see `tactile.py`)
     grab  = w_grab                           if an object is held: the thumb pad and at least one other pad touch the
-                                             same object, without a break, for `grab_time` s
+                                             same object, without a break, for `grab_time` s, and its lowest point is
+                                             `held_clearance` above the table (a pinch on a resting object: sense only)
     lift  = w_lift * min(h / lift_height, 1) h = height of the held object's lowest point above the table (the highest
                                              held object if several), m
 plus the existing action-rate term `env.reward.action_rate` (0 by default). Success: a held object with
@@ -52,8 +53,8 @@ class CollectTask:
         c, env = self.c, self.env
         touch = r["slot_force"] > 0  # (N, 5, K): this pad has a valid reading and this object pushes on it
         self.pinch = torch.where(touch[:, 0] & touch[:, 1:].any(1), self.pinch + 1, 0)
-        held = (self.pinch >= self.grab_steps) & env.slot_valid  # (N, K)
         h = info["height"]
+        held = (self.pinch >= self.grab_steps) & (h > c.held_clearance) & env.slot_valid  # (N, K)
         self.hold = torch.where(held & (h >= c.lift_height), self.hold + 1, 0)
         done_k = self.hold >= self.hold_steps
         success = done_k.any(1)

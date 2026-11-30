@@ -8,39 +8,37 @@ Report page (results and interactive architecture): https://claude.ai/artifact/E
 
 ## Current state
 
-_Updated after every change or finished experiment. Last update: 2026-11-29._
+_Updated after every change or finished experiment. Last update: 2026-11-30._
 
 ### Previous work done
 
-- **What:** Code for the first experiment, the blind data collector (branch `exp/blind-collector`, see "First
-  experiment" below): the collect task with its sense / grab / lift reward (`tacfind/envs/collect.py`), a blind
-  policy (`policy=blind`), the preset `+experiment=collector`, the hand-picked object set in `tacfind/envs/ycb.py`
-  (40 train, 16 held out; the Objects tab's repository assignment now equals it), a scene sampler that leaves out
-  objects whose bounding circle meets another one, three-view training videos (overview, side, hand close-up) with a
-  caption band, a per-object lift-success figure, and a settings preview (`python -m tacfind.viz.preview`).
-- **Why:** The user decided to replace the scripted explorer as the collector of stage 1-2 touch data by a blind PPO
-  policy rewarded for touching, grabbing and lifting any object, and to check the settings visually before the start.
-- **Results:** Unit tests pass on the laptop CPU (collect task, env, objects, report, networks, launch, losses, train,
-  viz; 17 page script tests; the full run at once ran out of laptop memory, so it was split) and on the server CPU
-  (87 passed, report tests skipped there for the old Node). Settings preview on the server CPU only (no GPU free;
-  software OpenGL, `MUJOCO_GL=osmesa`; 16 worlds, CPU MuJoCo, 8 cores): obs 192, action 28, privileged 80; 40
-  training objects; settled bank of 32 scenes with 1-8 objects (mostly 2-3); no contact or buffer overflow. Random
-  actions, 105 steps x 16 worlds: all reward terms 0 except a few sense steps in one preview scene where the fingers
-  brushed a power drill. Scripted explorer, 12 s x 4 scenes: sense fired in all 4, grab in 2 (skillet-lid handle,
-  window-cleaner bottle), no success (the lid was pinched, lifted a little, slipped and slid off the table; the bottle
-  was pinched while lying on the table). Seen in the videos: the skillet lid and the window-cleaner bottle lack their
-  transparent parts in the YCB scans (lid = rim and handle only, bottle neck missing); grab fires for a pinch of an
-  object that still rests on the table. Videos: `runs/dev/collector_preview/` (not in git).
+- **What:** Collector settings changed by the user's decisions (branch `exp/blind-collector`): (1) "held" now also
+  needs the object's lowest point `collect.held_clearance` = 1 cm above the table, so a pinch of a resting object
+  earns only the sense term; (2) random hand start per episode and world (`env.start.random`, on in
+  `+experiment=collector`): tcp uniform over the object zone, height uniform between home and 3 cm (bounding spheres)
+  above the tallest object of the scene, home orientation, from an IK lattice solved once and interpolated on the
+  device (`tacfind/envs/ik.py`, shared with the scripted explorer); (3) skillet lid and window-cleaner bottle stay in
+  the training set; (4) objects falling off the table stay as they are.
+- **Why:** The settings preview showed grab firing for pinches of objects lying on the table, and every episode
+  started from the same pose.
+- **Results:** Unit tests pass on the laptop CPU in groups (env 12 incl. a new random-start test, collect 5 incl. a
+  new resting-pinch test, objects, viz, train, networks, launch, losses, report; page script tests). Laptop probe
+  (8 worlds, 40 resets): tcp start height 0.154-0.246 m (home 0.245 m), no robot-object contact at the start. One bank
+  scene of 32 had a standing object 0.25 m tall, above the hand's lowest point at home (0.165 m); such scenes now start
+  above home, capped at the lattice top (0.33 m). Collision geometry check (CoACD hulls vs the visual scan): the
+  skillet lid's hulls form a solid ~2 cm disk under the rim plus the knob, so its collision centre is closed (like the
+  real glass lid) while the scan shows it open; the window-cleaner bottle's trigger head is one hull of the same rigid
+  body, separated from the body hulls by a ~2.2 cm gap where the scan lacks the transparent neck (fingers can pass
+  through the gap; the head moves with the bottle).
 
 ### Ongoing
 
-- **What:** Waiting for a free GPU and the user's approval to start the collector (all 8 GPUs on the shared server
-  are in use by teammates). Open question for the user: should "held" also require the object off the table (a pinch
-  on a resting object now earns the grab reward)?
-- **Why:** Training runs only on a free GPU after approval; the grab definition decides what the policy learns first.
-- **Predicted outcomes (predictions):** about 10-20 GB of GPU memory and roughly 10-30 k env steps/s at 4096 worlds
-  (estimates, not measured: the preview ran on the CPU), so 5.2 M steps in about 5-15 min of simulation plus the PPO
-  updates per run.
+- **What:** Setting up the free H100 server for the collector runs (repo, venv, assets, tests, a short
+  preflight on one GPU); the user starts the training. Then a tactile-sensing visualisation (sensor layout, raw
+  contacts per pad vs. what the policy receives).
+- **Why:** The user made the H100 server available and asked for the experiments to be ready to start.
+- **Predicted outcomes (predictions):** the collector fits one H100 at 4096 worlds; about 10-30 k env steps/s
+  (estimate, to be measured by the preflight).
 
 ### Future works
 
@@ -69,10 +67,13 @@ Status: **not started**, waiting for a free GPU (code and configs ready; setting
   - sense = `w_sense` (0.05) if any fingertip pad touches an object (pad-object contacts only: no table, no self
     contact);
   - grab = `w_grab` (1.0) if an object is held: the thumb pad and at least one other pad on the same object, without
-    a break, for `grab_time` = 0.2 s;
+    a break, for `grab_time` = 0.2 s, with its lowest point `held_clearance` = 1 cm above the table (a pinch of a
+    resting object earns only sense);
   - lift = `w_lift` (0.5) x min(h / `lift_height`, 1), h = height of the held object's lowest point above the table,
     `lift_height` = 0.10 m;
   - plus the existing action-rate term `reward.action_rate` (0 by default). No other shaping.
+- **Start pose:** per episode and world, tcp uniform over the object zone, height uniform between home and 3 cm
+  above the tallest object, home orientation (`env.start.random`).
 - **Episode end:** success when a held object stays at h >= 0.10 m for `hold_time` = 0.5 s, then the world resets;
   otherwise the 15 s time-out. Both ends are bootstrapped with the value (a truncation for PPO), so succeeding never
   costs the policy its per-step rewards.

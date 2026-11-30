@@ -31,6 +31,11 @@ arm_home: [-0.2137, -1.6484, 2.1754, -2.0978, -1.5708, -1.7845]
 arm_range: [1.2, 1.4, 2.0, 2.0, 1.5, 2.0]   # allowed |q - home| per arm joint, rad (inside the real +-360 deg; the
                                             # elbow is also held to +-pi): covers the zone below with both explorer
                                             # orientations (IK reachability scan: 99.5 % of the tilted lattice)
+start:                         # hand start pose per episode, drawn per world at reset
+  random: false                # false: home. true: tcp uniform over the zone, height uniform between home and
+                               # `clearance` above the tallest object of the scene (above home when that object
+                               # is taller, up to the lattice top), home orientation (IK lattice)
+  clearance: 0.03              # m between the hand's lowest point (bounding spheres, conservative) and that object
 arm_step: 0.03                 # max arm joint-target change per control step, rad (0.6 rad/s)
 hand_step: 0.041667            # max hand joint-target change per control step, rad (1/24, as in Sharpa's RL code)
 max_lead: [0.15, 0.4]          # max |target - measured| for [arm, hand] joints, rad
@@ -109,7 +114,7 @@ coverage:
 
 # --- episode outcome and reward -------------------------------------------------------------------------------------
 task: find                     # find: blind search for the target (`reward` below) | collect: touch, grab and lift
-                               # any object, no target (`collect`; data collection for stages 1-2, tacfind/envs/collect.py)
+                               # any object, no target (`collect`: stage 1-2 data collection, envs/collect.py)
 lift_height: 0.10              # success: the target's lowest point this high above the table ...
 hold_time: 1.0                 # ... for this long, s. A distractor lifted and held the same way is a wrong pick
 drop_margin: 0.05              # an object whose centre is this far below the table top has left the table, m
@@ -124,9 +129,11 @@ reward:                        # sparse by default: only success and wrong pick;
   action_rate: 0.0             # option: times mean squared action change (both tasks)
 collect:                       # task collect: per-step weights, sense < lift < grab (placeholders, untuned)
   w_sense: 0.05                # any pad touches an object
-  w_grab: 1.0                  # an object is held: thumb + another pad on it for grab_time
+  w_grab: 1.0                  # an object is held: thumb + another pad on it for grab_time, and off the table
   w_lift: 0.5                  # x min(height of the held object's lowest point / lift_height, 1)
-  grab_time: 0.2               # s of unbroken pinch before an object counts as held
+  grab_time: 0.2               # s of unbroken pinch before an object counts as held ...
+  held_clearance: 0.01         # ... with its lowest point this high above the table, m (a pinch on a resting
+                               # object earns only sense)
   lift_height: 0.10            # m: success height of the held object's lowest point above the table ...
   hold_time: 0.5               # ... held this long, s; then the world resets
 

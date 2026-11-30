@@ -12,7 +12,8 @@ N, K = 2, 3
 
 
 def fake_env():
-    c = SimpleNamespace(w_sense=0.05, w_grab=1.0, w_lift=0.5, grab_time=0.1, lift_height=0.1, hold_time=0.1)
+    c = SimpleNamespace(w_sense=0.05, w_grab=1.0, w_lift=0.5, grab_time=0.1, lift_height=0.1, hold_time=0.1,
+                        held_clearance=0.01)
     cfg = SimpleNamespace(collect=c, timestep=0.002, substeps=25, reward=SimpleNamespace(action_rate=-0.1))
     return SimpleNamespace(cfg=cfg, n=N, k=K, device=torch.device("cpu"), clouds=torch.zeros(5, 1, 6),
                            slot_valid=torch.tensor([[True, True, False], [True, False, False]]),
@@ -30,7 +31,7 @@ def reading(pads_on: dict[tuple[int, int], list[int]]) -> dict:
 def test_terms_held_and_success():
     task = CollectTask(fake_env())  # grab_time 0.1 s = 2 steps, hold_time 2 steps
     a = torch.zeros(N, 28)
-    height = torch.tensor([[0.0, 0.0, 0.0], [0.0, 0.0, 0.0]])
+    height = torch.tensor([[0.0, 0.02, 0.0], [0.0, 0.0, 0.0]])  # world 0 slot 1 is 2 cm off the table
     info = {"height": height, "timeout": torch.zeros(N, dtype=torch.bool)}
     # world 0: thumb + index on slot 1 (a pinch); world 1: index only on slot 0 (a touch)
     r = reading({(0, 1): [0, 1], (1, 0): [1]})
@@ -39,7 +40,8 @@ def test_terms_held_and_success():
     assert torch.allclose(reward, torch.tensor([0.05, 0.05]))
     reward, done, out = task(r, info, a, a)
     assert out["grab"].tolist() == [True, False] and torch.allclose(out["r/grab"], torch.tensor([1.0, 0.0]))
-    info["height"] = torch.tensor([[0.0, 0.05, 0.3], [0.2, 0.0, 0.0]])  # slot 2 of world 0 is empty, slot 0 of 1 not held
+    assert torch.allclose(out["r/lift"], torch.tensor([0.1, 0.0]))
+    info["height"] = torch.tensor([[0.0, 0.05, 0.3], [0.2, 0.0, 0.0]])  # world 0 slot 2 empty, world 1 not held
     reward, done, out = task(r, info, a, torch.ones(N, 28))
     assert torch.allclose(out["r/lift"], torch.tensor([0.25, 0.0])) and torch.allclose(out["r/action_rate"],
                                                                                          torch.full((N,), -0.1))
@@ -56,7 +58,7 @@ def test_terms_held_and_success():
 
 def test_a_break_in_the_pinch_restarts_the_count():
     task = CollectTask(fake_env())
-    a, info = torch.zeros(N, 28), {"height": torch.zeros(N, K), "timeout": torch.zeros(N, dtype=torch.bool)}
+    a, info = torch.zeros(N, 28), {"height": torch.full((N, K), 0.05), "timeout": torch.zeros(N, dtype=torch.bool)}
     pinch, thumb_only = reading({(0, 0): [0, 2]}), reading({(0, 0): [0]})
     for r, held in [(pinch, False), (thumb_only, False), (pinch, False), (pinch, True)]:
         assert task(r, info, a, a)[2]["grab"][0].item() == held
@@ -77,3 +79,11 @@ def test_env_collect_task(cfg, steps):
         assert torch.equal(info["sense"], (info["tip_obj"] >= 0).any(1))  # pad-object contacts only
         assert info["height"].shape == (3, env.k) and (info["height"][~env.slot_valid] == 0).all()
     env.sim.pool.shutdown()
+
+
+def test_a_pinch_on_a_resting_object_is_not_held():
+    task = CollectTask(fake_env())
+    a, info = torch.zeros(N, 28), {"height": torch.zeros(N, K), "timeout": torch.zeros(N, dtype=torch.bool)}
+    for _ in range(4):
+        reward, _, out = task(reading({(0, 0): [0, 1]}), info, a, a)
+    assert not out["grab"].any() and torch.allclose(reward, torch.tensor([0.05, 0.0]))  # sense only

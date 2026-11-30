@@ -16,6 +16,7 @@ import numpy as np
 import torch
 
 from tacfind.envs.collect import CollectTask
+from tacfind.envs.ik import lattice_q, solve_lattice
 from tacfind.envs.objects import build_library, split_indices
 from tacfind.envs.randomize import Randomizer
 from tacfind.envs.scene import ARM_JOINTS, HAND, build_scene, park_position
@@ -132,6 +133,13 @@ class BinEnv:
         d.qpos[:] = self.qpos0.cpu().numpy()
         mujoco.mj_kinematics(m, d)
         self.tcp_home = t(d.site_xpos[self.tcp_site])
+        hand = [g for g in range(m.ngeom) if m.geom_contype[g] and m.body(m.geom_bodyid[g]).name.startswith(HAND)]
+        # tcp height above the hand's lowest point at home (collision bounding spheres: conservative), m
+        self.hand_below_tcp = float(d.site_xpos[self.tcp_site, 2] - min(d.geom_xpos[g, 2] - m.geom_rbound[g]
+                                                                         for g in hand))
+        if cfg.start.random:  # tcp lattice over the zone with the home orientation (shared with the explorer)
+            axes, q = solve_lattice(self, 0.0)
+            self.start_axes, self.start_q = [t(a) for a in axes], t(q)[None]
 
     # ---------------------------------------------------------------------------------------------- public API --
     def reset(self) -> dict:
@@ -258,15 +266,20 @@ class BinEnv:
         quat = torch.nn.functional.normalize(torch.randn(n, k, 4, generator=self.gen, device=dev), dim=-1)
         self._set(mask, torch.cat([xy, z[..., None], quat], -1))
 
-    def _set(self, mask: torch.Tensor, obj_pose: torch.Tensor) -> None:
-        """Masked worlds: robot at home, valid slots' objects at `obj_pose` (N, K, 7), all others parked."""
+    def _set(self, mask: torch.Tensor, obj_pose: torch.Tensor, arm_q: torch.Tensor | None = None) -> None:
+        """Masked worlds: robot at home (arm at `arm_q` (N, 6) when given, hand open), valid slots' objects at
+        `obj_pose` (N, K, 7), all others parked."""
         park = self.qpos0[self.obj_qadr[self.active][..., None] + torch.arange(7, device=self.device)]
         obj_pose = torch.where(self.slot_valid[..., None], obj_pose, park)
         qpos = self.qpos0.expand(self.n, -1).clone()
         idx = self.obj_qadr[self.active][..., None] + torch.arange(7, device=self.device)  # (N, K, 7)
         qpos.scatter_(1, idx.flatten(1), obj_pose.flatten(1))
+        start = self.q_home.expand(self.n, -1).clone()
+        if arm_q is not None:
+            start[:, :N_ARM] = arm_q
+            qpos[:, self.qadr[:N_ARM]] = arm_q
         self.sim.set_state(mask, qpos, torch.zeros(self.n, self.mjm.nv, device=self.device))
-        self.q_target = torch.where(mask[:, None], self.q_home, self.q_target)
+        self.q_target = torch.where(mask[:, None], start, self.q_target)
         self.sim.set_ctrl(self.q_target)
         self.randomizer.apply(mask)
         # parked objects float: an applied force cancels their (randomised) weight; objects on the table get none
@@ -280,6 +293,30 @@ class BinEnv:
         self.obj_slot = torch.full((self.n, len(self.lib_ids)), -1, dtype=torch.long, device=self.device)
         self.obj_slot.scatter_(1, self.active, slot)
 
+    def _start_q(self, pick: torch.Tensor) -> torch.Tensor | None:
+        """Random start arm angles (N, 6) for bank states `pick` (N,), or None (`start.random` off: home). The tcp
+        is drawn uniformly over the zone, its height uniformly between home and `start.clearance` above the tallest
+        object of the state (the hand's lowest point clears it), with the home orientation. A scene whose tallest
+        object reaches above that bound at home (a standing bottle) starts at the clearance height instead, at most
+        the lattice top."""
+        if not self.cfg.start.random:
+            return None
+        u = torch.rand(self.n, 3, generator=self.gen, device=self.device)
+        size, center = torch.tensor(self.cfg.zone.size, device=self.device), torch.tensor(self.cfg.zone.center,
+                                                                                          device=self.device)
+        low = (self.table_z + self.bank_top[pick] + self.cfg.start.clearance + self.hand_below_tcp)
+        low = low.clamp(max=float(self.start_axes[2][-1]))
+        high = torch.maximum(low, self.tcp_home[2])
+        p = torch.cat([center + (u[:, :2] - 0.5) * size, (low + u[:, 2] * (high - low))[:, None]], 1)
+        return lattice_q(self.start_axes, self.start_q, p)
+
+    def _extent_z(self, largest: bool = False) -> torch.Tensor:
+        """(N, K) lowest (or highest) surface point of each slot object above the table, from the current poses, m."""
+        rows, body = torch.arange(self.n, device=self.device)[:, None], self.obj_body[self.active]
+        pos, mat = self.sim.xpos[rows, body], self.sim.xmat[rows, body]
+        z = torch.einsum("nkj,nkpj->nkp", mat[..., 2, :], self.clouds[self.lib_ids[self.active], :, :3])
+        return (z.amax(-1) if largest else z.amin(-1)) + pos[..., 2] - self.table_z
+
     def _obj_rows(self, field: torch.Tensor, adr: torch.Tensor, width: int) -> torch.Tensor:
         """Free-joint entries (N, K, width) of each world's slot objects from qpos (width 7) or qvel (width 6)."""
         rows = torch.arange(self.n, device=self.device)[:, None, None]
@@ -288,18 +325,21 @@ class BinEnv:
     def _build_bank(self, size: int) -> None:
         """Drop and settle all worlds at once, repeatedly, keeping states whose objects all rest on the table."""
         cfg, all_ = self.cfg, torch.ones(self.n, dtype=torch.bool, device=self.device)
-        poses, actives, valids = [], [], []
+        poses, actives, valids, tops = [], [], [], []
         for _ in range(4 * -(-size // self.n)):  # at most 4x the rounds needed if every state were kept
             self._drop(all_)
             self.sim.step(round(cfg.settle_time / cfg.timestep))
             pose, vel = self._obj_rows(self.sim.qpos, self.obj_qadr, 7), self._obj_rows(self.sim.qvel, self.obj_vadr, 6)
             rest = (pose[..., 2] > self.table_z) & (vel.abs().amax(-1) < 0.2)
             ok = (rest | ~self.slot_valid).all(1)
+            self.sim.forward()
+            top = (self._extent_z(largest=True) * self.slot_valid).amax(1)  # tallest object top above the table
             poses.append(pose[ok]), actives.append(self.active[ok]), valids.append(self.slot_valid[ok])
+            tops.append(top[ok])
             if sum(len(p) for p in poses) >= size:
                 break
         self.bank_pose, self.bank_active = torch.cat(poses)[:size], torch.cat(actives)[:size]
-        self.bank_valid = torch.cat(valids)[:size]
+        self.bank_valid, self.bank_top = torch.cat(valids)[:size], torch.cat(tops)[:size]
         assert len(self.bank_pose) > 0, "no settled state kept all objects on the table"
 
     def _reset(self, mask: torch.Tensor) -> None:
@@ -309,7 +349,7 @@ class BinEnv:
         current = self._obj_rows(self.sim.qpos, self.obj_qadr, 7)
         self.active = torch.where(mask[:, None], self.bank_active[pick], self.active)
         self.slot_valid = torch.where(mask[:, None], self.bank_valid[pick], self.slot_valid)
-        self._set(mask, torch.where(mask[:, None, None], self.bank_pose[pick], current))
+        self._set(mask, torch.where(mask[:, None, None], self.bank_pose[pick], current), self._start_q(pick))
         n_act = self.slot_valid.sum(1)
         tgt = (torch.rand(self.n, generator=self.gen, device=self.device) * n_act).long().clamp(max=self.k - 1)
         self.target = torch.where(mask, tgt, self.target)
@@ -354,8 +394,8 @@ class BinEnv:
         touch_now = on_tgt.any(1)
         per_slot = r["slot_force"].sum(1)  # (N, K)
         lib_active = self.lib_ids[self.active]
-        lowest = torch.einsum("nkj,nkpj->nkp", mat[..., 2, :], self.clouds[lib_active, :, :3]).amin(-1) + pos[..., 2]
-        lifted = valid & (lowest > self.table_z + cfg.lift_height)
+        height = self._extent_z()  # (N, K) lowest point above the table, m
+        lifted = valid & (height > cfg.lift_height)
         self.held = torch.where(lifted, self.held + 1, 0)
         held = self.held >= self.hold_steps
         off = valid & (pos[..., 2] < self.table_z - cfg.drop_margin)
@@ -376,7 +416,7 @@ class BinEnv:
             "target_dropped": off[rows, tgt],
             "timeout": self.t >= self.max_steps,
             "n_objects": valid.sum(1),
-            "height": (lowest - self.table_z) * valid,  # (N, K) lowest point of each object above the table, m
+            "height": height * valid,  # (N, K) lowest point of each object above the table, m
             "priv": priv.flatten(1),
         }
         return info, new_off.sum(1).float()

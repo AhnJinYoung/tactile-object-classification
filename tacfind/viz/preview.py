@@ -24,6 +24,7 @@ from PIL import Image, ImageDraw  # noqa: E402
 from tacfind.envs.bin_env import REPO, BinEnv  # noqa: E402
 from tacfind.envs.explorer import Explorer  # noqa: E402
 from tacfind.envs.render import WorldRenderer, caption  # noqa: E402
+from tacfind.envs.scene import ROBOT  # noqa: E402
 from tacfind.train.logger import RunLogger  # noqa: E402
 from tacfind.train.stages import parse_stages  # noqa: E402
 from tacfind.train.trainer import Trainer  # noqa: E402
@@ -91,17 +92,39 @@ def record(env: BinEnv, act, steps: int, scenes: int, out: Path, label: str, see
     return {"scenes": names, "events": events}
 
 
+def start_check(env: BinEnv, resets: int = 5) -> dict:
+    """Fresh resets of every world: tcp start height range and worlds whose robot touches an object at the start."""
+    robot = torch.as_tensor(env.mjm.geom_contype == ROBOT, device=env.device)
+    obj = torch.as_tensor([env.mjm.body(int(b)).name.startswith("obj") for b in env.mjm.geom_bodyid],
+                          device=env.device)
+    z, hit = [], 0
+    for _ in range(resets):
+        env.reset()
+        c = env.sim.contacts()
+        g = c["geom"]
+        pair = c["valid"] & ((robot[g[:, 0]] & obj[g[:, 1]]) | (robot[g[:, 1]] & obj[g[:, 0]]))
+        hit += int(torch.zeros(env.n, dtype=torch.bool, device=env.device).index_fill_(0, c["world"][pair], True)
+                   .sum())
+        z.append(env.sim.site_xpos[:, env.tcp_site, 2])
+    z = torch.cat(z)
+    return {"resets": resets * env.n, "robot_object_contact_at_start": hit, "tcp_start_z_min": float(z.min()),
+            "tcp_start_z_max": float(z.max()), "tcp_home_z": float(env.tcp_home[2])}
+
+
 def sanity(env: BinEnv, steps: int) -> dict:
     """Random actions on every world: env steps/s, device memory, reward term ranges, event rates."""
     dev, n = env.device, env.n
     gen = torch.Generator(dev).manual_seed(0)
     env.reset()
     sums, lo, hi, t0 = {}, {}, {}, 0.0
+    ever = {k: torch.zeros(n, dtype=torch.bool, device=dev) for k in ("sense", "grab", "success")}
     for t in range(steps + 5):
         if t == 5:  # the first steps compile / warm up
             torch.cuda.synchronize(dev) if dev.type == "cuda" else None
             t0 = time.time()
         _, reward, done, info = env.step(torch.rand(n, 28, generator=gen, device=dev) * 2 - 1)
+        for k in ever:
+            ever[k] |= info[k]
         for k in [k for k in info if k.startswith("r/")] + ["sense", "grab", "success"]:
             v = info[k].float()
             sums[k] = sums.get(k, 0.0) + v.mean()
@@ -111,7 +134,8 @@ def sanity(env: BinEnv, steps: int) -> dict:
     rate = n * steps / (time.time() - t0)
     return {"env_steps_per_s_random": rate, "device_mem_gb": device_used_gb(dev),
             "terms": {k: {"mean": float(sums[k]) / (steps + 5), "min": float(lo[k]), "max": float(hi[k])}
-                      for k in sums}, "health": env.sim.health()}
+                      for k in sums}, "worlds_ever": {k: int(v.sum()) for k, v in ever.items()},
+            "health": env.sim.health()}
 
 
 def iteration_timing(tr: Trainer, iters: int) -> dict:
@@ -157,6 +181,7 @@ def main() -> None:
               "bank_size": len(env.bank_pose),
               "bank_objects_per_world": torch.bincount(n_obj, minlength=env.k + 1).tolist()}
     report["timing"] = iteration_timing(tr, args.timing_iters) if args.timing_iters else None
+    report["start"] = start_check(env)
     report |= sanity(env, args.sanity_steps)
     print(json.dumps(report, indent=1), flush=True)
     dt = cfg.env.timestep * cfg.env.substeps

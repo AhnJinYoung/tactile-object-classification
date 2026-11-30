@@ -14,7 +14,7 @@ import numpy as np
 from omegaconf import OmegaConf
 
 from tacfind.envs.bin_env import REPO, plain
-from tacfind.envs.explorer import palm_frame, tilt_rotation
+from tacfind.envs.ik import palm_frame, tilt_rotation
 from tacfind.envs.objects import build_library
 from tacfind.envs.scene import ARM_JOINTS, HAND, build_scene, hand_spec
 

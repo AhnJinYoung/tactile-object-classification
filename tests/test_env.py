@@ -188,3 +188,23 @@ def test_drop_leaves_out_overlapping_objects(env):
         gap = torch.cdist(xy, xy) - radius[:, :, None] - radius[:, None, :]
         pair = valid[:, :, None] & valid[:, None, :] & ~torch.eye(env.k, dtype=torch.bool)
         assert (gap[pair] >= -1e-5).all()
+
+
+def test_random_start_pose(cfg):
+    """start.random: tcp over the zone between home height and the clearance above the tallest object, home
+    orientation, no pad contact at the start."""
+    cfg.start.random = True
+    e = BinEnv(cfg, 6, history=30, device="cpu", seed=2)
+    obs = e.reset()
+    tcp, rot = e.sim.site_xpos[:, e.tcp_site], e.sim.site_xmat[:, e.tcp_site]
+    assert tcp[:, :2].std(0).min() > 0.02 and tcp[:, 2].std() > 0.005  # positions and heights vary
+    half = torch.tensor(cfg.zone.size) / 2 + 0.01
+    assert ((tcp[:, :2] - torch.tensor(cfg.zone.center)).abs() <= half).all()
+    assert (tcp[:, 2] <= torch.maximum(e.tcp_home[2], top_lim := e.start_axes[2][-1]) + 0.01).all()
+    hand_low = tcp[:, 2] - e.hand_below_tcp
+    top = (e._extent_z(largest=True) * e.slot_valid).amax(1)
+    clear = torch.minimum(top + cfg.start.clearance, top_lim - e.hand_below_tcp)  # capped at the lattice top
+    assert (hand_low >= clear - 0.01).all()  # interpolated IK: within 1 cm
+    assert torch.allclose(rot, rot[:1].expand_as(rot), atol=0.05)  # one orientation (home) for every world
+    assert not obs["pts_valid"].any()
+    e.sim.pool.shutdown()

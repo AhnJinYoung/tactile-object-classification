@@ -14,28 +14,11 @@ import numpy as np
 import torch
 
 from tacfind.envs.bin_env import N_ARM, BinEnv
+from tacfind.envs.ik import lattice_q, palm_frame, solve_lattice, tilt_rotation
 from tacfind.envs.scene import HAND
 
 MOVE, DESCEND, CLOSE, HOLD, PULL, OPEN, RISE = range(7)
 PHASES = ("move", "descend", "close", "hold", "pull", "open", "rise")
-
-
-def palm_frame(rot_tcp: np.ndarray) -> np.ndarray:
-    """Palm frame (3, 3) of a fingers-down tcp rotation (3, 3), base frame: columns = palm normal (the tcp x axis,
-    horizontal), lateral (up x normal), up. Offsets in this frame turn with the hand (`arm_home` sets its yaw)."""
-    normal = rot_tcp[:, 0] * [1.0, 1.0, 0.0]
-    normal /= np.linalg.norm(normal)
-    up = np.array([0.0, 0.0, 1.0])
-    return np.column_stack([normal, np.cross(up, normal), up])
-
-
-def tilt_rotation(tilt: float, rot_tcp: np.ndarray) -> np.ndarray:
-    """Rotation (3, 3), base frame, by `tilt` rad about the horizontal axis normal x up of a fingers-down tcp rotation
-    `rot_tcp` (3, 3) (negative: the palm turns to the floor)."""
-    quat, rot = np.zeros(4), np.zeros(9)
-    mujoco.mju_axisAngle2Quat(quat, -palm_frame(rot_tcp)[:, 1], tilt)
-    mujoco.mju_quat2Mat(rot, quat)
-    return rot.reshape(3, 3)
 
 
 def hand_points(env: BinEnv, posture) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -54,46 +37,6 @@ def hand_points(env: BinEnv, posture) -> tuple[np.ndarray, np.ndarray, np.ndarra
     verts = [m.mesh_vert[m.mesh_vertadr[m.geom_dataid[g]]:][:m.mesh_vertnum[m.geom_dataid[g]]]
              @ d.geom_xmat[g].reshape(3, 3).T + d.geom_xpos[g] for g in hand]
     return (pinch - tcp) @ rot, (np.vstack(verts) - tcp) @ rot, rot
-
-
-def solve_lattice(env: BinEnv, tilt: float = 0.0) -> tuple[list, np.ndarray]:
-    """Arm joint angles reaching each tcp position of a lattice over the zone, tcp orientation = home tilted by `tilt`.
-
-    Returns:
-        axes: 3 coordinate arrays (x, y, z) of the lattice, m.
-        q: (nx, ny, nz, 6) arm joint angles, rad (damped least squares, warm-started from the previous point).
-    """
-    cfg, m = env.cfg.explorer, env.mjm
-    d = mujoco.MjData(m)
-    d.qpos[:] = env.qpos0.cpu().numpy()
-    mujoco.mj_kinematics(m, d)
-    rot_home = d.site_xmat[env.tcp_site].reshape(3, 3)
-    rot_goal = tilt_rotation(tilt, rot_home) @ rot_home
-    half = np.asarray(env.cfg.zone.size) / 2 + cfg.lattice_margin
-    axes = [np.linspace(c - h, c + h, n) for c, h, n in zip(env.cfg.zone.center, half, cfg.lattice[:2])]
-    axes.append(np.linspace(*cfg.z_range, cfg.lattice[2]))
-    q_arm, dofs = env.qadr[:N_ARM].cpu().numpy(), env.vadr[:N_ARM].cpu().numpy()
-    lo, hi = env.q_lo[:N_ARM].cpu().numpy(), env.q_hi[:N_ARM].cpu().numpy()
-    out = np.zeros((*cfg.lattice, 6))
-    jacp, jacr = np.zeros((3, m.nv)), np.zeros((3, m.nv))
-    for ix, x in enumerate(axes[0]):
-        for iy, y in enumerate(axes[1]):
-            d.qpos[q_arm] = env.q_home[:N_ARM].cpu().numpy()
-            for iz, z in enumerate(axes[2]):
-                for _ in range(200):
-                    mujoco.mj_kinematics(m, d)
-                    mujoco.mj_comPos(m, d)
-                    rot = d.site_xmat[env.tcp_site].reshape(3, 3)
-                    err = np.concatenate([np.array([x, y, z]) - d.site_xpos[env.tcp_site],
-                                          0.5 * np.cross(rot, rot_goal, axis=0).sum(1)])  # small-angle rotation error
-                    mujoco.mj_jacSite(m, d, jacp, jacr, env.tcp_site)
-                    jac = np.vstack([jacp[:, dofs], jacr[:, dofs]])
-                    dq = jac.T @ np.linalg.solve(jac @ jac.T + 1e-4 * np.eye(6), np.clip(err, -0.05, 0.05))
-                    d.qpos[q_arm] = np.clip(d.qpos[q_arm] + dq, lo, hi)
-                    if np.linalg.norm(err) < 1e-4:
-                        break
-                out[ix, iy, iz] = d.qpos[q_arm]
-    return axes, out
 
 
 class Explorer:
@@ -142,19 +85,7 @@ class Explorer:
 
     def arm_q(self, p: torch.Tensor, tilted: torch.Tensor | None = None) -> torch.Tensor:
         """Trilinear lattice interpolation: tcp positions p (N, 3) m, tilted (N,) bool -> (N, 6) arm angles, rad."""
-        corner, frac = [], []
-        for k, ax in enumerate(self.axes):
-            u = ((p[:, k] - ax[0]) / (ax[1] - ax[0])).clamp(0, len(ax) - 1 - 1e-4)
-            corner.append(u.floor().long())
-            frac.append(u - u.floor())
-        which = torch.zeros(len(p), dtype=torch.long, device=p.device) if tilted is None else tilted.long()
-        out = 0.0
-        for c in np.ndindex(2, 2, 2):
-            w = torch.ones_like(p[:, 0])
-            for k in range(3):
-                w = w * (frac[k] if c[k] else 1 - frac[k])
-            out = out + w[:, None] * self.q_lattice[which, corner[0] + c[0], corner[1] + c[1], corner[2] + c[2]]
-        return out
+        return lattice_q(self.axes, self.q_lattice, p, None if tilted is None else tilted.long())
 
     def _rand(self, *shape) -> torch.Tensor:
         return torch.rand(self.n, *shape, generator=self.gen, device=self.env.device)
