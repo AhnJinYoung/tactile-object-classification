@@ -15,43 +15,56 @@ _Updated after every change or finished experiment. Last update: 2026-11-30._
 
 ### Previous work done
 
-- **What:** Fixed a physics fault of the 8-slot object model: MuJoCo builds a mesh's convex-hull data only for
-  meshes a colliding geom uses at compile time, so the hulls of 32 of the 40 training objects (all but the slots'
-  start objects) had none and collided with a single contact point and a wrong depth, against the table and the
-  hand. The slot model now adds one non-colliding holder geom per library hull (just under the floor). Contacts
-  carry their signed distance; a unit test checks hull data for every library mesh and slot-versus-plain contacts.
-  A second, render-only fault followed: the renderers painted each world's geom fields but not the body's inertial
-  frame, in which MuJoCo places the (mass-carrying) visual scan, so swapped-in objects were drawn 17-187 mm off
-  and rotated; `paint()` now copies `body_ipos` / `body_iquat` (vertex-level test for all 40 objects).
-- **Why:** The user saw objects inside the table in the training videos of the 500 M run.
-- **Results** (measured, CPU MuJoCo): resting depth Rubik's cube 5.1 -> 0.2 mm, plate 5.4 -> 0.2 mm; pressed with
-  25 N: Rubik's cube 21.2 -> 2.6 mm, tennis ball 26.7 -> 4.6 mm. A scripted pinch now gives the same pad readings
-  (force, contact count, contact point) as a model holding the object directly; the faulty build read e.g. 8
-  instead of 30 hand-object contacts on the Rubik's cube. Fixed model, 40 objects, scripted explorer: 95 % of
-  resting steps under 0.35 mm for every object; under a pressing hand 6 % of steps deeper than 5 mm, up to 17 mm
-  (marbles, spatula, toy airplane, sponge, plate: soft contact compliance, not the fault). **The paused 113 M-step
-  run (`runs/20261130-070550_blind_collector`) trained on the faulty contacts for 32 of 40 objects and is invalid
-  for conclusions.** One H100, fixed model: 4096 / 8192 / 16384 worlds give 8,679 / 9,429 / 9,256 env steps/s,
-  26.5 / 32.8 / 45.0 GB, no overflow; compute, not memory, is the limit.
+- **What:** The run reports moved into the project report page: a new **Reports** tab with a version dropdown
+  (newest first and selected by default; the choice is kept in the URL hash, e.g. `#reports/v4`). On top, all
+  versions compared (one average-return figure with a labelled line per version, and a table: reward, steps, best
+  grab_frac, objects lifted, status); below, one version's report: status line, what defines the version (reward
+  terms with weights and physics settings read from its config, object-model state, changes, why it ended),
+  warnings, the plain-language status of `progress.py`, figures (average return; reward terms paid; "Measured
+  behaviour (not rewarded)"; per-object lift success; health), the latest three-view video, Hugging Face and commit
+  links. Version facts are typed only in `docs/report/runs.yaml`; numbers come from the run files fetched into
+  `runs/reports/<version>/` (git-ignored, also the local backup of the ephemeral server's small files).
+  `python scripts/milestone.py <version>` fetches, rebuilds the page and this README's "Runs" table, prints the
+  build files that changed and uploads the checkpoint (`--no-upload` to skip). Also fixed: figures with several
+  lines were cut at the first line's last step (`set_xlim(left=0)` froze the right end).
+- **Why:** The user wants every run called by its version, one place for all reports, and the unrewarded rates
+  (contact_frac etc.) no longer shown under "reward".
+- **Results** (measured): v1-v4 fetched (1.6 / 1.9 / 0.8 / 1.7 MB); page build 7.4 MB in 228 files, of which
+  2.8 MB are the 25 report side files (WebP figures 1100 px wide, 8-70 kB each; four videos 0.4-0.7 MB);
+  a rebuild with unchanged inputs changes no file. Report tests 26 passed, JS tests 18 passed.
 
 ### Ongoing
 
-- **What:** Fresh collector run `blind_collector` from commit ba8009c (the contact fix): 4 H100 data-parallel,
-  4096 worlds each, 954 iterations = 500 M env steps, started 2026-11-30.
-- **Why:** The previous run learned on faulty contacts; 4096 worlds per GPU keeps twice the PPO updates of 8192 for
-  about 8 % less speed.
-- **Predicted outcomes (predictions):** about 4 h at ~35 k env steps/s; contact rate rises first, then grabs; lifts
-  appear later than in the faulty run's curves.
+- **What:** No training is running. v1-v4 are stopped (see "Runs"); v5 (novelty touch reward + grab + lift) is
+  planned and not launched.
+- **Why:** v3 and v4 earned no grab or lift reward; v5 pays new touch instead of per-step contact.
+- **Predicted outcomes (predictions):** v5 should keep contact and coverage above v4's near-zero contact share;
+  whether grabs follow is open.
 
 ### Future works
 
 | Step | What | Waits for |
 |---|---|---|
-| Collector run | `blind_collector`: 4 GPUs data-parallel, 100 M steps | the user's OK after the preview |
+| v5 | Novelty touch reward + grab + lift; add its entry to `docs/report/runs.yaml`, then `scripts/milestone.py v5` | the user's go |
 | Physics speed-up | Sweep-and-prune broadphase, larger timestep | a decision |
-| Stages 1-2 on collector data | Contrastive and confidence stages with the trained collector as the actor | the collector |
+| Stages 1-2 on collector data | Contrastive and confidence stages with the trained collector as the actor | a working collector |
 | Stages 3-4 | PPO with the sparse target reward | stages 1-2 |
 | Experiment axes | Matcher input, training scheme, encoder type, H, label type, network scale, attention width | baseline |
+
+## Runs
+
+Every training run is called by its version. Facts are typed in `docs/report/runs.yaml`; the numbers come from the
+run files fetched by `python scripts/milestone.py <version>`, which also regenerates this table and the report
+page's Reports tab.
+
+<!-- runs:begin (generated from docs/report/runs.yaml) -->
+| Version | Name | Date | Reward | Physics | Env steps | Status | Outcome |
+|---|---|---|---|---|---|---|---|
+| v4 | lift only | 2026-11-30 | lift | contacts stiff; arm force limit 40 N; staggered starts yes | 180.9 M | stopped | Stopped with zero reward. An earlier short launch without the arm limit was aborted. |
+| v3 | sparse grab + lift | 2026-11-30 | grab, lift | contacts stiff; arm force limit none; staggered starts yes | 18.4 M | stopped | Stopped with zero grabs. |
+| v2 | blind collector, collision fixed | 2026-11-30 | sense, grab, lift | contacts soft; arm force limit none; staggered starts no | 189.3 M | stopped | Stopped by the user; the hand sank into objects (soft contacts). |
+| v1 | blind collector | 2026-11-30 | sense, grab, lift | contacts soft; arm force limit none; staggered starts no | 113.8 M | invalid | Paused by the user when the collision fault was found. |
+<!-- runs:end -->
 
 ## First experiment: blind data collector (`exp/blind-collector`)
 

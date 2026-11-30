@@ -131,8 +131,9 @@ def collect_run(run_dir: Path, sources: dict, notes: dict) -> dict:
 
 
 def collect_runs(runs_dir: Path, sources: dict, notes: dict) -> list[dict]:
-    """Every run directory under `runs_dir` (those with a summary or metrics), oldest first; `dev` is skipped."""
-    dirs = sorted(p for p in runs_dir.glob("*") if p.is_dir() and p.name != "dev"
+    """Every run directory under `runs_dir` (those with a summary or metrics), oldest first; `dev` and `reports`
+    (fetched copies of server runs, shown by version) are skipped."""
+    dirs = sorted(p for p in runs_dir.glob("*") if p.is_dir() and p.name not in ("dev", "reports")
                   and ((p / "summary.json").is_file() or (p / "metrics.jsonl").is_file()))
     return [collect_run(p, sources, notes) for p in dirs]
 

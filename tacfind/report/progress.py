@@ -63,7 +63,7 @@ def curve(ax, x: np.ndarray, y: np.ndarray, color: str, label: str, ylabel: str,
         s = smooth(spread, max(3, len(y) // 20))[0]
     ax.plot(x, m, color=color, lw=2, label=label, marker="o" if len(y) < 20 else None, ms=4)
     ax.fill_between(x, m - s, m + s, color=color, alpha=0.25, lw=0)
-    ax.set_xlim(left=0)
+    ax.set_xlim(0, ax.dataLim.intervalx[1])  # all lines drawn so far (set_xlim(left=0) froze the right end)
 
 
 def figures(rows: list[dict], out: Path) -> None:
@@ -115,8 +115,9 @@ def last(rows: list[dict], key: str, n: int = 10) -> float | None:
     return float(v[-n:].mean()) if len(v) else None
 
 
-def status(rows: list[dict], summary: dict, cfg: dict, prev: dict) -> tuple[list[str], dict]:
-    """Plain-language status lines (with their numbers) and the numbers to remember for the next report."""
+def status(rows: list[dict], summary: dict, cfg: dict, prev: dict, live: bool = True) -> tuple[list[str], dict]:
+    """Plain-language status lines (with their numbers) and the numbers to remember for the next report; `live`
+    False (a stopped run) leaves out the time left."""
     r, stage = rows[-1], next(iter(cfg["train"]["stages"].values()))
     per_iter = cfg["n_envs"] * cfg["rollout_steps"] * summary.get("workers", 1)
     total, it_s = stage["iters"] * per_iter, last(rows, "perf/iter_s", 20) or 0.0
@@ -126,8 +127,8 @@ def status(rows: list[dict], summary: dict, cfg: dict, prev: dict) -> tuple[list
     now = {k: last(rows, k) for k in keys} | {"step": r["step"]}
     fmt = lambda v: "n/a" if v is None else f"{v:.4g}"  # noqa: E731
     lines = [f"{r['step'] / 1e6:.1f} M of {total / 1e6:.0f} M env steps ({100 * r['step'] / total:.0f} %), iteration "
-             f"{r['iter'] + 1} of {stage['iters']}; {fmt(last(rows, 'perf/env_steps_per_s', 20))} env steps/s, about "
-             f"{left_h:.1f} h left."]
+             f"{r['iter'] + 1} of {stage['iters']}; {fmt(last(rows, 'perf/env_steps_per_s', 20))} env steps/s"
+             + (f", about {left_h:.1f} h left." if live else ".")]
     if prev:
         moves = [f"{k.split('/')[1]} {fmt(prev.get(k))} -> {fmt(now[k])}" for k in keys
                  if now[k] is not None and prev.get(k) is not None]

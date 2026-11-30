@@ -98,6 +98,16 @@ figcaption { font-size: 0.8rem; color: var(--muted); margin-top: 0.25rem; }
 .empty { border: 1px dashed var(--line); border-radius: 6px; padding: 1.2rem; }
 .checks { display: flex; flex-wrap: wrap; gap: 0.3rem 1rem; }
 
+/* reports: the figures are drawn on white (matplotlib); the frame keeps them a distinct block in the dark theme */
+.plot { background: #fff; border: 1px solid var(--line); border-radius: 6px; padding: 6px; margin-block: 0.4rem 0.8rem; }
+.plot img { width: 100%; height: auto; display: block; }
+.plot figcaption { color: #5b6475; padding: 0 0.3rem; }
+.plot-video { max-width: 900px; }
+.callout { border-left: 4px solid var(--bad); background: var(--accent-soft); padding: 0.5rem 0.8rem; border-radius: 4px; }
+table.defs th { text-transform: none; letter-spacing: 0; font-size: 0.85rem; width: 14rem; }
+#report-detail h4 { margin: 1.2rem 0 0.3rem; font-size: 0.95rem; }
+#report-version { padding: 0.25rem 0.4rem; min-width: min(100%, 22rem); }
+
 /* architecture */
 .toolbar { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; align-items: center; margin-block: 0.8rem; }
 .toolbar label { font-size: 0.8rem; color: var(--muted); display: flex; gap: 0.4rem; align-items: center; }

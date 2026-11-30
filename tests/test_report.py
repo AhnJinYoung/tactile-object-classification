@@ -10,6 +10,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 import torch
+import yaml
 from omegaconf import OmegaConf
 
 from tacfind.networks.model import TacFind
@@ -17,6 +18,7 @@ from tacfind.report.configs import CONFIGS, compose_preset, config_sources
 from tacfind.report.page import build, gallery_files, object_gallery
 from tacfind.report.runs import downsample, parse_overrides
 from tacfind.report.specs import active_modules, expand_steps, load_specs, shape_numbers, symbol_values
+from tacfind.report.versions import README_BEGIN, README_END, update_readme
 from tacfind.spec import EnvSpec
 
 REPO = Path(__file__).resolve().parents[1]
@@ -228,3 +230,52 @@ def test_pca_extents_of_a_rotated_box():
     angle = 0.6
     rot = np.array([[np.cos(angle), -np.sin(angle), 0], [np.sin(angle), np.cos(angle), 0], [0, 0, 1]])
     assert np.allclose(pca_extents(box @ rot.T, box @ rot.T), [0.02, 0.06, 0.10])
+
+
+def write_version(store: Path, version: str, steps: int, w_grab: float) -> None:
+    """Fetched files of a fake run version (metrics, config, summary, git.txt, video)."""
+    run = store / version
+    run.mkdir(parents=True)
+    rows = [{"step": 1024 * (i + 1), "iter": i, "stage": "collector", "rollout/return": 0.1 * i,
+             "rollout/return_std": 0.05, "reward/sense": 0.01, "reward/grab": 0.0, "rollout/contact_frac": 0.2,
+             "rollout/grab_frac": 0.01 * i, "lift_obj/apple": 0.5 if i else None, "perf/env_steps_per_s": 5e4,
+             "perf/iter_s": 1.0, "rollout/episodes": 3.0, "ppo/kl": 0.01, "ppo/entropy": 1.0, "loss/policy": 0.1,
+             "loss/value": 0.2} for i in range(steps)]
+    (run / "metrics.jsonl").write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+    collect = {"w_sense": 0.05, "w_grab": w_grab, "w_lift": 0.0, "grab_time": 0.2, "held_clearance": 0.01,
+               "lift_height": 0.1}
+    (run / "config.yaml").write_text(yaml.safe_dump({
+        "n_envs": 4, "rollout_steps": 256, "train": {"stages": {"collector": {"iters": 100}}},
+        "env": {"collect": collect, "contact": "stiff", "contact_stiff": {"rigid": 0.004, "pad": 0.012}}}))
+    (run / "summary.json").write_text(json.dumps({"status": "paused", "run_dir": f"20261201-000000_{version}"}))
+    (run / "git.txt").write_text("commit: 0123456789abcdef0123456789abcdef01234567\n")
+    (run / "latest.mp4").write_bytes(b"video")
+
+
+def test_reports_tab_lists_versions_newest_first(tmp_path):
+    runs = tmp_path / "runs"
+    write_version(runs / "reports", "v1", 12, 0.0)
+    write_version(runs / "reports", "v2", 8, 1.0)
+    versions = tmp_path / "runs.yaml"
+    versions.write_text(yaml.safe_dump([
+        {"version": "v1", "name": "first", "date": "2026-11-01", "run": "x_v1", "status": "invalid",
+         "warnings": ["Invalid."], "hf": "someone/repo"},
+        {"version": "v2", "name": "second", "date": "2026-11-02", "run": "x_v2", "status": "stopped"},
+        {"version": "v3", "name": "not fetched", "date": "2026-11-01", "run": "x_v3"}]))
+    page, data, copied = build(runs, tmp_path / "build", tmp_path / "notes.yaml", versions=versions)
+    tab = data["reports"]
+    assert [v["version"] for v in tab["versions"]] == ["v2", "v3", "v1"]  # date, then version number
+    v2, v3, v1 = tab["versions"]
+    assert v2["title"] == "v2 — second" and v2["steps"] == 8 * 1024 and v2["rewardShort"] == "sense, grab"
+    assert ["contacts", "stiff (rigid 0.004 s, pad 0.012 s)"] in v2["defines"] and v2["lifted"] == 1
+    assert not v3["fetched"] and v3["figures"] == {} and v1["warnings"] == ["Invalid."]
+    assert [link["label"] for link in v1["links"]] == ["Hugging Face: someone/repo", "commit 0123456"]
+    assert set(v2["figures"]) == {"return", "rewards", "behaviour", "objects", "health"}
+    assert tab["compare"] == "reports/compare_return.webp" and v2["video"] == "reports/v2/latest.mp4"
+    for rel in [tab["compare"], v2["video"], *v1["figures"].values(), *v2["figures"].values()]:
+        assert (tmp_path / "build" / rel).is_file() and rel in copied
+    html = page.read_text()
+    assert 'id="tab-reports"' in html and 'id="view-reports"' in html
+    readme = tmp_path / "README.md"
+    readme.write_text(f"# x\n{README_BEGIN}\nold\n{README_END}\nrest\n")
+    assert update_readme(tab, readme) and readme.read_text().splitlines()[4].startswith("| v2 | second |")

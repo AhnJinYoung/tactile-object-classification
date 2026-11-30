@@ -1,4 +1,4 @@
-// Chart helpers and the results tab's grouping of metrics by stage (no DOM needed).
+// Chart helpers, the results tab's grouping of metrics by stage and the reports tab's version choice (no DOM needed).
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
@@ -24,4 +24,15 @@ test('metrics group under the stage that logs them; shared ones under "Across st
     metrics: { 'loss/x': [1, 0.5, null, null], 'loss/ppo': [null, null, 2, 1], 'perf/sps': [5, 5, 6, 6], 'conf/none': [null, null, null, null] } };
   assert.deepStrictEqual([...results.metricGroups(curves)], [['Stage a', ['loss/x']], ['Stage b', ['loss/ppo']], ['Across stages', ['perf/sps']]]);
   assert.deepStrictEqual(results.stagesOf(curves), [{ name: 'a', x0: 1 }, { name: 'b', x0: 3 }]);
+});
+
+test('reports tab: the hash names a version; otherwise the newest (first) is shown', () => {
+  const reports = require(path.join(SRC, 'reports.js'));
+  const versions = [{ version: 'v4' }, { version: 'v3' }];
+  assert.equal(reports.hashVersion('#reports/v3'), 'v3');
+  assert.equal(reports.hashVersion('#reports'), null);
+  assert.equal(reports.pick(versions, 'v3').version, 'v3');
+  assert.equal(reports.pick(versions, null).version, 'v4');
+  assert.equal(reports.pick(versions, 'v9').version, 'v4');
+  assert.equal(reports.pick([], null), null);
 });

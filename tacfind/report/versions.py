@@ -1,0 +1,187 @@
+"""Run versions for the report page's Reports tab and the README "Runs" table.
+
+Input: `docs/report/runs.yaml` (the hand-typed facts of each version: name, date, run directory, status, changes,
+outcome, warnings, Hugging Face repo) and the fetched small files of each run in `runs/reports/<version>/`
+(metrics.jsonl, config.yaml, summary.json, git.txt, latest.mp4; `scripts/milestone.py` fetches them). Everything
+numeric comes from the fetched files. Output: the page data of the tab (versions newest first) and the figure /
+video side files (`tacfind.report.version_figs`), published under `reports/`.
+"""
+
+import json
+import re
+from pathlib import Path
+
+import yaml
+
+from tacfind.report.configs import REPO
+from tacfind.report.progress import object_rates, series, smooth, status
+from tacfind.report.version_figs import return_figure, version_figures
+
+VERSIONS = REPO / "docs" / "report" / "runs.yaml"
+STORE = REPO / "runs" / "reports"
+GITHUB = "https://github.com/AhnJinYoung/tactile-object-classification"
+README_BEGIN, README_END = "<!-- runs:begin (generated from docs/report/runs.yaml) -->", "<!-- runs:end -->"
+
+
+def version_key(entry: dict) -> tuple:
+    """Sort key, oldest first: date, then version number and suffix (v2 < v10 < v10b)."""
+    m = re.match(r"v?(\d+)(.*)", str(entry["version"]))
+    return str(entry.get("date", "")), int(m.group(1)) if m else 0, m.group(2) if m else str(entry["version"])
+
+
+def load_versions(path: Path = VERSIONS) -> list[dict]:
+    """Entries of runs.yaml, newest first (empty when the file is missing)."""
+    entries = yaml.safe_load(path.read_text()) if path.is_file() else []
+    return sorted(entries or [], key=version_key, reverse=True)
+
+
+def reward_terms(cfg: dict) -> list[str]:
+    """The reward terms a run's config pays, with their weights, e.g. "lift 0.5 x min(h / 0.1 m, 1) per step"."""
+    c, w = cfg["env"]["collect"], lambda k: (cfg["env"]["collect"].get(k) or 0.0)  # noqa: E731
+    novel = c.get("sense_mode") == "novel"
+    out = [f"sense {c['w_sense']} per step with a pad on an object"] if w("w_sense") and not novel else []
+    if novel:
+        out += [f"new_point {c['w_new_point']} per new surface point", f"new_object {c['w_new_object']} per new object"]
+    if w("w_grab"):
+        out.append(f"grab {c['w_grab']} per step held ({c['grab_time']} s pinch, {c['held_clearance']} m clearance)")
+    if w("w_lift"):
+        out.append(f"lift {c['w_lift']} x min(h / {c['lift_height']} m, 1) per step held")
+    out += [f"{k[2:]} {c[k]}" for k in ("w_oppose", "w_multi", "w_new_cell", "w_success", "w_overforce") if w(k)]
+    rate = (cfg["env"].get("reward") or {}).get("action_rate")
+    return out + ([f"action_rate {rate} x mean squared action change"] if rate else [])
+
+
+def reward_keys(cfg: dict, rows: list[dict]) -> list[str]:
+    """Metric keys of the terms paid: the active terms, plus any reward/* term logged non-zero."""
+    active = [t.split()[0] for t in reward_terms(cfg)]
+    nonzero = sorted(k.split("/")[1] for r in rows for k, v in r.items() if k.startswith("reward/") and v)
+    return [f"reward/{t}" for t in dict.fromkeys(active + nonzero)]
+
+
+def physics(cfg: dict) -> list[list[str]]:
+    """[setting, value] rows of the physical-validity options."""
+    env, stiff = cfg["env"], cfg["env"].get("contact_stiff") or {}
+    contact = env.get("contact") or "soft"
+    detail = f" (rigid {stiff.get('rigid')} s, pad {stiff.get('pad')} s)" if contact == "stiff" else \
+        " (MJCF time constants: pads 0.06 s, rest 0.02 s)"
+    limit = env.get("arm_force_limit")
+    return [["contacts", contact + detail], ["arm force limit", f"{limit} N" if limit else "none"],
+            ["staggered starts", "yes" if env.get("stagger_start") else "no"]]
+
+
+def read_run(run: Path) -> dict | None:
+    """The fetched files of one version (None when metrics.jsonl or config.yaml is missing)."""
+    if not (run / "metrics.jsonl").is_file() or not (run / "config.yaml").is_file():
+        return None
+    rows = []
+    for line in (run / "metrics.jsonl").read_text().splitlines():
+        try:
+            rows.append(json.loads(line))
+        except json.JSONDecodeError:  # a partly written last line
+            continue
+    git = (run / "git.txt").read_text() if (run / "git.txt").is_file() else ""
+    commit = re.search(r"commit:\s*([0-9a-f]{7,40})", git)
+    summary = json.loads((run / "summary.json").read_text()) if (run / "summary.json").is_file() else {}
+    return {"rows": rows, "cfg": yaml.safe_load((run / "config.yaml").read_text()), "summary": summary,
+            "commit": commit.group(1) if commit else None} if rows else None
+
+
+def best(rows: list[dict], key: str, window: int = 10) -> float | None:
+    """Highest trailing mean over `window` logs of `key` (None when never logged)."""
+    _, v = series(rows, key)
+    return float(smooth(v, window)[0].max()) if len(v) else None
+
+
+def version_data(entry: dict, run: dict | None, figs: dict[str, str]) -> dict:
+    """Page data of one version; `figs` = {figure key: published path}."""
+    v = str(entry["version"])
+    out = {"version": v, "name": entry.get("name", ""), "title": f"{v} — {entry.get('name', '')}",
+           "date": str(entry.get("date", "")), "warnings": entry.get("warnings") or [], "fetched": run is not None,
+           "outcome": entry.get("outcome", ""), "figures": figs, "links": []}
+    if entry.get("hf"):
+        out["links"].append({"label": f"Hugging Face: {entry['hf']}", "href": f"https://huggingface.co/{entry['hf']}"})
+    if run is None:
+        out |= {"status": entry.get("status") or "not fetched", "steps": None, "defines": [], "lines": []}
+        return out
+    rows, cfg, summary = run["rows"], run["cfg"], run["summary"]
+    state = entry.get("status") or summary.get("status", "unknown")
+    lines, _ = status(rows, summary, cfg, {}, live=state == "running")
+    stage = next(iter(cfg["train"]["stages"].values()))
+    per_iter = cfg["n_envs"] * cfg["rollout_steps"] * summary.get("workers", 1)
+    if run["commit"]:
+        out["links"].append({"label": f"commit {run['commit'][:7]}", "href": f"{GITHUB}/commit/{run['commit']}"})
+    terms = reward_terms(cfg)
+    out |= {"status": state, "steps": rows[-1]["step"], "start": summary.get("start_time"),
+            "end": summary.get("end_time"), "lines": lines, "rewardShort": ", ".join(t.split()[0] for t in terms),
+            "defines": [["reward terms", "; ".join(terms) or "none"], *physics(cfg),
+                        ["object model", entry.get("model", "")],
+                        ["worlds", f"{summary.get('workers', 1)} GPU(s) x {cfg['n_envs']}; planned "
+                                   f"{stage['iters'] * per_iter / 1e6:.0f} M env steps"],
+                        ["run directory", summary.get("run_dir", entry.get("run", ""))],
+                        ["changes versus the previous version", entry.get("changes", "")],
+                        ["why it ended", entry.get("outcome", "")]],
+            "bestGrab": best(rows, "rollout/grab_frac"), "bestReturn": best(rows, "rollout/return"),
+            "lifted": sum(r > 0 for r, _ in object_rates(rows).values())}
+    return out
+
+
+def collect_versions(path: Path = VERSIONS, store: Path = STORE) -> tuple[dict, dict[str, Path]]:
+    """Render every fetched version's figures into `store/<version>/figures/` and the comparison into
+    `store/compare_return.webp`.
+
+    Returns:
+        (tab data {"versions": [newest first], "compare": published path | None},
+         {published path: source file} of the side files).
+    """
+    versions, files, runs = [], {}, {}
+    for entry in load_versions(path):
+        v, run = str(entry["version"]), read_run(store / str(entry["version"]))
+        figs = {}
+        if run is not None:
+            label = f"{v} {entry.get('name', '')}"
+            keys = reward_keys(run["cfg"], run["rows"])
+            for key, name in version_figures(run["rows"], keys, label, store / v / "figures").items():
+                figs[key] = f"reports/{v}/{name}"
+                files[figs[key]] = store / v / "figures" / name
+            runs[v + (" (invalid)" if entry.get("status") == "invalid" else "")] = run["rows"]
+        data = version_data(entry, run, figs)
+        if (store / v / "latest.mp4").is_file() and run is not None:
+            data["video"] = f"reports/{v}/latest.mp4"
+            files[data["video"]] = store / v / "latest.mp4"
+        versions.append(data)
+    compare = None
+    if runs:
+        return_figure(dict(reversed(list(runs.items()))), store / "compare_return.webp",
+                      "Average episode return, all versions")
+        compare = "reports/compare_return.webp"
+        files[compare] = store / "compare_return.webp"
+    return {"versions": versions, "compare": compare}, files
+
+
+def readme_table(tab: dict) -> str:
+    """Markdown "Runs" table of the versions (newest first)."""
+    head = ["| Version | Name | Date | Reward | Physics | Env steps | Status | Outcome |", "|---" * 8 + "|"]
+    for v in tab["versions"]:
+        phys = "; ".join(f"{k} {val.split(' (')[0]}" for k, val in v["defines"][1:4]) if v["defines"] else ""
+        steps = f"{v['steps'] / 1e6:.1f} M" if v["steps"] else "n/a"
+        head.append(f"| {v['version']} | {v['name']} | {v['date']} | {v.get('rewardShort', '')} | {phys} | {steps} "
+                    f"| {v['status']} | {v['outcome']} |")
+    return "\n".join(head)
+
+
+def update_readme(tab: dict, readme: Path = REPO / "README.md") -> bool:
+    """Replace the table between the README's runs markers; returns whether the file changed."""
+    text = readme.read_text()
+    if README_BEGIN not in text or README_END not in text:
+        return False
+    pre, rest = text.split(README_BEGIN, 1)
+    new = f"{pre}{README_BEGIN}\n{readme_table(tab)}\n{README_END}{rest.split(README_END, 1)[1]}"
+    if new != text:
+        readme.write_text(new)
+    return new != text
+
+
+if __name__ == "__main__":
+    tab, side = collect_versions()
+    print(readme_table(tab))
+    print(f"{len(side)} side files; best returns: {[(v['version'], v.get('bestReturn')) for v in tab['versions']]}")

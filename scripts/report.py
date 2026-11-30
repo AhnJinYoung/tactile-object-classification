@@ -1,4 +1,6 @@
-"""Build the report page: docs/report/build/index.html (+ side files), from runs/, configs/ and docs/report/notes.yaml.
+"""Build the report page: docs/report/build/index.html (+ side files), from runs/, configs/, docs/report/notes.yaml
+and the run versions of docs/report/runs.yaml (fetched into runs/reports/ by scripts/milestone.py); also refreshes
+the README "Runs" table.
 
     python scripts/report.py                 # then publish docs/report/build/index.html with its side files
     python scripts/report.py --objects       # first render the object gallery into runs/dev/objects/ (CPU, minutes;
@@ -10,6 +12,7 @@ import os
 from pathlib import Path
 
 from tacfind.report.page import build
+from tacfind.report.versions import update_readme
 
 REPO = Path(__file__).resolve().parents[1]
 
@@ -33,11 +36,14 @@ def main() -> None:
     print(f"page: {rel(page)} ({page.stat().st_size / 1024:.0f} KiB)")
     print(f"runs: {len(data['runs'])} ({', '.join(r['id'] for r in data['runs']) or 'none yet: the page shows the empty state'})")
     print(f"planned presets without a run: {len(data['planned'])}")
+    versions = data["reports"]["versions"]
+    print(f"run versions: {', '.join(v['version'] + ('' if v['fetched'] else ' (not fetched)') for v in versions)}; "
+          f"README runs table {'updated' if update_readme(data['reports']) else 'unchanged'}")
     print(f"robot frame embedded: {'yes' if data['robotImage'] else 'no'}")
     gallery = data["gallery"]
     print(f"object gallery: {len(gallery['objects'])} objects" if gallery
           else "object gallery: not rendered (run with --objects)")
-    print(f"side files ({len(copied)}: videos and hold images), publish each next to the page at the path on the left:")
+    print(f"side files ({len(copied)}: videos, hold images, report figures), publish each next to the page at the path on the left:")
     for published, path in copied.items():
         print(f"  {published} <- {rel(path)}")
 

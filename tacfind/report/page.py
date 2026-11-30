@@ -11,10 +11,11 @@ from pathlib import Path
 from tacfind.report.configs import CONFIGS, REPO, config_sources
 from tacfind.report.runs import collect_runs, load_notes, planned
 from tacfind.report.specs import load_specs
+from tacfind.report.versions import VERSIONS, collect_versions
 
 SRC = REPO / "docs" / "report" / "src"
 SCRIPTS = ("symbols.js", "compose.js", "charts.js", "diagram.js", "scene.js", "results.js", "arch.js", "selection.js",
-           "gallery.js", "app.js")  # load order
+           "gallery.js", "reports.js", "app.js")  # load order
 ROBOT_FRAME = "table_sanity_150.png"  # a rendered frame of our scene: arm, hand and objects on the table
 ENV_VIDEO = "table_sanity.mp4"  # scripted explorer, no learning (environment check)
 YCB_FILE = REPO / "tacfind" / "envs" / "ycb.py"
@@ -89,19 +90,22 @@ def render_html(data: dict, src: Path = SRC) -> str:
     return html
 
 
-def build(runs_dir: Path, out_dir: Path, notes_path: Path, configs: Path = CONFIGS) -> tuple[Path, dict, dict]:
-    """Write out_dir/index.html and copy the side files next to it (videos/, objects/ hold images).
+def build(runs_dir: Path, out_dir: Path, notes_path: Path, configs: Path = CONFIGS,
+          versions: Path = VERSIONS) -> tuple[Path, dict, dict]:
+    """Write out_dir/index.html and copy the side files next to it (videos/, objects/ hold images, reports/ figures
+    and videos of the run versions listed in `versions`, fetched into runs_dir/reports/).
 
     Returns:
         (page path, page data, {published path: copied file}).
     """
     data = page_data(runs_dir, notes_path, configs)
+    data["reports"], report_files = collect_versions(versions, runs_dir / "reports")
     out_dir.mkdir(parents=True, exist_ok=True)
-    for side in ("videos", GALLERY):
+    for side in ("videos", GALLERY, "reports"):
         if (out_dir / side).is_dir():
             shutil.rmtree(out_dir / side)
     copied = {}
-    for rel, source in {**videos_to_copy(data, runs_dir), **gallery_files(data, runs_dir)}.items():
+    for rel, source in {**videos_to_copy(data, runs_dir), **gallery_files(data, runs_dir), **report_files}.items():
         if source.is_file():
             (out_dir / rel).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(source, out_dir / rel)

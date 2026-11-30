@@ -1,0 +1,52 @@
+# Run versions shown in the report page's Reports tab and the README "Runs" table (tacfind/report/versions.py).
+# The only hand-typed part: every number (steps, rates, reward weights, physics settings, commit) comes from the
+# files fetched into runs/reports/<version>/ by `python scripts/milestone.py <version>`.
+# Fields: version, name (short), date (start, YYYY-MM-DD), run (run directory or glob under the server's runs dir),
+# status (running | stopped | invalid; empty: the run's own), model (object model state), changes (versus the
+# previous version), outcome (why it ended), warnings (shown as callouts), hf (Hugging Face model repo, optional).
+# Newest first on the page: by date, then by version number.
+
+- version: v1
+  name: blind collector
+  date: 2026-11-30
+  run: 20261130-070550_blind_collector
+  status: invalid
+  model: 8-slot object model with the missing-hull fault (32 of 40 objects collided with one contact point)
+  changes: First collector run (several attempts hung at 13-34 M steps; this is the last one).
+  outcome: Paused by the user when the collision fault was found.
+  warnings:
+    - Invalid for conclusions. 32 of the 40 objects had no convex-hull data and collided with a single contact
+      point and a wrong depth.
+  hf: napalna/tactile-blind-collector
+
+- version: v2
+  name: blind collector, collision fixed
+  date: 2026-11-30
+  run: 20261130-082651_blind_collector
+  status: stopped
+  model: hulls fixed (commit ba8009c); renderer still drew swapped-in objects off their place
+  changes: Collision fault fixed; same reward and settings as v1.
+  outcome: Stopped by the user; the hand sank into objects (soft contacts).
+  warnings:
+    - The training videos were drawn with the old misplaced-object rendering fault (objects drawn 17-187 mm off).
+    - Hand-object contacts were too soft; the hand sank into the objects.
+  hf: napalna/tactile-blind-collector
+
+- version: v3
+  name: sparse grab + lift
+  date: 2026-11-30
+  run: 20261130-100315_sparse_grablift
+  status: stopped
+  model: hulls and rendering fixed
+  changes: Sense reward removed (grab + lift only); stiff contacts; staggered episode starts.
+  outcome: Stopped with zero grabs.
+
+- version: v4
+  name: lift only
+  date: 2026-11-30
+  run: 20261130-104030_v4_lift_only
+  status: stopped
+  model: hulls and rendering fixed
+  changes: Grab reward removed (lift only); arm force limit 40 N.
+  outcome: Stopped with zero reward. An earlier short launch without the arm limit was aborted.
+  hf: napalna/tactile-v4-lift-only

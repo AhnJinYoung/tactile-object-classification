@@ -1,13 +1,16 @@
-"""Milestone of a live run, run on the laptop: fetch the small files, build the progress report and back up the
-newest checkpoint to a public Hugging Face model repo.
+"""Milestone of a run version, run on the laptop: fetch its small files, rebuild the project report page and back up
+the newest checkpoint to a public Hugging Face model repo.
 
-    python scripts/milestone.py --host <ssh alias> --runs '<remote runs dir>/*_v3_sparse_grablift' --version v3
-        --name sparse_grablift [--repo tactile-sparse-grablift] [--no-upload] [--ssh ssh] [--scp scp]
+    python scripts/milestone.py <version> [--host <ssh alias>] [--runs-root <remote runs dir>] [--no-upload]
+        [--ssh ssh] [--scp scp] [--repo <hf repo name>]
 
-`--version` labels the report, the local folder and the upload; it is needed only for runs that started before the
-`version` config existed (a newer run's own version wins). The local folder is runs/dev/<version>_<name>.
-1. `scripts/fetch_live.sh` (metrics, summary, config, curves, newest three-view video) into runs/dev/<label>/live.
-2. `tacfind.report.progress` -> runs/dev/<label>/report/index.html, titled "<version> <name>".
+The version must have an entry in docs/report/runs.yaml (its `run` is the run directory or a glob under the remote
+runs dir; `hf` names the model repo). Host and remote runs dir default to TACFIND_HOST / TACFIND_RUNS_ROOT from the
+environment or the git-ignored .env (the server address never enters the repository).
+1. `scripts/fetch_live.sh` (metrics, summary, config, git.txt, curves, newest three-view video) into
+   runs/reports/<version>/ (git-ignored; also the local backup of the run's small files).
+2. Rebuild docs/report/build/ (`tacfind.report.page.build`, the Reports tab included) and the README "Runs" table;
+   print the build files that are new, changed or removed (pass them to the publish call).
 3. Unless --no-upload: copy the newest checkpoint (ckpt/latest.pt, else ckpt/last.pt) into a temporary folder, read
    its step, and upload to <hf user>/<repo>: latest.pt (overwritten), checkpoints/step_<N>M.pt (every milestone; the
    files are small), config.yaml, metrics.jsonl, curves.png and a README model card; commit message
@@ -18,6 +21,7 @@ ssh / scp calls are retried (the link drops connections now and then).
 """
 
 import argparse
+import hashlib
 import json
 import os
 import shutil
@@ -31,8 +35,8 @@ import torch
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
-from tacfind.proc import run_label  # noqa: E402
-from tacfind.report.progress import build  # noqa: E402
+from tacfind.report.page import build  # noqa: E402
+from tacfind.report.versions import load_versions, update_readme  # noqa: E402
 
 GITHUB = "https://github.com/AhnJinYoung/tactile-object-classification"
 FAULT_NOTE = ("- Note: checkpoints up to step 103 M came from a run with faulty object contacts (32 of the 40 objects "
@@ -49,15 +53,18 @@ def retry(cmd: list[str], tries: int = 5, **kw) -> subprocess.CompletedProcess:
     raise RuntimeError(f"{cmd[0]} failed {tries} times: {out.stderr.strip()[-300:]}")
 
 
-def token() -> str:
-    """HF_TOKEN from the environment or the git-ignored .env (never printed)."""
-    if os.environ.get("HF_TOKEN"):
-        return os.environ["HF_TOKEN"]
-    for line in (REPO / ".env").read_text().splitlines():
-        key, _, value = line.partition("=")
-        if key.strip().removeprefix("export ").strip() == "HF_TOKEN":
+def env_value(key: str, required: bool = True) -> str | None:
+    """`key` from the environment or the git-ignored .env (never printed)."""
+    if os.environ.get(key):
+        return os.environ[key]
+    env = REPO / ".env"
+    for line in env.read_text().splitlines() if env.is_file() else []:
+        name, _, value = line.partition("=")
+        if name.strip().removeprefix("export ").strip() == key:
             return value.strip().strip("'\"")
-    raise SystemExit("HF_TOKEN not found in the environment or .env")
+    if required:
+        raise SystemExit(f"{key} not found in the environment or .env")
+    return None
 
 
 def model_card(cfg: dict, step: int, summary: dict, version: str | None) -> str:
@@ -94,7 +101,7 @@ def upload(live: Path, ckpt: Path, step: int, repo_name: str, version: str | Non
     import yaml
     from huggingface_hub import CommitOperationAdd, HfApi
 
-    api = HfApi(token=token())
+    api = HfApi(token=env_value("HF_TOKEN"))
     repo = f"{api.whoami()['name']}/{repo_name}"
     api.create_repo(repo, repo_type="model", private=False, exist_ok=True)
     cfg = yaml.safe_load((live / "config.yaml").read_text())
@@ -108,40 +115,64 @@ def upload(live: Path, ckpt: Path, step: int, repo_name: str, version: str | Non
     return repo
 
 
+def digests(folder: Path) -> dict[str, str]:
+    """{relative path: sha256} of every file under `folder`."""
+    return {str(p.relative_to(folder)): hashlib.sha256(p.read_bytes()).hexdigest()
+            for p in sorted(folder.rglob("*")) if p.is_file()} if folder.is_dir() else {}
+
+
+def rebuild() -> None:
+    """Rebuild the report page and the README runs table; print the build files that changed."""
+    out = REPO / "docs" / "report" / "build"
+    before = digests(out)
+    page, data, _ = build(REPO / "runs", out, REPO / "docs" / "report" / "notes.yaml")
+    readme = "updated" if update_readme(data["reports"]) else "unchanged"
+    print(f"page: {page.relative_to(REPO)}; README runs table {readme}")
+    after = digests(out)
+    for label, names in (("new", after.keys() - before.keys()), ("changed", {k for k in after.keys() & before.keys()
+                                                                            if after[k] != before[k]}),
+                         ("removed", before.keys() - after.keys())):
+        print(f"{label} ({len(names)}):" + "".join(f"\n  {n}" for n in sorted(names)))
+    size = sum(p.stat().st_size for p in out.rglob("*") if p.is_file())
+    print(f"build total: {size / 1e6:.1f} MB in {len(after)} files", flush=True)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--host", required=True, help="ssh alias of the training machine")
-    ap.add_argument("--runs", required=True, help="remote glob of the run directory (newest match is used)")
-    ap.add_argument("--name", default="blind_collector", help="run name")
-    ap.add_argument("--version", help="run version label, e.g. v3 (the run's own version wins)")
-    ap.add_argument("--repo", help="Hugging Face model repo name (default: tactile-<name>)")
+    ap.add_argument("version", help="run version with an entry in docs/report/runs.yaml, e.g. v5")
+    ap.add_argument("--host", help="ssh alias of the training machine (default: TACFIND_HOST)")
+    ap.add_argument("--runs-root", help="remote runs directory (default: TACFIND_RUNS_ROOT)")
+    ap.add_argument("--repo", help="Hugging Face model repo name (default: the entry's `hf`, else tactile-<version>)")
     ap.add_argument("--ssh", default="ssh")
     ap.add_argument("--scp", default="scp")
     ap.add_argument("--no-upload", action="store_true")
     args = ap.parse_args()
-    base = REPO / "runs" / "dev" / run_label({"version": args.version, "name": args.name})
+    entry = next((e for e in load_versions() if str(e["version"]) == args.version), None)
+    if entry is None:
+        raise SystemExit(f"{args.version}: add an entry to docs/report/runs.yaml first")
+    host = args.host or env_value("TACFIND_HOST")
+    pattern = f"{args.runs_root or env_value('TACFIND_RUNS_ROOT')}/{entry['run']}"
+    store = REPO / "runs" / "reports" / args.version
     env = os.environ | {"SSH": args.ssh, "SCP": args.scp}
-    print(retry(["bash", str(REPO / "scripts" / "fetch_live.sh"), args.host, args.runs, str(base / "live")],
-                env=env).stdout.strip(), flush=True)
-    own = json.loads((base / "live" / "summary.json").read_text()).get("version")
-    version = own or args.version
-    print(f"report: {build(base / 'live', base / 'report', version)}", flush=True)
+    print(retry(["bash", str(REPO / "scripts" / "fetch_live.sh"), host, pattern, str(store)], env=env).stdout.strip(),
+          flush=True)
+    rebuild()
     if args.no_upload:
         return
-    run = retry([args.ssh, args.host, f"ls -td {args.runs} | head -1"]).stdout.strip()
-    remote = retry([args.ssh, args.host, f"ls -t {run}/ckpt/latest.pt {run}/ckpt/last.pt 2>/dev/null | head -1; "
+    run = retry([args.ssh, host, f"ls -td {pattern} | head -1"]).stdout.strip()
+    remote = retry([args.ssh, host, f"ls -t {run}/ckpt/latest.pt {run}/ckpt/last.pt 2>/dev/null | head -1; "
                     "true"]).stdout.strip()
     if not remote:
         print("no checkpoint yet: nothing uploaded", flush=True)
         return
-    tmp = Path(tempfile.mkdtemp(dir=base))  # only the newest copy, deleted below
+    tmp = Path(tempfile.mkdtemp(dir=store))  # only the newest copy, deleted below
     try:
-        retry([args.scp, "-q", f"{args.host}:{remote}", str(tmp / "ckpt.pt")])
+        retry([args.scp, "-q", f"{host}:{remote}", str(tmp / "ckpt.pt")])
         step = int(torch.load(tmp / "ckpt.pt", map_location="cpu", weights_only=False)["env_steps"])
         size = (tmp / "ckpt.pt").stat().st_size / 1e6
         print(f"checkpoint {Path(remote).name}: step {step / 1e6:.1f} M, {size:.1f} MB", flush=True)
-        repo = upload(base / "live", tmp / "ckpt.pt", step, args.repo or f"tactile-{args.name.replace('_', '-')}",
-                      version)
+        name = args.repo or (entry["hf"].split("/")[-1] if entry.get("hf") else f"tactile-{args.version}")
+        repo = upload(store, tmp / "ckpt.pt", step, name, args.version)
         print(f"uploaded to https://huggingface.co/{repo}", flush=True)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
