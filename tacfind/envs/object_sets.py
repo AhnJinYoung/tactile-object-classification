@@ -90,11 +90,16 @@ def world_fields(base: mujoco.MjModel, rows: dict, world_objects: np.ndarray) ->
     return out
 
 
-def paint(model: mujoco.MjModel, fields: dict, i: int, names=("geom_dataid", "geom_pos", "geom_quat",
-                                                            "geom_size", "geom_aabb", "geom_rbound")) -> None:
-    """Show world i's objects in a CPU model (rendering): copy its geometry fields into `model`. Visual materials
-    follow the meshes: a textured model names them `lib{o}_mat` like the meshes `lib{o}_visual`."""
-    for f in names:  # a render model may have extra geoms after these (field view: table legs)
+PAINT_FIELDS = ("geom_dataid", "geom_pos", "geom_quat", "geom_size", "geom_aabb", "geom_rbound", "body_ipos",
+                "body_iquat")
+
+
+def paint(model: mujoco.MjModel, fields: dict, i: int, names: tuple = PAINT_FIELDS) -> None:
+    """Show world i's objects in a CPU model (rendering): copy its geometry fields into `model`. The body's inertial
+    frame is needed too: the visual geom carries the mass, so MuJoCo places it in that frame (geom_sameframe), not by
+    its geom_pos / geom_quat. Visual materials follow the meshes: a textured model names them `lib{o}_mat` like the
+    meshes `lib{o}_visual`."""
+    for f in names:  # a render model may have extra geoms / bodies after these (field view: table legs)
         getattr(model, f)[:len(fields[f][i])] = fields[f][i]
     if model.nmat:
         for g in range(model.ngeom):

@@ -62,3 +62,41 @@ def test_every_library_hull_collides_like_the_full_model(cfg):
         t = m.geom("table").id
         depth.append(sorted(round(-c_.dist, 4) for c_ in d.contact[:d.ncon] if t in c_.geom))
     assert depth[0] == depth[1] and max(depth[0]) < 0.001  # same contacts, sub-millimetre
+
+
+def test_drawn_scan_and_hulls_coincide_with_the_plain_model(cfg):
+    """Every training object in a slot: the physics model's hulls and visual scan, and the render model's painted
+    scan, sit vertex for vertex where a model holding the object directly puts them (0.1 mm)."""
+    import mujoco
+
+    from tacfind.envs.bin_env import REPO, plain
+    from tacfind.envs.object_sets import SLOT_FIELDS, object_rows, paint, world_fields
+    from tacfind.envs.objects import build_library, split_indices
+    from tacfind.envs.scene import build_scene
+    c = plain(cfg)
+    split = [o for i, o in enumerate(build_library(c.objects, REPO / c.assets)) if i in
+             set(split_indices(c.objects, "train").tolist())]
+    phys = build_scene(c, REPO / c.assets, split, slots=8)
+    tex = build_scene(c, REPO / c.assets, split, slots=8, textured=True)
+    rows = object_rows(REPO / c.assets, split, phys)
+
+    def verts(m):
+        d = mujoco.MjData(m)
+        adr, body = m.jnt_qposadr[m.joint("obj0").id], m.body("obj0").id
+        d.qpos[adr:adr + 7] = [-0.6, 0.0, 0.1, 0.9238795, 0.3826834, 0.0, 0.0]  # tilted 45 deg
+        mujoco.mj_kinematics(m, d)
+        out = []
+        for g in range(m.body_geomadr[body], m.body_geomadr[body] + m.body_geomnum[body]):
+            i = m.geom_dataid[g]
+            v = m.mesh_vert[m.mesh_vertadr[i]:m.mesh_vertadr[i] + m.mesh_vertnum[i]]
+            out.append(v @ d.geom_xmat[g].reshape(3, 3).T + d.geom_xpos[g])
+        return out
+
+    for o, obj in enumerate(split):
+        f = world_fields(phys, rows, np.array([[o, *[x for x in range(len(split)) if x != o][:7]]]))
+        for k in SLOT_FIELDS:
+            getattr(phys, k)[:] = f[k][0]
+        paint(tex, f, 0)
+        ref = verts(build_scene(c, REPO / c.assets, [obj]))
+        for got in (verts(phys), verts(tex)):
+            assert all(np.abs(a - b).max() < 1e-4 for a, b in zip(got, ref)), obj.family
