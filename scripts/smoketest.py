@@ -3,6 +3,7 @@
     python scripts/smoketest.py --gpus 0          # sweep + core points on GPU 0
     python scripts/smoketest.py --gpus 0,1        # also the scaling proxy on GPUs 0 and 1 (both must be idle)
     python scripts/smoketest.py --scaling-only --n-envs 16384 --gpus 0,1,2,3   # only the scaling proxy, 1..4 GPUs
+    python scripts/smoketest.py --profile --n-envs 4096 --gpus 0                  # only a GPU kernel profile
     python scripts/smoketest.py --dry-cpu         # no GPU: parse the config, build a tiny CPU env, one iteration
 Settings: `configs/diagnostics/gpu_smoketest.yaml`. Each measurement is `python -m tacfind.train.bench` in its own
 capped process (`scripts/capped.py`). A GPU with another process or memory in use is refused (and the reason
@@ -112,7 +113,8 @@ def main() -> None:
     ap.add_argument("--gpus", default="", help="comma-separated GPU indices (the first one runs the sweep)")
     ap.add_argument("--dry-cpu", action="store_true", help="CPU only: tiny env, one iteration, no GPU check")
     ap.add_argument("--scaling-only", action="store_true", help="only the scaling proxy at --n-envs")
-    ap.add_argument("--n-envs", type=int, default=None, help="worlds per process of --scaling-only")
+    ap.add_argument("--n-envs", type=int, default=None, help="worlds per process of --scaling-only / --profile")
+    ap.add_argument("--profile", action="store_true", help="only a GPU kernel profile at --n-envs on the first GPU")
     args = ap.parse_args()
     set_title("gpu_smoketest")
     c = OmegaConf.load(REPO / "configs" / "diagnostics" / "gpu_smoketest.yaml")
@@ -138,6 +140,12 @@ def main() -> None:
     if c.cpus * len(gpus) > c.total_cpus:
         sys.exit(f"{c.cpus} cores x {len(gpus)} processes exceed total_cpus {c.total_cpus}")
     res = {"config": OmegaConf.to_container(c), "gpus": gpus, "refused": bad, "sweep": {}, "cpu_points": {}}
+    if args.profile:
+        r = finish(c, start(c, out, f"profile_{args.n_envs}", gpus[0], c.cpus, [f"n_envs={args.n_envs}"],
+                            ["--profile", "--iters", "1", "--split", "0"], systemd))
+        (out / "results.json").write_text(json.dumps(r, indent=1))
+        print(json.dumps({k: r.get(k) for k in ("error", "health", "profile")}, indent=1), flush=True)
+        return
     if args.scaling_only:
         if not args.n_envs:
             sys.exit("--scaling-only needs --n-envs")

@@ -225,10 +225,18 @@ class WarpSim:
                 "force": torch.where(valid_force, force, 0.0), "valid": valid}  # padding rows zeroed: may be stale
 
     def health(self) -> dict:
-        """Buffer use after the last step (host sync: for checks and logs, not every tick)."""
-        dw = self.dw
-        return {"overflow": int((dw.overflow.numpy() != 0).sum()), "nacon": int(dw.nacon.numpy()[0]),
-                "nacon_cap": int(dw.contact.dist.shape[0]), "nefc_max": int(dw.nefc.numpy().max()), "njmax": self.njmax}
+        """Buffer use and solver effort after the last step (host sync: for checks and logs, not every tick).
+        "overflow": worlds with any overflow flag; "overflow_flags": which ones (`mjw.OverflowType` names: buffer
+        overflows, but also ITERATIONS / LS_ITERATIONS = the solver hit its iteration limit)."""
+        dw, flags = self.dw, np.bitwise_or.reduce(self.dw.overflow.numpy())
+        niter = dw.solver_niter.numpy()
+        return {"overflow": int((dw.overflow.numpy() != 0).sum()),
+                "overflow_flags": [f.name for f in self.mjw.OverflowType if f.value and f.bit_count() == 1
+                                   and flags & f.value],
+                "nacon": int(dw.nacon.numpy()[0]), "nacon_cap": int(dw.contact.dist.shape[0]),
+                "nefc_max": int(dw.nefc.numpy().max()), "njmax": self.njmax,
+                "solver_niter_mean": float(niter.mean()), "solver_niter_max": int(niter.max()),
+                "solver_iterations_cap": int(self.mw.opt.iterations)}
 
 
 def make_sim(backend: str, model: mujoco.MjModel, nworld: int, device: str, **kw):

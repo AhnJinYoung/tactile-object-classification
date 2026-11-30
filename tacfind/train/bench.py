@@ -4,13 +4,14 @@ world count, timed after a warm-up iteration (Warp graph capture, kernel compila
 Not part of the training pipeline; started by `scripts/smoketest.py` (one process per measurement, so peak memory is
 per setting). Writes one json: throughput, PPO update time, peak memory, host CPU use, buffer health, a
 synchronized time split (physics / observation + reward + tactile / policy inference / PPO update / other) and
-optionally the cost of one three-view training video and of the curves figure.
+optionally the cost of one three-view training video and of the curves figure, and a GPU kernel profile.
     python -m tacfind.train.bench OUT.json n_envs=4096 [--iters 3] [--split 2] [--video] [overrides ...]
 """
 
 import argparse
 import json
 import os
+import re
 import resource
 import time
 from collections import defaultdict
@@ -104,7 +105,28 @@ class Bench:
                 "extra_s_per_video": (with_clip - rollout_s) * n_it, "curves_s": time.perf_counter() - t0}
 
 
-def measure(cfg, iters: int, split_iters: int, video: bool) -> dict:
+def profile(b: Bench) -> dict:
+    """GPU kernel time of one rollout (torch profiler / CUPTI, also inside CUDA graphs), grouped by kernel name with
+    its hash suffix removed: the 25 most expensive kernels and the share of the top ones, plus the wall time."""
+    from torch.profiler import ProfilerActivity, profile as torch_profile
+    b.sync()
+    t0 = time.perf_counter()
+    with torch_profile(activities=[ProfilerActivity.CPU, ProfilerActivity.CUDA]) as prof:
+        b.tr.collect(b.stage, 0)
+        b.sync()
+    wall = time.perf_counter() - t0
+    groups = defaultdict(float)
+    for e in prof.key_averages():
+        us = getattr(e, "self_device_time_total", None) or getattr(e, "self_cuda_time_total", 0.0)
+        if us > 0 and e.device_type.name == "CUDA":
+            groups[re.sub(r"_[0-9a-f]{7,}", "", e.key)[:90]] += us / 1e6  # drop Warp's module hashes
+    total = sum(groups.values())
+    top = sorted(groups.items(), key=lambda kv: -kv[1])[:25]
+    return {"rollout_wall_s": wall, "gpu_kernel_s": total,
+            "top_kernels_s": {k: round(v, 4) for k, v in top}, "top_frac": {k: round(v / total, 4) for k, v in top}}
+
+
+def measure(cfg, iters: int, split_iters: int, video: bool, prof: bool = False) -> dict:
     """All numbers of one setting (see the module docstring)."""
     t0 = time.time()
     b = Bench(cfg)
@@ -134,6 +156,8 @@ def measure(cfg, iters: int, split_iters: int, video: bool) -> dict:
             "torch_peak_gb": torch.cuda.max_memory_allocated(tr.dev) / 1e9 if cuda else None,
             "device_used_gb": (lambda f, total: (total - f) / 1e9)(*torch.cuda.mem_get_info(tr.dev)) if cuda else None,
             "health": tr.env.sim.health() if hasattr(tr.env.sim, "dw") else None}
+    if prof:
+        res["profile"] = profile(b)
     if video:
         res["video"] = b.video(roll / iters)
     if split_iters:
@@ -150,6 +174,7 @@ if __name__ == "__main__":
     ap.add_argument("--iters", type=int, default=3)
     ap.add_argument("--split", type=int, default=2, help="instrumented iterations for the time split (0: none)")
     ap.add_argument("--video", action="store_true")
+    ap.add_argument("--profile", action="store_true", help="GPU kernel times of one rollout (torch profiler)")
     ap.add_argument("--preset", default="collector")
     ap.add_argument("overrides", nargs="*")
     args = ap.parse_intermixed_args()
@@ -157,5 +182,5 @@ if __name__ == "__main__":
     with initialize_config_dir(str(REPO / "configs"), version_base="1.3"):
         cfg = compose("config", [f"+experiment={args.preset}", "name=gpu_smoketest", "viz_every=1000000",
                                  "live_port=null", "wandb.enabled=false", *args.overrides])
-    Path(args.out).write_text(json.dumps(measure(cfg, args.iters, args.split, args.video), indent=1))
+    Path(args.out).write_text(json.dumps(measure(cfg, args.iters, args.split, args.video, args.profile), indent=1))
     print(f"wrote {args.out}", flush=True)
