@@ -13,26 +13,30 @@ _Updated after every change or finished experiment. Last update: 2026-11-30._
 
 ### Previous work done
 
-- **What:** Robustness for long data-parallel runs. Pause / resume: `ckpt/latest.pt` (model, optimizer, iteration,
-  global steps, run time) every 10 iterations, `resume=<run dir>` continues in place (iterations may be raised);
-  Ctrl-C pauses cleanly. Broken-physics worlds (non-finite state, or a MuJoCo Warp buffer overflow that drops
-  contacts or constraints) restart and their steps leave the PPO update (`sim/bad_worlds`); a failed worker prints
-  its traceback and exits at once; a stall watchdog and collective timeouts end a stuck run with stack dumps.
-  Also: live-run progress page (`tacfind/report/progress.py`, `scripts/milestone.py`: fetch, report, Hugging
-  Face backup) and a many-robot field view (`tacfind/envs/field.py`, needs visual work, off for the run).
-- **Why:** The first two 500 M launches hung at iterations 25 and 64: one worker left the training loop with an
-  exception that was never printed and then blocked in the process-group shutdown while the other three waited in
-  a collective, holding all four GPUs.
-- **Results** (measured): the run resumed from its iteration-59 checkpoint in the same run directory; steps and
-  metrics continue; unit tests (2-worker, resume, collect) pass.
+- **What:** Fixed a physics fault of the 8-slot object model: MuJoCo builds a mesh's convex-hull data only for
+  meshes a colliding geom uses at compile time, so the hulls of 32 of the 40 training objects (all but the slots'
+  start objects) had none and collided with a single contact point and a wrong depth, against the table and the
+  hand. The slot model now adds one non-colliding holder geom per library hull (just under the floor). Contacts
+  carry their signed distance; a unit test checks hull data for every library mesh and slot-versus-plain contacts.
+- **Why:** The user saw objects inside the table in the training videos of the 500 M run.
+- **Results** (measured, CPU MuJoCo): resting depth Rubik's cube 5.1 -> 0.2 mm, plate 5.4 -> 0.2 mm; pressed with
+  25 N: Rubik's cube 21.2 -> 2.6 mm, tennis ball 26.7 -> 4.6 mm. A scripted pinch now gives the same pad readings
+  (force, contact count, contact point) as a model holding the object directly; the faulty build read e.g. 8
+  instead of 30 hand-object contacts on the Rubik's cube. Fixed model, 40 objects, scripted explorer: 95 % of
+  resting steps under 0.35 mm for every object; under a pressing hand 6 % of steps deeper than 5 mm, up to 17 mm
+  (marbles, spatula, toy airplane, sponge, plate: soft contact compliance, not the fault). **The paused 113 M-step
+  run (`runs/20261130-070550_blind_collector`) trained on the faulty contacts for 32 of 40 objects and is invalid
+  for conclusions.** One H100, fixed model: 4096 / 8192 / 16384 worlds give 8,679 / 9,429 / 9,256 env steps/s,
+  26.5 / 32.8 / 45.0 GB, no overflow; compute, not memory, is the limit.
 
 ### Ongoing
 
-- **What:** Collector run `blind_collector` (4 H100 data-parallel, 4096 worlds each, 954 iterations = 500 M steps),
-  resumed after the hang fix. Milestone reports every 50 M steps.
-- **Why:** Touch data collection policy for stages 1-2.
-- **Predicted outcomes (predictions):** about 4 h for 500 M steps at ~37-40 k steps/s; contact rate keeps rising,
-  grabs and lifts appear slowly; extension towards 10 B steps by resume if the curves keep improving.
+- **What:** Fresh collector run `blind_collector` from commit ba8009c (the contact fix): 4 H100 data-parallel,
+  4096 worlds each, 954 iterations = 500 M env steps, started 2026-11-30.
+- **Why:** The previous run learned on faulty contacts; 4096 worlds per GPU keeps twice the PPO updates of 8192 for
+  about 8 % less speed.
+- **Predicted outcomes (predictions):** about 4 h at ~35 k env steps/s; contact rate rises first, then grabs; lifts
+  appear later than in the faulty run's curves.
 
 ### Future works
 
