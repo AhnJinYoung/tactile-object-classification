@@ -96,7 +96,8 @@ def _quat_mul(a: np.ndarray, b: np.ndarray) -> np.ndarray:
 
 def add_table(spec: mujoco.MjSpec, cfg, field: bool = False) -> None:
     """Table (top at `table.top_z`, a long edge at the robot base) and a floor plane for objects that fall off.
-    `field` (render-only, `field.py`): a checker floor in geom group 2, table legs, shadow-casting lights."""
+    `field` (render-only, `field.py`): a checker floor in geom group 4 (the arm's visuals use group 2), table legs,
+    shadow-casting lights."""
     t, world = cfg.table, spec.worldbody
     sx, sy = np.asarray(t.size) / 2
     kw = dict(contype=STATIC, conaffinity=OBJECT, friction=[t.friction, 0.005, 0.0001])  # objects win, see add_object
@@ -112,7 +113,8 @@ def add_table(spec: mujoco.MjSpec, cfg, field: bool = False) -> None:
                          builtin=mujoco.mjtBuiltin.mjBUILTIN_CHECKER, rgb1=[0.32, 0.34, 0.38], rgb2=[0.22, 0.24, 0.27])
         mat = spec.add_material(name="checker", texrepeat=[1, 1], texuniform=True)
         mat.textures[mujoco.mjtTextureRole.mjTEXROLE_RGB] = "checker"
-        floor.material, floor.rgba, floor.group = "checker", [1, 1, 1, 1], 2
+        floor.material, floor.rgba, floor.group = "checker", [1, 1, 1, 1], 4
+        spec.visual.quality.shadowsize = 8192  # one shadow map spans the whole field
 
 
 def add_table_legs(spec: mujoco.MjSpec, cfg) -> None:

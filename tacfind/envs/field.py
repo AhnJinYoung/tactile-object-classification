@@ -4,7 +4,7 @@ only: the physics stays in the batched sim.
 
 One render model (the textured slot scene with the field extras, `scene.build_scene(field=True)`) serves every cell:
 for cell k, world k's objects are painted in (`BinEnv.paint`) and its qpos posed, `mjv_addGeoms` appends that cell's
-geoms to the shared scene, and they are shifted to the cell's place on the grid. The floor (geom group 2) is drawn
+geoms to the shared scene, and they are shifted to the cell's place on the grid. The floor (geom group 4) is drawn
 once. Complements the three-view per-world videos (`render.py`), which stay.
 """
 
@@ -35,13 +35,13 @@ class FieldRenderer:
         self.offset = np.stack([-(k // self.side) * fc.spacing[0], (k % self.side) * fc.spacing[1],
                                 np.zeros(self.cells)], 1)  # rows away from the camera, columns sideways, m
         self.cam, self.frame = mujoco.MjvCamera(), 0
-        self.cam.lookat[:] = self.offset.mean(0) + [-0.6, 0.0, 0.0]
-        self.cam.distance = 1.1 * self.side * max(fc.spacing) + 2.0
+        self.cam.lookat[:] = self.offset.mean(0) + [-0.4, 0.0, 0.3]  # the field's centre, at table height
+        self.cam.distance = fc.distance_per_cell * self.side + 1.5  # the near rows fill the frame, far ones recede
         self.cam.elevation = fc.elevation
         self.opt_floor, self.opt_cell = mujoco.MjvOption(), mujoco.MjvOption()
-        self.opt_cell.geomgroup[2] = 0  # one floor for the whole field
+        self.opt_floor.geomgroup[4] = 1  # the floor: once, with cell 0
         self.pert = mujoco.MjvPerturb()
-        self.model.stat.extent = self.side * max(fc.spacing)  # shadow-map volume of the directional light
+        self.model.stat.extent = 0.6 * self.side * max(fc.spacing)  # shadow-map volume of the directional light
 
     def __call__(self) -> np.ndarray:
         """RGB frame (H, W, 3) uint8 of the current states of worlds 0..cells-1."""
@@ -69,7 +69,7 @@ class FieldRenderer:
                 scn.geoms[i].pos[:] += self.offset[k]
         sun = scn.lights[1] if scn.nlight > 1 else scn.lights[0]  # the model's top light (after the headlight)
         sun.pos[:] = self.offset.mean(0) + [0.0, 0.0, 6.0]
-        sun.dir[:] = [0.3, -0.2, -1.0] / np.linalg.norm([0.3, -0.2, -1.0])
+        sun.dir[:] = [0.25, -0.15, -1.0] / np.linalg.norm([0.25, -0.15, -1.0])
         sun.type, sun.castshadow = mujoco.mjtLightType.mjLIGHT_DIRECTIONAL, 1  # one shadow-casting sun for the field
         return self.renderer.render()
 
