@@ -1,5 +1,6 @@
 """Intermediate visualisation: a rollout video of one world (every camera of `render.views`, tiled) with a confidence
-overlay and a caption band, the metric curves figure and a per-object bar chart.
+overlay and a caption band, optionally a many-robot field video of the same steps (`render.field`), the metric
+curves figure and a per-object bar chart.
 
 Rendering runs on the CPU from one world's state (`BinEnv.world_state`); nothing else leaves the env device.
 """
@@ -12,6 +13,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 
+from tacfind.envs.field import FieldRenderer  # noqa: E402
 from tacfind.envs.render import VideoRecorder, WorldRenderer, caption, overlay  # noqa: E402
 
 
@@ -23,24 +25,36 @@ class Clip:
     """
 
     renderer: WorldRenderer | None = None  # one GL context per process, shared by all clips
+    field: FieldRenderer | None = None
 
     def __init__(self, env, world: int, path: Path, steps: int):
-        self.env, self.world, self.left = env, world, steps
-        self.rec = VideoRecorder(path, fps=1.0 / (env.cfg.timestep * env.cfg.substeps))
+        self.env, self.world, self.left, fc = env, world, steps, env.cfg.render.field
+        dt = env.cfg.timestep * env.cfg.substeps
+        self.rec = VideoRecorder(path, fps=1.0 / dt)
+        self.field_rec = VideoRecorder(path.with_name(f"{path.stem}_field.mp4"), 1.0 / (dt * fc.stride)) if (
+            fc.enabled) else None
         if Clip.renderer is None or Clip.renderer.env is not env:
             if Clip.renderer is not None:
                 Clip.renderer.close()
+                if Clip.field:
+                    Clip.field = Clip.field.close()
             Clip.renderer = WorldRenderer(env, list(vars(env.cfg.render.views)))
+        if fc.enabled and Clip.field is None:
+            Clip.field = FieldRenderer(env)
 
     def add(self, bars: dict[str, float], lines: list[str]) -> bool:
         """Render the current frame with `bars` (values in [0, 1]) over the first view and `lines` in a caption band
         below. Returns True when complete."""
         self.rec.add(caption(overlay(Clip.renderer(self.world), bars), lines))
+        if self.field_rec and (len(self.rec.frames) - 1) % self.env.cfg.render.field.stride == 0:
+            self.field_rec.add(caption(Clip.field(), lines[:1]))
         self.left -= 1
         return self.left <= 0
 
     def save(self) -> Path | None:
-        """Write the mp4 (None if no frame was recorded)."""
+        """Write the mp4 (and the field mp4); None if no frame was recorded."""
+        if self.field_rec and self.field_rec.frames:
+            self.field_rec.save()
         return self.rec.save() if self.rec.frames else None
 
 

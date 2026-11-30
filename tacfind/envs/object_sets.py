@@ -94,8 +94,8 @@ def paint(model: mujoco.MjModel, fields: dict, i: int, names=("geom_dataid", "ge
                                                             "geom_size", "geom_aabb", "geom_rbound")) -> None:
     """Show world i's objects in a CPU model (rendering): copy its geometry fields into `model`. Visual materials
     follow the meshes: a textured model names them `lib{o}_mat` like the meshes `lib{o}_visual`."""
-    for f in names:
-        getattr(model, f)[:] = fields[f][i]
+    for f in names:  # a render model may have extra geoms after these (field view: table legs)
+        getattr(model, f)[:len(fields[f][i])] = fields[f][i]
     if model.nmat:
         for g in range(model.ngeom):
             name = model.mesh(int(model.geom_dataid[g])).name if model.geom_dataid[g] >= 0 else ""

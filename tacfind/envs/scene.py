@@ -94,18 +94,36 @@ def _quat_mul(a: np.ndarray, b: np.ndarray) -> np.ndarray:
     return out
 
 
-def add_table(spec: mujoco.MjSpec, cfg) -> None:
-    """Table (top at `table.top_z`, a long edge at the robot base) and a floor plane for objects that fall off."""
+def add_table(spec: mujoco.MjSpec, cfg, field: bool = False) -> None:
+    """Table (top at `table.top_z`, a long edge at the robot base) and a floor plane for objects that fall off.
+    `field` (render-only, `field.py`): a checker floor in geom group 2, table legs, shadow-casting lights."""
     t, world = cfg.table, spec.worldbody
     sx, sy = np.asarray(t.size) / 2
     kw = dict(contype=STATIC, conaffinity=OBJECT, friction=[t.friction, 0.005, 0.0001])  # objects win, see add_object
     world.add_geom(name="table", type=mujoco.mjtGeom.mjGEOM_BOX, size=[sx, sy, 0.02],
                    pos=[t.edge_x - sx, 0.0, t.top_z - 0.02], rgba=[0.62, 0.5, 0.38, 1], **kw)
-    world.add_geom(name="floor", type=mujoco.mjtGeom.mjGEOM_PLANE, size=[0, 0, 0.05], pos=[0, 0, cfg.floor_z],
-                   rgba=[0.25, 0.25, 0.27, 1], **kw)
+    floor = world.add_geom(name="floor", type=mujoco.mjtGeom.mjGEOM_PLANE, size=[0, 0, 0.05], pos=[0, 0, cfg.floor_z],
+                           rgba=[0.25, 0.25, 0.27, 1], **kw)
     cx, cy = cfg.zone.center
-    world.add_light(pos=[cx, cy, 2.0], dir=[0, 0, -1], diffuse=[0.5, 0.5, 0.5], castshadow=False)
+    world.add_light(pos=[cx, cy, 2.0], dir=[0, 0, -1], diffuse=[0.5, 0.5, 0.5], castshadow=field)
     world.add_light(pos=[cx - 1.0, cy + 1.0, 1.5], dir=[0.6, -0.6, -0.5], diffuse=[0.35, 0.35, 0.35], castshadow=False)
+    if field:
+        spec.add_texture(name="checker", type=mujoco.mjtTexture.mjTEXTURE_2D, width=512, height=512,
+                         builtin=mujoco.mjtBuiltin.mjBUILTIN_CHECKER, rgb1=[0.32, 0.34, 0.38], rgb2=[0.22, 0.24, 0.27])
+        mat = spec.add_material(name="checker", texrepeat=[1, 1], texuniform=True)
+        mat.textures[mujoco.mjtTextureRole.mjTEXROLE_RGB] = "checker"
+        floor.material, floor.rgba, floor.group = "checker", [1, 1, 1, 1], 2
+
+
+def add_table_legs(spec: mujoco.MjSpec, cfg) -> None:
+    """Render-only table legs of the field view; added last so the other geoms keep the physics model's indices."""
+    t = cfg.table
+    sx, sy = np.asarray(t.size) / 2
+    leg = (t.top_z - 0.04 - cfg.floor_z) / 2
+    for dx in (0.05, 2 * sx - 0.05):
+        for dy in (-sy + 0.05, sy - 0.05):
+            spec.worldbody.add_geom(type=mujoco.mjtGeom.mjGEOM_BOX, size=[0.03, 0.03, leg], contype=0, conaffinity=0,
+                                    pos=[t.edge_x - dx, dy, cfg.floor_z + leg], rgba=[0.45, 0.36, 0.27, 1])
 
 
 def add_object_assets(spec: mujoco.MjSpec, key: str, obj: LibObject, root: Path, textured: bool) -> int:
@@ -172,7 +190,7 @@ def add_null_mesh(spec: mujoco.MjSpec) -> None:
 
 
 def build_scene(cfg, root: Path, objects: list[LibObject], textured: bool = False,
-                slots: int | None = None) -> mujoco.MjModel:
+                slots: int | None = None, field: bool = False) -> mujoco.MjModel:
     """Compile the scene model.
 
     Args:
@@ -182,6 +200,7 @@ def build_scene(cfg, root: Path, objects: list[LibObject], textured: bool = Fals
             (`lib{o}_*`); slot body j starts with object j mod len(objects) (per-world fields replace it).
         textured: add the YCB textures (render-only model: same bodies, joints and geoms, so a physics qpos fits it).
         slots: K slot bodies (YCB objects only), or None for the plain layout.
+        field: render-only extras of the many-robot field view (`add_table`; offscreen buffer `render.field.size`).
 
     Returns:
         The compiled model: robot joints first (6 arm, 22 hand), then one free joint per object body.
@@ -191,8 +210,9 @@ def build_scene(cfg, root: Path, objects: list[LibObject], textured: bool = Fals
     spec.option.integrator = mujoco.mjtIntegrator.mjINT_IMPLICITFAST
     spec.option.cone = mujoco.mjtCone.mjCONE_ELLIPTIC  # elliptic cones + high impratio: grasps slip less
     spec.option.impratio = 10.0
-    spec.visual.global_.offwidth, spec.visual.global_.offheight = cfg.render.width, cfg.render.height
-    add_table(spec, cfg)
+    spec.visual.global_.offwidth, spec.visual.global_.offheight = cfg.render.field.size if field else (
+        cfg.render.width, cfg.render.height)
+    add_table(spec, cfg, field)
     if slots is None:
         for j, obj in enumerate(objects):
             add_object(spec, j, obj, root, textured)
@@ -203,4 +223,6 @@ def build_scene(cfg, root: Path, objects: list[LibObject], textured: bool = Fals
         add_object_assets(spec, f"lib{o}", obj, root, textured)
     for j in range(slots):
         add_object(spec, j, objects[j % len(objects)], root, textured, f"lib{j % len(objects)}", MAX_HULLS)
+    if field:
+        add_table_legs(spec, cfg)
     return spec.compile()
