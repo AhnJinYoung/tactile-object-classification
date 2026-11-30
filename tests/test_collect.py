@@ -17,7 +17,7 @@ def fake_env():
     cfg = SimpleNamespace(collect=c, timestep=0.002, substeps=25, reward=SimpleNamespace(action_rate=-0.1))
     return SimpleNamespace(cfg=cfg, n=N, k=K, device=torch.device("cpu"), clouds=torch.zeros(5, 1, 6),
                            slot_valid=torch.tensor([[True, True, False], [True, False, False]]),
-                           active=torch.tensor([[3, 1, 0], [2, 4, 0]]), lib_ids=torch.arange(5))
+                           active=torch.tensor([[3, 1, 0], [2, 4, 0]]), lib_of=lambda bodies: bodies)
 
 
 def reading(pads_on: dict[tuple[int, int], list[int]]) -> dict:
