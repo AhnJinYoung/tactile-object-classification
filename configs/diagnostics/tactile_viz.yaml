@@ -1,0 +1,17 @@
+# Tactile diagnostic (tacfind/viz/tactile_viz.py): what the simulated fingertip sensing looks like. Not a training
+# config. Single objects on the table, CPU MuJoCo, the env's pad filter and threshold, no sensor noise.
+out: runs/dev/tactile_viz
+lift_file: runs/dev/objects/lift.json   # each lift object uses its best variant from this scripted-lift table
+lift_objects: [tennis_ball, mug, rubiks_cube, banana]   # training objects of different shape
+bump:                          # the open hand sweeps its back (no sensing) into a resting object
+  object: tomato_soup_can
+  seed: 1                      # setup draw (object upright or randomly oriented)
+  height: 0.02                 # hand's lowest point above the table, m
+  gap: 0.03                    # start: back of the hand this far from the object's bounding circle, m
+  push: 0.05                   # end: back of the hand this far past that circle, m
+fps: 20                        # video frame rate = control rate (real time)
+arrow_scale: 0.003             # m of 3-D force arrow per N
+layout_distance: 0.32          # camera distance of the sensor layout views, m
+stable:                        # a pad's hold reading counts as stable when both hold (else jittery)
+  point_std_mm: 1.0            # std of the force-weighted contact point in the pad plane
+  normal_step_deg: 5.0         # median step-to-step change of the reported normal

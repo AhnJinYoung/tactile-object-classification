@@ -131,12 +131,45 @@ class LiftTrial:
                 deepest[int(not pad)] = max(deepest[int(not pad)], -float(d.contact.dist[c]))
         return deepest
 
+    def setup(self, rng: np.random.Generator, pre) -> np.ndarray:
+        """Reset: arm at home, hand in posture `pre`, the object dropped at the zone centre (random orientation in half
+        the trials) and settled. Returns the home tcp rotation (3, 3), base frame."""
+        cfg, m, d = self.cfg, self.m, self.d
+        mujoco.mj_resetData(m, d)
+        d.qpos[self.arm_q] = d.ctrl[:6] = cfg.arm_home
+        d.qpos[self.hand_q] = d.ctrl[6:] = pre
+        quat = rng.normal(size=4) if rng.uniform() < 0.5 else np.array([1.0, 0, 0, 0])
+        d.qpos[self.obj_q:self.obj_q + 7] = [*cfg.zone.center, cfg.table.top_z + 0.08, *(quat / np.linalg.norm(quat))]
+        mujoco.mj_step(m, d, nstep=round(0.8 / cfg.timestep))
+        return d.site_xmat[self.tcp].reshape(3, 3).copy()
+
+    def follow(self, plan: list, rot_goal: np.ndarray, on_step=None) -> float:
+        """Drive the arm and hand through `plan` [(duration s, tcp goal (3,) m, hand posture (22,) rad)], linearly
+        interpolating tcp goal and posture over each phase, tcp rotation `rot_goal` (3, 3) throughout; calls
+        `on_step(phase)` after every control step. Returns the largest tcp error at the end of a phase, m."""
+        d = self.d
+        start, hand0, reach = d.site_xpos[self.tcp].copy(), d.ctrl[6:].copy(), 0.0
+        for phase, (duration, goal, hand) in enumerate(plan):
+            n = round(duration / self.dt)
+            for k in range(1, n + 1):
+                u = k / n
+                d.ctrl[:6] = self._ik(start + u * (goal - start), rot_goal)
+                d.ctrl[6:] = hand0 + u * (np.asarray(hand) - hand0)
+                mujoco.mj_step(self.m, d, nstep=self.cfg.substeps)
+                if on_step is not None:
+                    on_step(phase)
+            reach = max(reach, float(np.linalg.norm(d.site_xpos[self.tcp] - goal)))
+            start, hand0 = goal, np.asarray(hand, float)
+        return reach
+
     def run(self, rng: np.random.Generator, pre, close, tilt: float, shift=(0.0, 0.0, 0.0),
-            clearance: float = 0.008, align: bool = False) -> dict:
+            clearance: float = 0.008, align: bool = False, on_step=None) -> dict:
         """One trial with the object alone at the zone centre (random orientation in half the trials).
 
         Args:
             align: yaw the hand so the pinch closes across the object's shortest horizontal extent (`align_yaw`).
+            on_step: optional `f(phase)` called after every control step (phases: move above, descend, close, lift,
+                hold), e.g. to record the trial.
 
         Returns:
             {"success": lowest point >= lift_height above the table during the whole final hold of `hold_time` s,
@@ -145,15 +178,8 @@ class LiftTrial:
              "penetration": deepest hand-object contact penetration during the hold, [pads, rigid links] (m),
              "qpos": the state at the end of the hold (list, nq)}.
         """
-        cfg, m, d = self.cfg, self.m, self.d
-        ex, top = cfg.explorer, cfg.table.top_z
-        mujoco.mj_resetData(m, d)
-        d.qpos[self.arm_q] = d.ctrl[:6] = cfg.arm_home
-        d.qpos[self.hand_q] = d.ctrl[6:] = pre
-        quat = rng.normal(size=4) if rng.uniform() < 0.5 else np.array([1.0, 0, 0, 0])
-        d.qpos[self.obj_q:self.obj_q + 7] = [*cfg.zone.center, top + 0.08, *(quat / np.linalg.norm(quat))]
-        mujoco.mj_step(m, d, nstep=round(0.8 / cfg.timestep))
-        rot_home = d.site_xmat[self.tcp].reshape(3, 3).copy()
+        cfg, d, ex, top = self.cfg, self.d, self.cfg.explorer, self.cfg.table.top_z
+        rot_home = self.setup(rng, pre)
         rot_goal = tilt_rotation(tilt, rot_home) @ rot_home
         yaw = self.align_yaw(pre, rot_goal) if align else 0.0
         rot_yaw = np.array([[np.cos(yaw), -np.sin(yaw), 0], [np.sin(yaw), np.cos(yaw), 0], [0, 0, 1]])
@@ -164,22 +190,20 @@ class LiftTrial:
         low[2] = max(low[2], top + clearance - (verts @ rot_goal.T)[:, 2].min())
         above, high = low + [0, 0, ex.hover_z - low[2]], low + [0, 0, ex.pull_z - low[2]]
         plan = [(1.5, above, pre), (1.5, low, pre), (1.0, low, close), (2.0, high, close), (cfg.hold_time, high, close)]
-        start, hand0, reach, best, held = d.site_xpos[self.tcp].copy(), np.asarray(pre, float), 0.0, 0.0, True
-        deep = np.zeros(2)
-        for phase, (duration, goal, hand) in enumerate(plan):
-            n = round(duration / self.dt)
-            for k in range(1, n + 1):  # linear interpolation of tcp goal and hand posture over the phase
-                u = k / n
-                d.ctrl[:6] = self._ik(start + u * (goal - start), rot_goal)
-                d.ctrl[6:] = hand0 + u * (np.asarray(hand) - hand0)
-                mujoco.mj_step(m, d, nstep=cfg.substeps)
-                best = max(best, self.lowest() - top)
-                held &= phase < 4 or self.lowest() - top >= cfg.lift_height
-                deep = np.maximum(deep, self.penetration()) if phase == 4 else deep
-            reach = max(reach, float(np.linalg.norm(d.site_xpos[self.tcp] - goal)))
-            start, hand0 = goal, np.asarray(hand, float)
-        return {"success": held, "max_height": best, "reach_err": reach, "yaw": yaw, "penetration": deep.tolist(),
-                "qpos": d.qpos.tolist()}
+        st = {"best": 0.0, "held": True, "deep": np.zeros(2)}
+
+        def track(phase: int) -> None:
+            h = self.lowest() - top
+            st["best"] = max(st["best"], h)
+            st["held"] &= phase < 4 or h >= cfg.lift_height
+            if phase == 4:
+                st["deep"] = np.maximum(st["deep"], self.penetration())
+            if on_step is not None:
+                on_step(phase)
+
+        reach = self.follow(plan, rot_goal, track)
+        return {"success": st["held"], "max_height": st["best"], "reach_err": reach, "yaw": yaw,
+                "penetration": st["deep"].tolist(), "qpos": d.qpos.tolist()}
 
 
 def lift_table(cfg, trials: int = 3, seed: int = 0) -> dict:

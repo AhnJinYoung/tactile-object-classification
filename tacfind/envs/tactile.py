@@ -60,6 +60,29 @@ class Tactile:
             box.append([v.min(0) - pad_margin, v.max(0) + pad_margin])
         self.pad_box = torch.tensor(np.array(box), dtype=torch.float32, device=device)
 
+    def select(self, sim, c: dict, obj_slot: torch.Tensor) -> tuple[torch.Tensor, ...]:
+        """The pad filter: which raw contacts count as pad-object touches (also used by the tactile diagnostic).
+
+        Args:
+            sim: the backend. c: its `contacts()` (C contacts). obj_slot: (N, n_objects) as in `read`.
+
+        Returns:
+            sel (C,) bool kept contacts; pad_first (C,) bool the pad is geom0; pad (C,) long finger index;
+            slot (C,) long object slot (clamped to >= 0 where not kept).
+        """
+        tip, obj = self.tip_of_geom[c["geom"]], self.obj_of_geom[c["geom"]]  # (C, 2)
+        pad_first = (tip[:, 0] >= 0) & (obj[:, 1] >= 0)
+        sel = c["valid"] & (pad_first | ((tip[:, 1] >= 0) & (obj[:, 0] >= 0)))
+        i = torch.where(pad_first, tip[:, 0], tip[:, 1]).clamp(min=0)
+        j = torch.where(pad_first, obj[:, 1], obj[:, 0]).clamp(min=0)
+        slot = obj_slot[c["world"], j]
+        if self.pad_only:  # contact point in the distal-phalanx frame must lie in the pad box
+            body = self.tip_body[i]
+            local = torch.einsum("cji,cj->ci", sim.xmat[c["world"], body], c["pos"] - sim.xpos[c["world"], body])
+            sel &= ((local >= self.pad_box[i, 0]) & (local <= self.pad_box[i, 1])).all(1)
+        sel &= slot >= 0
+        return sel, pad_first, i, slot.clamp(min=0)
+
     def read(self, sim, obj_slot: torch.Tensor, n_slots: int, threshold: torch.Tensor | None = None,
              noise: float = 0.0, gen: torch.Generator | None = None) -> dict:
         """Current per-pad readings of all worlds.
@@ -81,18 +104,7 @@ class Tactile:
             Invalid pads read zero.
         """
         c, n = sim.contacts(), sim.nworld
-        tip, obj = self.tip_of_geom[c["geom"]], self.obj_of_geom[c["geom"]]  # (C, 2)
-        pad_first = (tip[:, 0] >= 0) & (obj[:, 1] >= 0)
-        sel = c["valid"] & (pad_first | ((tip[:, 1] >= 0) & (obj[:, 0] >= 0)))
-        i = torch.where(pad_first, tip[:, 0], tip[:, 1]).clamp(min=0)
-        j = torch.where(pad_first, obj[:, 1], obj[:, 0]).clamp(min=0)
-        slot = obj_slot[c["world"], j]
-        if self.pad_only:  # contact point in the distal-phalanx frame must lie in the pad box
-            body = self.tip_body[i]
-            local = torch.einsum("cji,cj->ci", sim.xmat[c["world"], body], c["pos"] - sim.xpos[c["world"], body])
-            sel &= ((local >= self.pad_box[i, 0]) & (local <= self.pad_box[i, 1])).all(1)
-        sel &= slot >= 0
-        slot = slot.clamp(min=0)
+        sel, pad_first, i, slot = self.select(sim, c, obj_slot)
         sign = torch.where(pad_first, -1.0, 1.0)[:, None] * sel[:, None]  # +: the pad is geom1; 0: not a pad contact
         f_base = sign * torch.einsum("cji,cj->ci", c["frame"], c["force"])  # force on the pad, base frame
         normal = sign * c["frame"][:, 0]  # contact normal points from geom0 to geom1: here away from the object

@@ -12,29 +12,28 @@ _Updated after every change or finished experiment. Last update: 2026-11-30._
 
 ### Previous work done
 
-- **What:** Second GPU server (8x H100 80 GB) set up for the collector and tooling for shared servers:
-  `scripts/capped.py` runs every job under hard CPU / memory caps (systemd user scope with `CPUQuota`, `MemoryMax`,
-  no swap, all our jobs inside one slice with total caps; fallback `taskset` + `nice` without a memory cap) and caps
-  the thread pools; `scripts/launch.py` wraps each run with it (`--cpus`, `--mem-gb`, `--total-cpus`,
-  `--total-mem-gb`) and `--exclusive` takes only GPUs that nobody uses; process titles `<name>` +
-  `$TACFIND_PROC_SUFFIX` (`tacfind/proc.py`, setproctitle); a one-command GPU smoke test (`scripts/smoketest.py`,
-  `tacfind/train/bench.py`, `configs/diagnostics/gpu_smoketest.yaml`): world-count sweep of the real training loop
-  with a synchronized time split, 8 / 16 / 32-core points, a two-process two-GPU proxy, video cost and the wall time
-  of 1e8 env steps. Before that (same branch): grab only off the table, random hand start over the zone.
-- **Why:** The user made the H100 server available, asked for the experiments to be ready to start, and set
-  resource rules for the shared machine (caps, identifiable process names, only idle GPUs).
-- **Results:** Server: Python 3.12, torch 2.15.0+cu132 (default build) sees the H100s, a Warp kernel runs on the GPU,
-  114 unit tests pass (incl. page tests). Caps verified in the cgroup files: a measurement scope reads
-  `cpu.max` = its cores and `memory.max` = 64 GB, the slice 128 cores / 512 GB. `ps` shows `gpu_smoketest_ahn`
-  (args; `comm` is cut to 15 characters); the nvidia-smi display is not verified yet (no GPU run). The smoke test
-  ran only as a CPU dry run (tiny env): the H100 GPUs it may use were taken by a teammate before any measurement, so
-  there are no GPU numbers yet.
+- **What:** Tactile diagnostic (`python -m tacfind.viz.tactile_viz`, `tacfind/viz/tactile_probe.py`,
+  `configs/diagnostics/tactile_viz.yaml`): a sensor-layout figure (the 5 fingertip pads in colour with their sizes,
+  every other hand part grey: no sensing), and per scenario a video with three camera views above a tactile panel.
+  The panel shows per pad the raw simulator contacts that pass the pad filter, in the pad plane (diagnostic only),
+  next to the one reading the policy receives (contact point, shear share, normal), |F| bars and force traces with
+  phase marks. Scenarios: scripted lifts of tennis ball, mug, Rubik's cube and banana (each object's best lift
+  variant) and a bump of the back of the open hand into a soup can. The pad filter became `Tactile.select`, and
+  `LiftTrial` got a per-step hook (`setup` / `follow`); both are behaviour-preserving refactors.
+- **Why:** The user asked to see the taxel map of the hand and what touch looks like in simulated scenes.
+- **Results** (server CPU, software rendering; `runs/dev/tactile_viz/`, not in git; 20 hold steps = 1 s per lift):
+  there is no taxel map: the simulation gives 0-8 raw contact points per pad. During the hold the thumb carries
+  13-26 N, the other pads 1-8 N. All four lifts succeed. Contact point and normal are steady: std <= 0.5 mm and
+  median normal change <= 0.3 deg per step, except the banana (index 2.0 mm, ring 1.1 mm and up to 13 deg). For the
+  mug only thumb and ring read anything: index and middle touch it with non-sensing parts (26 hand-object contacts,
+  12 kept by the pad filter). The bump has 4 hand-object contacts, none kept, so every pad reads 0 N. Much of the pad
+  force lies in the pad's mean plane, because contacts sit on the curved pad flanks. Unit test: the bump senses
+  nothing.
 
 ### Ongoing
 
-- **What:** The GPU smoke test is ready and waits for the user's go and an idle GPU; then the collector launch
-  (`scripts/launch.py collector --exclusive ...`), prepared, not started. A tactile-sensing visualisation (sensor
-  layout, raw contacts per pad vs. what the policy receives) is drafted, not run.
+- **What:** The GPU smoke test (`scripts/smoketest.py`) and the collector launch
+  (`scripts/launch.py collector --exclusive ...`) are prepared and wait for the user's go and an idle GPU.
 - **Why:** Training and GPU use start only on the user's word; the GPUs are shared.
 - **Predicted outcomes (predictions):** the collector fits one H100 at 4096-16384 worlds; about 10-50 k env steps/s
   per GPU; host cores matter little above 16 (all physics and learning are on the GPU).
