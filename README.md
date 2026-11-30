@@ -18,6 +18,9 @@ _Updated after every change or finished experiment. Last update: 2026-11-30._
   start objects) had none and collided with a single contact point and a wrong depth, against the table and the
   hand. The slot model now adds one non-colliding holder geom per library hull (just under the floor). Contacts
   carry their signed distance; a unit test checks hull data for every library mesh and slot-versus-plain contacts.
+  A second, render-only fault followed: the renderers painted each world's geom fields but not the body's inertial
+  frame, in which MuJoCo places the (mass-carrying) visual scan, so swapped-in objects were drawn 17-187 mm off
+  and rotated; `paint()` now copies `body_ipos` / `body_iquat` (vertex-level test for all 40 objects).
 - **Why:** The user saw objects inside the table in the training videos of the 500 M run.
 - **Results** (measured, CPU MuJoCo): resting depth Rubik's cube 5.1 -> 0.2 mm, plate 5.4 -> 0.2 mm; pressed with
   25 N: Rubik's cube 21.2 -> 2.6 mm, tennis ball 26.7 -> 4.6 mm. A scripted pinch now gives the same pad readings
