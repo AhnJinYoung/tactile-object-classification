@@ -13,51 +13,42 @@ _Updated after every change or finished experiment. Last update: 2026-11-30._
 
 ### Previous work done
 
-- **What:** GPU smoke test of the collector training loop (rollout + PPO update) on the H100 server
-  (`scripts/smoketest.py`): world-count sweep with a synchronized time split, 8 / 16 / 32 host cores, a GPU kernel
-  profile, video cost, and a scaling proxy of 1-4 independent processes on 1-4 GPUs. The chosen world count is now
-  the smallest within 10 % of the best throughput without overflow (`best_within`); `--n-envs` overrides it.
-- **Why:** The user wanted the optimal world count and number of GPUs, and the wall time of 1e8 env steps.
-- **Results** (measured, one H100 80 GB per process; raw json in `runs/dev/bench_h100/`, not in git):
-  | n_envs | env steps/s (whole iteration) | s / iteration | PPO update s | GPU GB | overflow |
-  |---|---|---|---|---|---|
-  | 1024 | 2864 | 11.4 | 1.1 | 21.8 | 0 |
-  | 2048 | 3615 | 18.1 | 2.1 | 23.3 | 0 |
-  | 4096 | 3821 | 34.3 | 4.2 | 26.6 | 0 |
-  | 8192 | 4267-4308 | 61 | 8.3 | 32.9 | 0 |
-  | 16384 | 4492 | 117 | 17 | 45.4 | 1 (NEFC: a world exceeded njmax 500) |
-  | 32768 | 4526 | 232 | 33 | 70.1 | 0 |
-
-  Time split at every size: physics 85-88 %, PPO update 9-14 %, observation + reward + tactile 1-3 %, policy
-  inference ~1 %, other < 0.3 %. The GPU is busy (SM utilisation 91-100 %), the host uses one core (8, 16 or 32
-  allowed cores give the same speed). Scaling at 8192 worlds: 1 / 2 / 3 / 4 GPUs give 4308 / 8568 / 12893 /
-  17210 steps/s (every process keeps >= 99 % of its solo speed). Videos cost 44 s each. Estimated 1e8 steps:
-  6.9 h on one GPU; 3.7 / 2.6 / 2.1 h on 2 / 3 / 4 GPUs. The multi-GPU times are upper bounds from independent
-  processes: data-parallel training is not implemented. The physics model holds all 40 training objects as free
-  bodies in every world (nv 268, 203 colliding meshes), though at most 8 are on the table.
+- **What:** (1) Data-parallel multi-GPU training (`gpus=[0,1,2,3]`, `tacfind/train/dist.py`): one capped worker per
+  GPU with its own env (seed + rank), gradients averaged every minibatch, PPO early stop on the global KL, metrics
+  summed / averaged over workers, rank 0 logs, renders and saves; the launcher refuses GPUs in use and stops all
+  workers when one fails. (2) Slot model: each world's physics holds only K = 8 object bodies (nv 268 -> 76); a
+  worker draws 5 seeded object sets covering all 40 training objects and world i holds set i mod 5 through MuJoCo
+  Warp's per-world model fields (meshes, geom frames, inertia; `tacfind/envs/object_sets.py`). njmax 640.
+  (3) `tacfind/viz/prelaunch.py`: grid of worlds, three-view videos and the run settings before a launch.
+- **Why:** The user asked for multi-GPU training and for the "only active objects" speed-up before the collector run.
+- **Results** (measured): unit tests pass (laptop: touched files; server: full suite). 4-GPU dry run, 4096 worlds
+  per GPU, 3 iterations: 524,288 global env steps per iteration as expected, 10.1-11.4 s per iteration = about
+  48,000 global env steps/s (about 12,000 per GPU, against 3,821 per GPU for the full model at 4096 worlds: about
+  3x), no overflow (nefc max ~260 of 640), 3.5 GB peak torch memory per worker, three-view video and curves
+  written, all workers exited 0. A crashing worker stops the others (seen in two failed starts before the fixes).
 
 ### Ongoing
 
-- **What:** The collector launch is prepared and waits for the user's go: 8192 worlds per GPU proposed (the
-  config default is still 4096), `viz_every` 50 proposed for long runs.
-- **Why:** Training starts only on the user's word; the GPUs are shared.
-- **Predicted outcomes (predictions):** 5.2 M steps (the preset) in about 25 min per seed on one H100; 1e8 steps in
-  about 7 h per GPU.
+- **What:** Collector run `blind_collector` on GPUs 0-3 (4096 worlds per GPU, 191 iterations = 100 M global env
+  steps) waits for the user's OK after the pre-launch preview (`runs/dev/blind_collector/prelaunch/`, not in git).
+- **Why:** The user wants to check the env visually before the real run.
+- **Predicted outcomes (predictions):** about 35 min of training plus about 15 min of videos; contact rate rises
+  first, grabs before lifts.
 
 ### Future works
 
 | Step | What | Waits for |
 |---|---|---|
-| Collector run | `scripts/launch.py collector --gpus 0,1,2,3 --exclusive`: 3 seeds, one H100 each | the user's go |
-| Physics speed-up | Only the active objects in the model, sweep-and-prune broadphase, larger timestep (est. 2-3x) | a decision |
-| Multi-GPU PPO | Data-parallel trainer (per-GPU worlds, averaged gradients) | a decision |
+| Collector run | `blind_collector`: 4 GPUs data-parallel, 100 M steps | the user's OK after the preview |
+| Physics speed-up | Sweep-and-prune broadphase, larger timestep | a decision |
 | Stages 1-2 on collector data | Contrastive and confidence stages with the trained collector as the actor | the collector |
 | Stages 3-4 | PPO with the sparse target reward | stages 1-2 |
 | Experiment axes | Matcher input, training scheme, encoder type, H, label type, network scale, attention width | baseline |
 
 ## First experiment: blind data collector (`exp/blind-collector`)
 
-Status: **not started**, waiting for a free GPU (code and configs ready; settings preview on the server CPU).
+Status: **not started**, waiting for the user's OK after the pre-launch preview. Planned run: `blind_collector`,
+4 H100 data-parallel, 4096 worlds each, 191 iterations = 100 M global env steps (overrides on the preset below).
 
 - **Purpose.** A blind policy trained with PPO only to collect touch data for stages 1 (contrastive) and 2
   (confidence), in place of the scripted explorer. It is not used after that.
