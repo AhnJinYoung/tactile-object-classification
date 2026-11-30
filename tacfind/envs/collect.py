@@ -63,7 +63,7 @@ class CollectTask:
                  "r/lift": c.w_lift * ((h / c.lift_height).clamp(0, 1) * held).amax(1),
                  "r/action_rate": self.w_rate * (action - prev_action).square().mean(1)}
         done = success | info["timeout"]
-        lib_active = env.lib_ids[env.active]
+        lib_active = env.lib_of(env.active)
         lifted = torch.where(success, lib_active.gather(1, done_k.float().argmax(1, keepdim=True))[:, 0], -1)
         self.count(done, lib_active, lifted)
         reward = sum(terms.values())

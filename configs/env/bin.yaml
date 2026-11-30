@@ -7,7 +7,8 @@ assets: third_party            # fetched by scripts/fetch_assets.py, relative to
 # --- simulation backend (nothing here depends on a particular GPU model) -----------------------------------------
 sim: warp                      # warp: MuJoCo Warp, all worlds batched on the env device (experiments) | cpu: reference
 nconmax: 96                    # contacts allocated per world, pooled over all worlds (warp only; CPU runs peak at 50)
-njmax: 500                     # constraint rows allocated per world, a hard cap (warp only; CPU runs peak at 250)
+njmax: 640                     # constraint rows allocated per world, a hard cap (warp only; GPU peaks ~400, one
+                               # world exceeded 500 once in 16384 x 32 steps)
 solver_iterations: null        # null: iterate to convergence (CUDA graphs need driver >= 12.4 for conditional nodes);
                                # an int: fixed solver iterations, conditional graph nodes off (older drivers)
 warp_nativeccd: true           # false: primitive box-box collision in Warp, as CPU MuJoCo (see the box-contact check)
@@ -59,11 +60,12 @@ floor_z: -0.75                 # floor plane (objects pushed off the table land 
 n_slots: 8                     # max objects per world (padded tensors use this size)
 n_active: [3, 8]               # objects per world drawn uniformly from this range at reset, one of them the target
 objects:
+  n_sets: 5                    # object sets per worker (K objects each, seeded by run seed + rank); world i holds
+                               # set i mod n_sets: >= split / n_slots so that every object is in some set
   set: ycb                     # ycb: YCB scans (tacfind/envs/ycb.py: list, masses, materials, sources) | procedural
   seed: 0                      # cloud sampling (and procedural shape) seed
   n_points: 512                # surface points per target point cloud
-  # procedural set only. Every object of the split is a free body in the one shared model (nv = 28 + 6 x split
-  # size): more objects = more diversity but more physics cost per world, to be measured in the GPU smoke test
+  # procedural set only (object library tests; the env's slot model needs YCB meshes)
   n_objects: 64                # library size
   heldout_frac: 0.25           # fraction of the library never used in "train" worlds
   families: [box, cylinder, sphere, capsule, ellipsoid, prism, lblock, tblock]

@@ -39,6 +39,7 @@ class WorldRenderer:
     def __call__(self, i: int) -> np.ndarray:
         """RGB frame (H, W x n_views, 3) uint8 of world i, each view labelled in its top-right corner."""
         m, d, st = self.model, self.data, self.env.world_state(i)
+        self.env.paint(m, i)
         d.qpos[:] = st["qpos"]
         mujoco.mj_forward(m, d)
         tiles = []

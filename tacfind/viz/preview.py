@@ -59,7 +59,8 @@ def record(env: BinEnv, act, steps: int, scenes: int, out: Path, label: str, see
     other into `out` (tiled views, caption, reward traces). Returns per-scene event counts."""
     env.gen.manual_seed(seed)  # the same scenes for every actor
     obs, renderer = env.reset(), WorldRenderer(env, list(vars(env.cfg.render.views)))
-    names = [[env.split_objects[j].family for j, ok in zip(env.active[i].tolist(), env.slot_valid[i].tolist()) if ok]
+    names = [[env.split_objects[int(env.world_objs[i, j])].family for j, ok in
+              zip(env.active[i].tolist(), env.slot_valid[i].tolist()) if ok]
              for i in range(scenes)]
     c, dt = env.cfg.collect, env.cfg.timestep * env.cfg.substeps
     scale = {"r/sense": c.w_sense, "r/grab": c.w_grab, "r/lift": c.w_lift}

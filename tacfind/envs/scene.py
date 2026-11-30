@@ -1,8 +1,11 @@
-"""Build the MuJoCo scene: UR10e + Sharpa Wave hand at the long edge of a table, plus every library object.
+"""Build the MuJoCo scene: UR10e + Sharpa Wave hand at the long edge of a table, plus object bodies.
 
-One model serves all worlds: each world activates 3-8 objects on the table; the others wait at parking spots far
-from the robot, spaced apart, their weight cancelled by an applied force (set by `BinEnv`), so they never touch
-anything and add no constraints.
+Two layouts. Plain (`slots=None`): every given object is its own free body `obj{j}` (single-object checks, the
+gallery). Slot model (`slots=K`, the env): K free bodies `obj0..obj{K-1}` and the meshes of every library object as
+assets; each slot body has one visual geom and `MAX_HULLS` collision geoms (unused ones point to a tiny `null`
+mesh hidden inside the first hull), so any object fits any slot and each world gets its own objects through
+per-world model fields (`object_sets.py`). Bodies not on the table wait at parking spots far from the robot, their
+weight cancelled by an applied force (set by `BinEnv`), so they never touch anything and add no constraints.
 """
 
 import re
@@ -34,6 +37,8 @@ GEOM_TYPE = {
 # pressed fingertip gives way at a few N, while the real hand presses up to ~20 N (`finger_gains: torque_limit`).
 TORQUE_LIMIT = (("thumb_CMC", 5.0), ("thumb_MCP_FE", 2.8), ("thumb_MCP_AA", 2.6), ("pinky_CMC", 0.5), ("MCP_FE", 2.15),
                 ("MCP_AA", 2.0), ("_(PIP|IP)$", 1.06), ("_DIP$", 0.21))
+MAX_HULLS = 5  # CoACD hulls per YCB object (at most; see ycb.py)
+NULL_MESH = "null"  # 1 mm tetrahedron for the unused hull geoms of a slot
 RGBA = ((0.85, 0.35, 0.25, 1), (0.25, 0.55, 0.85, 1), (0.95, 0.75, 0.2, 1), (0.6, 0.4, 0.8, 1), (0.9, 0.5, 0.7, 1))
 
 
@@ -103,7 +108,23 @@ def add_table(spec: mujoco.MjSpec, cfg) -> None:
     world.add_light(pos=[cx - 1.0, cy + 1.0, 1.5], dir=[0.6, -0.6, -0.5], diffuse=[0.35, 0.35, 0.35], castshadow=False)
 
 
-def add_object(spec: mujoco.MjSpec, j: int, obj: LibObject, root: Path, textured: bool) -> None:
+def add_object_assets(spec: mujoco.MjSpec, key: str, obj: LibObject, root: Path, textured: bool) -> int:
+    """Meshes `{key}_visual`, `{key}_hull{k}` (and texture / material `{key}_mat`) of a YCB object; returns the number
+    of hulls."""
+    d = root / ycb.MESH_DIR / obj.mesh
+    spec.add_mesh(name=f"{key}_visual", file=str(d / "textured.obj"))
+    if textured:
+        spec.add_texture(name=f"{key}_tex", type=mujoco.mjtTexture.mjTEXTURE_2D, file=str(d / "texture_map.png"))
+        mat = spec.add_material(name=f"{key}_mat")
+        mat.textures[mujoco.mjtTextureRole.mjTEXROLE_RGB] = f"{key}_tex"
+    hulls = sorted(d.glob("textured_coacd_*.stl"))
+    for k, hull in enumerate(hulls):
+        spec.add_mesh(name=f"{key}_hull{k}", file=str(hull))
+    return len(hulls)
+
+
+def add_object(spec: mujoco.MjSpec, j: int, obj: LibObject, root: Path, textured: bool, key: str | None = None,
+               n_hulls: int | None = None) -> None:
     """Library object as free body `obj{j}` at its parking spot, with its measured mass.
 
     Contact parameters: object geoms have priority 1 over the table and floor (0), so the object's material friction
@@ -111,25 +132,27 @@ def add_object(spec: mujoco.MjSpec, j: int, obj: LibObject, root: Path, textured
     Sharpa MJCF pad parameters. condim 6 (torsional + rolling friction) lets round objects come to rest instead of
     rocking and spinning for seconds. Inertia and centre of mass: a uniform-density solid of the visual scan (YCB) or
     of the primitives (procedural), scaled to the object's mass.
+
+    Args:
+        key: mesh name prefix of assets already added (`add_object_assets`); None adds them as `obj{j}`.
+        n_hulls: collision geoms of the body; hulls beyond the object's own use the `null` mesh (slot model).
     """
     body = spec.worldbody.add_body(name=f"obj{j}", pos=park_position(j))
     body.add_freejoint(name=f"obj{j}")
     col = dict(contype=OBJECT, conaffinity=ROBOT | STATIC | OBJECT, condim=6, priority=1,
                friction=[obj.friction, 0.01, 0.002])
     if obj.mesh:
-        d = root / ycb.MESH_DIR / obj.mesh
-        spec.add_mesh(name=f"obj{j}_visual", file=str(d / "textured.obj"))
-        vis = body.add_geom(name=f"obj{j}_visual", type=mujoco.mjtGeom.mjGEOM_MESH, meshname=f"obj{j}_visual",
+        own = add_object_assets(spec, f"obj{j}", obj, root, textured) if key is None else len(
+            list((root / ycb.MESH_DIR / obj.mesh).glob("textured_coacd_*.stl")))
+        key = key or f"obj{j}"
+        vis = body.add_geom(name=f"obj{j}_visual", type=mujoco.mjtGeom.mjGEOM_MESH, meshname=f"{key}_visual",
                             mass=obj.mass, contype=0, conaffinity=0, group=0, rgba=[0.8, 0.8, 0.8, 1])
         if textured:
-            spec.add_texture(name=f"obj{j}_tex", type=mujoco.mjtTexture.mjTEXTURE_2D, file=str(d / "texture_map.png"))
-            mat = spec.add_material(name=f"obj{j}_mat")
-            mat.textures[mujoco.mjtTextureRole.mjTEXROLE_RGB] = f"obj{j}_tex"
-            vis.material, vis.rgba = f"obj{j}_mat", [1, 1, 1, 1]
-        for k, hull in enumerate(sorted(d.glob("textured_coacd_*.stl"))):
-            spec.add_mesh(name=f"obj{j}_hull{k}", file=str(hull))
-            body.add_geom(name=f"obj{j}_{k}", type=mujoco.mjtGeom.mjGEOM_MESH, meshname=f"obj{j}_hull{k}",
-                          density=0.0, group=3, rgba=RGBA[j % len(RGBA)], **col)
+            vis.material, vis.rgba = f"{key}_mat", [1, 1, 1, 1]
+        for k in range(n_hulls or own):
+            body.add_geom(name=f"obj{j}_{k}", type=mujoco.mjtGeom.mjGEOM_MESH,
+                          meshname=f"{key}_hull{k}" if k < own else NULL_MESH, density=0.0, group=3,
+                          rgba=RGBA[j % len(RGBA)], **col)
         return
     density = obj.mass / sum(volume(p) for p in obj.parts)
     for k, part in enumerate(obj.parts):
@@ -143,17 +166,25 @@ def add_object(spec: mujoco.MjSpec, j: int, obj: LibObject, root: Path, textured
             body.add_geom(name=f"obj{j}_{k}", size=list(part.size) + [0] * (3 - len(part.size)), **kw)
 
 
-def build_scene(cfg, root: Path, objects: list[LibObject], textured: bool = False) -> mujoco.MjModel:
+def add_null_mesh(spec: mujoco.MjSpec) -> None:
+    """The 1 mm tetrahedron of unused hull geoms."""
+    spec.add_mesh(name=NULL_MESH, uservert=[0, 0, 0, 1e-3, 0, 0, 0, 1e-3, 0, 0, 0, 1e-3])
+
+
+def build_scene(cfg, root: Path, objects: list[LibObject], textured: bool = False,
+                slots: int | None = None) -> mujoco.MjModel:
     """Compile the scene model.
 
     Args:
         cfg: `env` config node.
         root: directory holding the fetched assets (`third_party/`).
-        objects: the library objects of the split; object j becomes free body `obj{j}`.
+        objects: plain layout: object j becomes free body `obj{j}`. Slot model: the library whose meshes are assets
+            (`lib{o}_*`); slot body j starts with object j mod len(objects) (per-world fields replace it).
         textured: add the YCB textures (render-only model: same bodies, joints and geoms, so a physics qpos fits it).
+        slots: K slot bodies (YCB objects only), or None for the plain layout.
 
     Returns:
-        The compiled model: robot joints first (6 arm, 22 hand), then one free joint per object.
+        The compiled model: robot joints first (6 arm, 22 hand), then one free joint per object body.
     """
     spec = robot_spec(cfg, root)
     spec.option.timestep = cfg.timestep
@@ -162,6 +193,14 @@ def build_scene(cfg, root: Path, objects: list[LibObject], textured: bool = Fals
     spec.option.impratio = 10.0
     spec.visual.global_.offwidth, spec.visual.global_.offheight = cfg.render.width, cfg.render.height
     add_table(spec, cfg)
-    for j, obj in enumerate(objects):
-        add_object(spec, j, obj, root, textured)
+    if slots is None:
+        for j, obj in enumerate(objects):
+            add_object(spec, j, obj, root, textured)
+        return spec.compile()
+    assert all(o.mesh for o in objects), "the slot model needs YCB (mesh) objects"
+    add_null_mesh(spec)
+    for o, obj in enumerate(objects):
+        add_object_assets(spec, f"lib{o}", obj, root, textured)
+    for j in range(slots):
+        add_object(spec, j, objects[j % len(objects)], root, textured, f"lib{j % len(objects)}", MAX_HULLS)
     return spec.compile()

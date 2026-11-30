@@ -17,6 +17,7 @@ import torch
 
 from tacfind.envs.collect import CollectTask
 from tacfind.envs.ik import lattice_q, solve_lattice
+from tacfind.envs.object_sets import SLOT_FIELDS, draw_sets, object_rows, paint, world_fields
 from tacfind.envs.objects import build_library, split_indices
 from tacfind.envs.randomize import Randomizer
 from tacfind.envs.scene import ARM_JOINTS, HAND, build_scene, park_position
@@ -50,15 +51,17 @@ def rot6d(mat: torch.Tensor) -> torch.Tensor:
 class BinEnv:
     """N parallel table worlds in one batched simulation.
 
-    Each world holds n_active (3-8) objects of the split in slots 0..n_active-1 of K = min(n_slots, split size) slots;
-    the other slots are empty (`slot_valid` False) and their objects are parked.
+    The model has K = min(n_slots, split size) object bodies (`scene.py` slot model). World i holds a fixed set of
+    K split objects (`object_sets.py`: set i mod `objects.n_sets`, drawn with `seed`) through per-world model fields;
+    each episode puts n_active (3-8) of them in slots 0..n_active-1, the other slots are empty (`slot_valid` False)
+    and their bodies are parked.
 
     Args:
         cfg: the `env` config node (configs/env/bin.yaml).
         n_envs: number N of worlds.
         history: H, steps of contact memory behind the coverage label.
         device: simulation device ("cuda", "cuda:1", "cpu"); the cpu backend always runs on "cpu".
-        seed: seeds the settled-state bank, every reset and the domain randomisation.
+        seed: seeds the object sets, the settled-state bank, every reset and the domain randomisation.
         split: "train" or "heldout" library objects.
     """
 
@@ -67,16 +70,28 @@ class BinEnv:
         self.n, self.history = n_envs, history
         self.root = (REPO / cfg.assets).resolve()
         lib = build_library(cfg.objects, self.root)
-        self.lib_ids = torch.as_tensor(split_indices(cfg.objects, split))  # library index of object body j
+        self.lib_ids = torch.as_tensor(split_indices(cfg.objects, split))  # library index of split object s
         self.split_objects = [lib[i] for i in self.lib_ids.tolist()]
-        self.mjm = build_scene(cfg, self.root, self.split_objects)
+        self.k = min(cfg.n_slots, len(self.lib_ids))  # slots in use (a small held-out split may have fewer objects)
+        self.mjm = build_scene(cfg, self.root, self.split_objects, slots=self.k)
+        # every split object in some set (when there are enough worlds: each set needs one for its bank states)
+        n_sets = min(max(cfg.objects.n_sets, -(-len(self.split_objects) // self.k)), n_envs)
+        self.object_sets = draw_sets(len(self.split_objects), self.k, n_sets, seed)  # (V, K) split positions
+        world_objs = self.object_sets[np.arange(n_envs) % n_sets]  # (N, K) split object of each slot body
+        self.fields = world_fields(self.mjm, object_rows(self.root, self.split_objects, self.mjm), world_objs)
         self.sim = make_sim(cfg.sim, self.mjm, n_envs, device, nconmax=cfg.nconmax, njmax=cfg.njmax,
                             solver_iterations=cfg.solver_iterations, nativeccd=cfg.warp_nativeccd,
                             n_threads=cfg.n_threads)
         dev = self.device = self.sim.device
+        for m in getattr(self.sim, "models", []):  # CPU MuJoCo: its per-body bounding-volume trees are compiled
+            m.opt.disableflags |= mujoco.mjtDisableBit.mjDSBL_MIDPHASE  # from the first objects; test all geom pairs
+        everywhere = torch.ones(n_envs, dtype=torch.bool, device=dev)
+        for f in SLOT_FIELDS:  # each world's objects in the slot bodies (fixed for the run)
+            self.sim.set_model(everywhere, f, torch.as_tensor(self.fields[f], device=dev))
+        self.world_set = torch.arange(n_envs, device=dev) % n_sets
+        self.world_objs = torch.as_tensor(world_objs, device=dev)
         self.clouds = torch.as_tensor(np.stack([o.cloud for o in lib]), device=dev)  # (n_lib, N_pts, 6)
         self.lib_ids = self.lib_ids.to(dev)
-        self.k = min(cfg.n_slots, len(self.lib_ids))  # slots in use (a small held-out split may have fewer objects)
         self.tactile = Tactile(self.mjm, cfg.force_threshold, dev, cfg.pad_only, cfg.pad_margin)
         self.gen = torch.Generator(dev).manual_seed(seed)
         self._init_constants()
@@ -111,11 +126,10 @@ class BinEnv:
         self.q_mid = t(np.concatenate([home[:N_ARM], (hi[N_ARM:] + lo[N_ARM:]) / 2]))
         self.step_size = t(np.repeat([cfg.arm_step, cfg.hand_step], [N_ARM, N_HAND]))
         self.lead = t(np.repeat(cfg.max_lead, [N_ARM, N_HAND]))
-        n_obj = len(self.lib_ids)
+        n_obj = self.k  # slot bodies
         self.obj_body = t([m.body(f"obj{j}").id for j in range(n_obj)], torch.long)
         self.obj_qadr = t([m.jnt_qposadr[m.joint(f"obj{j}").id] for j in range(n_obj)], torch.long)
         self.obj_vadr = t([m.jnt_dofadr[m.joint(f"obj{j}").id] for j in range(n_obj)], torch.long)
-        self.obj_weight = t(-m.body_subtreemass[self.obj_body.cpu().numpy()] * m.opt.gravity[2])  # nominal, N
         self.qpos0 = t(m.qpos0).clone()
         self.qpos0[self.qadr] = self.q_home
         for j in range(n_obj):
@@ -200,6 +214,11 @@ class BinEnv:
         """(N,) long object body index j of each world's target."""
         return self.active.gather(1, self.target[:, None])[:, 0]
 
+    def lib_of(self, bodies: torch.Tensor) -> torch.Tensor:
+        """Library index of the object each world holds in slot bodies `bodies` (N,) or (N, m)."""
+        flat = bodies.reshape(self.n, -1)
+        return self.lib_ids[self.world_objs.gather(1, flat)].reshape(bodies.shape)
+
     def world_state(self, i: int) -> dict:
         """One world's state for display, as CPU numpy: qpos, qvel, q_target, tcp position, contact points, labels,
         objects ("active_*" over the K slots, "active_valid" marks the filled ones)."""
@@ -207,9 +226,9 @@ class BinEnv:
         out = {"qpos": self.sim.qpos[i], "qvel": self.sim.qvel[i], "q_target": self.q_target[i],
                "tcp": self.sim.site_xpos[i, self.tcp_site], "pts": r["point_base"][i],
                "normals": r["normal_base"][i], "force": r["force"][i], "pts_valid": r["valid"][i],
-               "active_lib": self.lib_ids[self.active[i]], "active_body": self.obj_body[self.active[i]],
+               "active_lib": self.lib_of(self.active)[i], "active_body": self.obj_body[self.active[i]],
                "active_valid": self.slot_valid[i], "target_slot": self.target[i],
-               "target_lib": self.lib_ids[self.active_target()[i]], "t": self.t[i]}
+               "target_lib": self.lib_of(self.active_target())[i], "t": self.t[i]}
         out |= {k: v[i] for k, v in self.last.items()}
         return {k: v.detach().cpu().numpy() for k, v in out.items()}
 
@@ -232,10 +251,15 @@ class BinEnv:
         self.xfrc_extra[i] = 0.0 if wrench is None else torch.as_tensor(wrench, dtype=torch.float32, device=self.device)
 
     def textured_model(self) -> mujoco.MjModel:
-        """Render-only copy of the model with the YCB textures (same bodies and joints: a physics qpos fits it)."""
+        """Render-only copy of the model with the YCB textures (same bodies and joints: a physics qpos fits it); show a
+        world's own objects in it with `paint`."""
         if self._mjm_textured is None:
-            self._mjm_textured = build_scene(self.cfg, self.root, self.split_objects, textured=True)
+            self._mjm_textured = build_scene(self.cfg, self.root, self.split_objects, textured=True, slots=self.k)
         return self._mjm_textured
+
+    def paint(self, model: mujoco.MjModel, i: int) -> None:
+        """Put world i's objects (meshes, materials, geom frames) into a CPU model of the slot layout (rendering)."""
+        paint(model, self.fields, i)
 
     # ---------------------------------------------------------------------------------------------- internals --
     def _drop(self, mask: torch.Tensor) -> None:
@@ -244,7 +268,7 @@ class BinEnv:
         neighbour: an object whose bounding circle meets that of an earlier slot is left out, so a world with large
         objects holds fewer than n_active (at least one)."""
         cfg, n, k, dev = self.cfg, self.n, self.k, self.device
-        keys = torch.rand(n, len(self.lib_ids), generator=self.gen, device=dev)
+        keys = torch.rand(n, k, generator=self.gen, device=dev)  # a random order of the world's slot bodies
         self.active = torch.where(mask[:, None], keys.argsort(1)[:, :k], self.active)
         lo, hi = min(cfg.n_active[0], k), min(cfg.n_active[1], k)
         n_act = torch.randint(lo, hi + 1, (n,), generator=self.gen, device=dev)
@@ -252,7 +276,7 @@ class BinEnv:
         size, ncell = torch.tensor(cfg.zone.size, device=dev), torch.tensor(GRID, device=dev)
         cell = torch.rand(n, int(ncell.prod()), generator=self.gen, device=dev).argsort(1)[:, :k]  # (N, K)
         cxy = torch.stack([cell % ncell[0], cell // ncell[0]], -1) + 0.5  # cell centres in cell units
-        radius = self.clouds[self.lib_ids[self.active], :, :3].norm(dim=-1).amax(-1)  # (N, K)
+        radius = self.clouds[self.lib_of(self.active), :, :3].norm(dim=-1).amax(-1)  # (N, K)
         room = (size / ncell / 2 - radius[..., None]).clamp(min=0)
         xy = (torch.tensor(cfg.zone.center, device=dev) - size / 2 + cxy * size / ncell
               + (torch.rand(n, k, 2, generator=self.gen, device=dev) * 2 - 1) * room)
@@ -283,14 +307,14 @@ class BinEnv:
         self.sim.set_ctrl(self.q_target)
         self.randomizer.apply(mask)
         # parked objects float: an applied force cancels their (randomised) weight; objects on the table get none
-        on_table = torch.zeros(self.n, len(self.lib_ids), dtype=torch.bool, device=self.device)
+        on_table = torch.zeros(self.n, self.k, dtype=torch.bool, device=self.device)
         on_table.scatter_(1, self.active, self.slot_valid)
         weight = -self.randomizer.mass[:, self.obj_body] * self.gravity[2]
         self.xfrc_park = torch.zeros(self.n, self.mjm.nbody, 6, device=self.device)
         self.xfrc_park[:, self.obj_body, 2] = ~on_table * weight
         self.sim.set_xfrc(self.xfrc_park + self.xfrc_extra)
         slot = torch.where(self.slot_valid, torch.arange(self.k, device=self.device), -1)
-        self.obj_slot = torch.full((self.n, len(self.lib_ids)), -1, dtype=torch.long, device=self.device)
+        self.obj_slot = torch.full((self.n, self.k), -1, dtype=torch.long, device=self.device)
         self.obj_slot.scatter_(1, self.active, slot)
 
     def _start_q(self, pick: torch.Tensor) -> torch.Tensor | None:
@@ -314,7 +338,7 @@ class BinEnv:
         """(N, K) lowest (or highest) surface point of each slot object above the table, from the current poses, m."""
         rows, body = torch.arange(self.n, device=self.device)[:, None], self.obj_body[self.active]
         pos, mat = self.sim.xpos[rows, body], self.sim.xmat[rows, body]
-        z = torch.einsum("nkj,nkpj->nkp", mat[..., 2, :], self.clouds[self.lib_ids[self.active], :, :3])
+        z = torch.einsum("nkj,nkpj->nkp", mat[..., 2, :], self.clouds[self.lib_of(self.active), :, :3])
         return (z.amax(-1) if largest else z.amin(-1)) + pos[..., 2] - self.table_z
 
     def _obj_rows(self, field: torch.Tensor, adr: torch.Tensor, width: int) -> torch.Tensor:
@@ -323,10 +347,12 @@ class BinEnv:
         return field[rows, adr[self.active][..., None] + torch.arange(width, device=self.device)]
 
     def _build_bank(self, size: int) -> None:
-        """Drop and settle all worlds at once, repeatedly, keeping states whose objects all rest on the table."""
+        """Drop and settle all worlds at once, repeatedly, keeping states whose objects all rest on the table. A state
+        belongs to its world's object set; the bank is sorted by set, `bank_start` / `bank_count` index it."""
         cfg, all_ = self.cfg, torch.ones(self.n, dtype=torch.bool, device=self.device)
-        poses, actives, valids, tops = [], [], [], []
-        for _ in range(4 * -(-size // self.n)):  # at most 4x the rounds needed if every state were kept
+        poses, actives, valids, tops, sets = [], [], [], [], []
+        n_sets = len(self.object_sets)
+        for _ in range(4 * -(-size // self.n) + 16):  # 4x the rounds needed if every state were kept, + rare sets
             self._drop(all_)
             self.sim.step(round(cfg.settle_time / cfg.timestep))
             pose, vel = self._obj_rows(self.sim.qpos, self.obj_qadr, 7), self._obj_rows(self.sim.qvel, self.obj_vadr, 6)
@@ -335,17 +361,22 @@ class BinEnv:
             self.sim.forward()
             top = (self._extent_z(largest=True) * self.slot_valid).amax(1)  # tallest object top above the table
             poses.append(pose[ok]), actives.append(self.active[ok]), valids.append(self.slot_valid[ok])
-            tops.append(top[ok])
-            if sum(len(p) for p in poses) >= size:
+            tops.append(top[ok]), sets.append(self.world_set[ok])
+            if torch.bincount(torch.cat(sets), minlength=n_sets).min() * n_sets >= size:
                 break
-        self.bank_pose, self.bank_active = torch.cat(poses)[:size], torch.cat(actives)[:size]
-        self.bank_valid, self.bank_top = torch.cat(valids)[:size], torch.cat(tops)[:size]
-        assert len(self.bank_pose) > 0, "no settled state kept all objects on the table"
+        order = torch.cat(sets).argsort(stable=True)
+        self.bank_pose, self.bank_active = torch.cat(poses)[order], torch.cat(actives)[order]
+        self.bank_valid, self.bank_top = torch.cat(valids)[order], torch.cat(tops)[order]
+        self.bank_count = torch.bincount(torch.cat(sets), minlength=n_sets)
+        self.bank_start = self.bank_count.cumsum(0) - self.bank_count
+        assert bool((self.bank_count > 0).all()), f"an object set has no settled state: {self.bank_count.tolist()}"
 
     def _reset(self, mask: torch.Tensor) -> None:
         """Masked worlds start a new episode from a random bank state, with a random target among the filled slots,
         and new randomised parameters (no host sync)."""
-        pick = torch.randint(len(self.bank_pose), (self.n,), generator=self.gen, device=self.device)
+        u = torch.rand(self.n, generator=self.gen, device=self.device)  # a state of the world's own object set
+        count = self.bank_count[self.world_set]
+        pick = self.bank_start[self.world_set] + (u * count).long().clamp(max=count - 1)
         current = self._obj_rows(self.sim.qpos, self.obj_qadr, 7)
         self.active = torch.where(mask[:, None], self.bank_active[pick], self.active)
         self.slot_valid = torch.where(mask[:, None], self.bank_valid[pick], self.slot_valid)
@@ -387,13 +418,13 @@ class BinEnv:
         # coverage memory: target surface points near a pad's contact point on the target, in the object frame
         on_tgt = r["valid"] & (r["slot_force"][rows, :, tgt] >= self.randomizer.threshold[:, None])  # (N, 5)
         p_obj = torch.einsum("nij,nki->nkj", mat[rows, tgt], r["slot_point"][rows, :, tgt] - pos[rows, tgt, None])
-        cloud = self.clouds[self.lib_ids[self.active_target()], :, :3]  # (N, P, 3)
+        cloud = self.clouds[self.lib_of(self.active_target()), :, :3]  # (N, P, 3)
         near = ((torch.cdist(p_obj, cloud) < cfg.coverage.radius) & on_tgt[..., None]).any(1)  # (N, P)
         self.last_touch = torch.where(near, self.t[:, None], self.last_touch)
         coverage = ((self.t[:, None] - self.last_touch) < self.history).float().mean(1) / cfg.coverage.full_at
         touch_now = on_tgt.any(1)
         per_slot = r["slot_force"].sum(1)  # (N, K)
-        lib_active = self.lib_ids[self.active]
+        lib_active = self.lib_of(self.active)
         height = self._extent_z()  # (N, K) lowest point above the table, m
         lifted = valid & (height > cfg.lift_height)
         self.held = torch.where(lifted, self.held + 1, 0)
@@ -453,5 +484,5 @@ class BinEnv:
             "pts": torch.cat([r["point_base"], r["normal_base"], (r["force"] * r["valid"])[..., None]], -1).float(),
             "pts_valid": r["valid"].clone(),
             "first": first.clone(),
-            "target": self.lib_ids[self.active_target()],
+            "target": self.lib_of(self.active_target()),
         }
