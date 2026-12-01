@@ -15,22 +15,20 @@ _Updated after every change or finished experiment. Last update: 2026-12-01._
 
 ### Previous work done
 
-- **What:** Showcase of the final v5 policy (`ckpt/last.pt`, 1.0 B steps) on every object:
-  `scripts/evaluate.py --showcase <dir>` (`tacfind/viz/showcase.py`) puts each object of a split alone on the table
-  (`env.objects.sets`, `n_active [1, 1]`, run config otherwise unchanged: privileged policy, stiff contacts, 40 N arm
-  limit), scores 20 attempts per object with the mean action and 20 with sampled actions, films one attempt per object
-  (first lift among the first attempts) in the three-view layout, films cluttered scenes (5-8 objects, 18 s, a new
-  scene after each lift) and writes a contact sheet and `results.md`. Run on the H100 server's CPU (MuJoCo CPU
-  backend, osmesa): 20 min. Outputs in `runs/dev/v5/showcase/` (not in git).
-- **Why:** The user asked for videos of the policy on other objects; held-out objects had never been tried.
-- **Results** (measured, mean action / sampled): train 764/800 = 95.5 % / 94.6 %; held-out (never seen in training)
-  298/320 = 93.1 % / 90.6 %. Worst: plate 9/20, cracker_box 7/20 (held-out, median 7 s to lift), g_lego_duplo 12/20
-  (held-out), power_drill, bowl, hammer, windex_bottle 16-17/20. Median time to lift 1.5-3.7 s. Peak pad forces are
-  unphysical for big or heavy objects (median per-attempt peak 150-250 N, maximum 887 N on the hammer; the real
-  sensor reads up to 30 N); deepest hand-object contact 9 mm (marbles), most objects 1-4 mm. Frames: the thumb is
-  almost never used; objects are wedged between the index, middle and ring fingers (scissor grasp), long objects are
-  picked by one end and hang vertically. Cluttered scenes: 8-12 lifts in 18 s. The hand camera is hidden by the
-  forearm once the object is high.
+- **What:** The v5 showcase is on the report page: a version's report in the Reports tab gets a generic "Showcase"
+  block whenever `runs/reports/<version>/showcase/` exists (`tacfind/report/showcase.py`; copy the material there
+  with `python -m tacfind.report.showcase <version> <dir>` or `scripts/milestone.py <version> --showcase <dir>`).
+  Contents: a two-line summary computed from `results_*.json` (lift success per split with counts; clips show a
+  successful attempt where one exists, so the table is the honest measure); the per-object table (successes /
+  attempts, median time to lift, peak pad force, deepest contact; worst first within each split; forces above 50 N
+  marked with "▲ over 50 N" and colour); both contact sheets (WebP); the cluttered-scene clips; and the per-object
+  clips grouped "Training objects" / "Held-out objects (never seen in training)" as poster tiles (object name and
+  successes / attempts) that load one shared player on click. Videos use `preload="none"`, posters are 480 px WebP
+  middle frames made with ffmpeg at build time, images load lazily; clips are published unchanged.
+- **Why:** The user asked for the showcase in the v5 report.
+- **Results** (measured): v5 summary on the page: training objects 764/800 (95.5 %, 40 objects), held-out 298/320
+  (93.1 %, 16 objects). Build 23.3 MB in 357 files; the showcase adds 122 files (60 clips, 60 posters, 2 contact
+  sheets; 15 MB). Report tests 29 passed, JS tests 19 passed. Not checked in a browser.
 
 ### Ongoing
 

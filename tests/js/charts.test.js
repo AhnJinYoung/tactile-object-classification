@@ -36,3 +36,10 @@ test('reports tab: the hash names a version; otherwise the newest (first) is sho
   assert.equal(reports.pick(versions, 'v9').version, 'v4');
   assert.equal(reports.pick([], null), null);
 });
+
+test('showcase: pad forces over the limit carry a text marker, not only a colour', () => {
+  const showcase = require(path.join(SRC, 'showcase.js'));
+  assert.equal(showcase.forceText(60.04, 50), '60.0 ▲ over 50 N');
+  assert.equal(showcase.forceText(12.34, 50), '12.3');
+  assert.equal(showcase.forceText(null, 50), 'n/a');
+});

@@ -75,6 +75,7 @@
         h('video', { src: v.video, controls: '', loop: '', muted: '', playsinline: '', preload: 'metadata' }),
         h('figcaption', {}, 'World 0 of the newest rollout video in three views: overview, side, hand close-up.')));
     }
+    if (v.showcase) box.append(root.TF.showcase.render(v.showcase));
     if (v.links.length) {
       box.append(h('p', {}, 'Links: ', v.links.flatMap((l, i) => [i ? ' · ' : '',
         h('a', { href: l.href, target: '_blank', rel: 'noopener' }, l.label)])));

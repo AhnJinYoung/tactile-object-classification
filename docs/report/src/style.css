@@ -107,6 +107,13 @@ figcaption { font-size: 0.8rem; color: var(--muted); margin-top: 0.25rem; }
 table.defs th { text-transform: none; letter-spacing: 0; font-size: 0.85rem; width: 14rem; }
 #report-detail h4 { margin: 1.2rem 0 0.3rem; font-size: 0.95rem; }
 #report-version { padding: 0.25rem 0.4rem; min-width: min(100%, 22rem); }
+#report-detail h5 { margin: 1rem 0 0.3rem; font-size: 0.9rem; }
+.sc-table td.over { color: var(--bad); font-weight: 600; }
+.sc-player { max-width: 100%; }
+.sc-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); gap: 0.5rem; }
+.sc-tile { display: flex; flex-direction: column; gap: 0.25rem; padding: 0.3rem; text-align: left; font-size: 0.8rem; }
+.sc-tile img { width: 100%; height: auto; display: block; border-radius: 3px; background: #000; }
+.sc-tile[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
 
 /* architecture */
 .toolbar { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; align-items: center; margin-block: 0.8rem; }

@@ -2,13 +2,14 @@
 the newest checkpoint to a public Hugging Face model repo.
 
     python scripts/milestone.py <version> [--host <ssh alias>] [--runs-root <remote runs dir>] [--no-upload]
-        [--ssh ssh] [--scp scp] [--repo <hf repo name>]
+        [--ssh ssh] [--scp scp] [--repo <hf repo name>] [--showcase <local showcase dir>]
 
 The version must have an entry in docs/report/runs.yaml (its `run` is the run directory or a glob under the remote
 runs dir; `hf` names the model repo). Host and remote runs dir default to TACFIND_HOST / TACFIND_RUNS_ROOT from the
 environment or the git-ignored .env (the server address never enters the repository).
 1. `scripts/fetch_live.sh` (metrics, summary, config, git.txt, curves, newest three-view video) into
    runs/reports/<version>/ (git-ignored; also the local backup of the run's small files).
+   With --showcase <dir>, the showcase material (`scripts/evaluate.py --showcase`) is copied there too.
 2. Rebuild docs/report/build/ (`tacfind.report.page.build`, the Reports tab included) and the README "Runs" table;
    print the build files that are new, changed or removed (pass them to the publish call).
 3. Unless --no-upload: copy the newest checkpoint (ckpt/latest.pt, else ckpt/last.pt) into a temporary folder, read
@@ -36,6 +37,7 @@ import torch
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
 from tacfind.report.page import build  # noqa: E402
+from tacfind.report.showcase import import_showcase  # noqa: E402
 from tacfind.report.versions import load_versions, update_readme  # noqa: E402
 
 GITHUB = "https://github.com/AhnJinYoung/tactile-object-classification"
@@ -146,6 +148,7 @@ def main() -> None:
     ap.add_argument("--ssh", default="ssh")
     ap.add_argument("--scp", default="scp")
     ap.add_argument("--no-upload", action="store_true")
+    ap.add_argument("--showcase", type=Path, help="local output of scripts/evaluate.py --showcase to add to the report")
     args = ap.parse_args()
     entry = next((e for e in load_versions() if str(e["version"]) == args.version), None)
     if entry is None:
@@ -156,6 +159,8 @@ def main() -> None:
     env = os.environ | {"SSH": args.ssh, "SCP": args.scp}
     print(retry(["bash", str(REPO / "scripts" / "fetch_live.sh"), host, pattern, str(store)], env=env).stdout.strip(),
           flush=True)
+    if args.showcase:
+        print(f"showcase copied into {import_showcase(args.showcase, args.version)}", flush=True)
     rebuild()
     if args.no_upload:
         return

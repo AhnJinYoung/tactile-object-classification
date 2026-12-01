@@ -16,6 +16,7 @@ import yaml
 from tacfind.report.configs import REPO
 from tacfind.report.progress import object_rates, status
 from tacfind.report.ranking import TOP_N, best, hold_key, rank
+from tacfind.report.showcase import showcase_data
 from tacfind.report.version_figs import compare_figures, version_figures
 
 VERSIONS = REPO / "docs" / "report" / "runs.yaml"
@@ -150,6 +151,10 @@ def collect_versions(path: Path = VERSIONS, store: Path = STORE, top_n: int = TO
         if (store / v / "latest.mp4").is_file() and run is not None:
             data["video"] = f"reports/{v}/latest.mp4"
             files[data["video"]] = store / v / "latest.mp4"
+        show = showcase_data(store / v / "showcase", f"reports/{v}/showcase")
+        if show:
+            data["showcase"], side = show
+            files |= side
         versions.append(data)
     ranked = rank(runs)
     for d in versions:

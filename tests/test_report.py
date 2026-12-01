@@ -303,3 +303,28 @@ def test_ranking_picks_the_top_versions_without_the_reward():
     assert rank(runs)[5:] == ["a", "f"]
     few = {k: runs[k] for k in ("a", "f", "g")}
     assert rank(few)[:TOP_N] == ["g", "a", "f"]  # fewer than five valid: the invalid one is drawn too
+
+
+def test_showcase_summary_table_and_grouping(tmp_path):
+    """Two objects (one clip stub): split counts, worst first within a split, only filmed objects in the gallery."""
+    from tacfind.report.showcase import import_showcase, showcase_data
+
+    src = tmp_path / "showcase"
+    (src / "train").mkdir(parents=True)
+    (src / "train" / "apple.mp4").write_bytes(b"not a video")  # no poster can be made: the tile shows text only
+    obj = lambda name, split, ok, clip: {"object": name, "split": split, "attempts": 20, "successes": ok,  # noqa: E731
+                                         "median_time_to_lift_s": 1.5, "peak_pad_force_n": 60.0,
+                                         "max_penetration_mm": 2.0, "clip": clip, "clip_outcome": "SUCCESS"}
+    (src / "results_train.json").write_text(json.dumps({"label": "fake (mean action)", "clutter": [], "objects": [
+        obj("apple", "train", 18, "train/apple.mp4"), obj("plum", "train", 5, "train/plum.mp4")]}))
+    (src / "results_heldout.json").write_text(json.dumps({"label": "fake (mean action)", "clutter": [], "objects": [
+        obj("pear", "heldout", 20, None)]}))
+    folder = import_showcase(src, "v9", tmp_path / "store")
+    data, files = showcase_data(folder, "reports/v9/showcase")
+    assert data["summary"][0] == ("Lift success, fake (mean action): training objects 23/40 (57.5 %, 2 objects); "
+                                  "held-out objects 20/20 (100.0 %, 1 objects).")
+    assert [o["object"] for o in data["objects"]] == ["plum", "apple", "pear"]  # train first, worst first
+    assert [(g["title"], [o["object"] for o in g["objects"]]) for g in data["groups"]] == [
+        ("Training objects", ["apple"])]
+    assert files == {"reports/v9/showcase/train/apple.mp4": folder / "train" / "apple.mp4"}
+    assert showcase_data(tmp_path / "missing", "x") is None
