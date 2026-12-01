@@ -76,3 +76,19 @@
     object, no grab term. Commit e834eb1.
   outcome: Finished at 1.0 B env steps. Blind lift success about 84 % of episodes over the last 20 iterations and still rising, 40 of 40 objects lifted; about 21 % of pad readings above 30 N; the thumb pad pinch is never used.
   hf: napalna/tactile-v6-blind-touch-lift
+
+- version: v7
+  name: structured blind, touch + lift
+  date: 2026-12-01
+  run: 20261201-105026_v7_structured_touch_lift
+  status: running
+  model: hulls and rendering fixed; hard presses can still push the hand ~1 cm into small objects
+  changes: Same reward, physics and episode rules as v6 (blind, any object, no target yet); the network changes
+    to policy=structured with seven switches, all on - memory (128 fingertip contact events + swept / contact cell
+    grid), hand_frame (memory in the tcp frame), task_space (tcp twist through the DLS inverse Jacobian), synergy (4
+    hand synergies + 0.2 x residual), gate (search / grasp / lift heads, gate reads a grasp confidence), belief
+    (nearest object's box and within-reach, privileged labels), distill (imitation of the frozen v5 teacher near / on
+    objects, weight 1.0 annealed to 0 at half the run). Commit 203816e.
+  outcome: Running (4 H100, 4096 worlds each, 1908 iterations = 1.0 B env steps).
+  hf: napalna/tactile-v7-structured-touch-lift
+

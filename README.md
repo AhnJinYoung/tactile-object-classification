@@ -39,7 +39,12 @@ _Updated after every change or finished experiment. Last update: 2026-12-01._
 
 ### Ongoing
 
-- **What:** v7 dry run and launch (see "Runs").
+- **What:** v7 is running on 4 H100 (GPUs 0-3, 4096 worlds each, 1908 iterations = 1.0 B env steps), run
+  `20261201-105026_v7_structured_touch_lift`, commit 203816e. Dry run before it (measured, 12 iterations, 6.3 M
+  steps): 8-13 s per iteration (v6: 9-10 s), rollout 56-70 k env steps/s, 9.2 GB per GPU (v6 3.5 GB); no bad or
+  overflowed worlds, no NaN; lift exactly 0 for the first two iterations and with the hand still after reset (GPU
+  check, 4096 worlds); belief NLL -0.07 -> -0.68; imitation loss 0.35 -> 0.17 with 2 -> 46 % of samples imitable;
+  gate weights 0.25 / 0.38 / 0.37 (search / grasp / lift), not collapsed.
 - **Why:** Does structure (memory, hand-terms actions, phases, belief, teacher) make the blind policy search, grasp
   and lift like the privileged one?
 - **Predicted outcomes (predictions):** faster rise than v6 while the teacher weight is high; the gate separating
