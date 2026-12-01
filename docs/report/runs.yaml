@@ -55,11 +55,11 @@
   name: privileged teacher, touch + lift
   date: 2026-11-30
   run: 20261130-131105_v5_teacher_touch_lift
-  status: running
+  status: done
   model: hulls and rendering fixed; hard presses can still push the hand ~1 cm into small objects
   changes: Privileged actor (object boxes in the tcp frame sorted nearest first, nearest box from the palm and each
     pad; 138 values); reward novel touch (0.03 per new surface point, 0.2 per new object) + lift 5.0 x
     sqrt(min(h / 0.1 m, 1)) of a carried object (hand contact only), no grab term; action noise init log std -1.0.
     Physics as v4 (stiff contacts, arm force limit 40 N, staggered starts). Commit bde7b51.
-  outcome: Running (4 H100, 4096 worlds each, 954 iterations = 500 M env steps).
+  outcome: Finished at 1.0 B env steps (extended from 500 M by pause and resume at 118 M). Lift success 99.6 % of episodes at the end, 40 of 40 objects lifted; 15 % of pad readings above 30 N.
   hf: napalna/tactile-v5-teacher-touch-lift
