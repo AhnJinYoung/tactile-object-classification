@@ -111,14 +111,14 @@ def text(frame: dict, w: int, dt: float, head: str, names: dict[int, str]) -> li
 def render(tr: Trainer, ren: WorldRenderer, frames: list[dict], w: int, ep_range: range, head, path: Path,
            fps: float) -> tuple[list[np.ndarray], list[float]]:
     """Write the clip of world w over episodes `ep_range` (`head(ep)`: first caption words); returns its frames and
-    the highest object's height in each, m."""
+    in each the highest object's height (m), negative while nothing is carried."""
     dt, out, height = tr.env.cfg.timestep * tr.env.cfg.substeps, [], []
     names = {int(i): o.family for i, o in zip(tr.env.lib_ids.tolist(), tr.env.split_objects)}
     for f in frames:
         if f["on"][w] and int(f["ep"][w]) in ep_range:
             st = {k: f[k][w].numpy() for k in ("qpos", "tcp", "pts", "pts_valid")}
             out.append(caption(ren(w, st), text(f, w, dt, head(int(f["ep"][w])), names)))
-            height.append(float(f["height"][w]))
+            height.append(float(f["height"][w]) if f["carried"][w] else -1.0)
     path.parent.mkdir(parents=True, exist_ok=True)
     imageio.mimwrite(path, out, fps=fps, macro_block_size=1, quality=6)
     return out, height
@@ -155,7 +155,8 @@ def score_split(cfg, out: Path, split: str, names: list[str], attempts: int, kee
         frames, height = render(tr, ren, recs[True].frames, w, range(e, e + 1),
                         lambda _: f"{label}  {name} ({split})  attempt {runs.index((w, e, r)) + 1}: {tag}", clip,
                         1 / (dt * stride))
-        pick = frames[-1] if r["success"] else frames[int(np.argmax(height))]  # the lift, or the highest moment
+        # the lift as it starts (first carried frame 3 cm up: later the forearm hides the hand camera), or the highest
+        pick = frames[next((k for k, h in enumerate(height) if h >= 0.03), int(np.argmax(height)))]
         tiles.append((name, tag, pick[:, hand * ren.renderer.width:(hand + 1) * ren.renderer.width]))
         sampled = attempts_of(recs[False], o, len(names), attempts)
         rows.append({"object": name, "split": split, "attempts": len(runs), "successes": len(ok),
