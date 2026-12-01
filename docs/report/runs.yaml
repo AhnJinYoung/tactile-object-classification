@@ -63,3 +63,16 @@
     Physics as v4 (stiff contacts, arm force limit 40 N, staggered starts). Commit bde7b51.
   outcome: Finished at 1.0 B env steps (extended from 500 M by pause and resume at 118 M). Lift success 99.6 % of episodes at the end, 40 of 40 objects lifted; 15 % of pad readings above 30 N.
   hf: napalna/tactile-v5-teacher-touch-lift
+
+- version: v6
+  name: blind, touch + lift
+  date: 2026-12-01
+  run: 20261201-035601_v6_blind_touch_lift
+  status: running
+  model: hulls and rendering fixed; hard presses can still push the hand ~1 cm into small objects
+  changes: Same reward and physics as v5 with the BLIND actor (proprioception and fingertip tactile only, no object
+    information). Novel touch is paid for fingertip-pad contact with an object only (0.03 per new surface point, 0.2
+    per new object; other hand parts and the table pay nothing) + lift 5.0 x sqrt(min(h / 0.1 m, 1)) of a carried
+    object, no grab term. Commit e834eb1.
+  outcome: Running (4 H100, 4096 worlds each, 1908 iterations = 1.0 B env steps).
+  hf: napalna/tactile-v6-blind-touch-lift
