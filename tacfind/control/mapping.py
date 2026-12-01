@@ -29,8 +29,8 @@ class ActionMap(torch.nn.Module):
         super().__init__()
         self.task_space, self.synergy, self.res = task_space, synergy, residual_scale
         self.names = list(synergies) if synergy else []
-        basis = torch.tensor([list(v) for v in synergies.values()], dtype=torch.float32).T if synergy else \
-            torch.zeros(22, 0)
+        rows = [list(v) for v in synergies.values()] if synergy else []
+        basis = torch.tensor(rows, dtype=torch.float32).reshape(-1, 22).T.contiguous()  # contiguous: DDP broadcast
         assert basis.shape[0] == 22, "a synergy has 22 hand joint weights"
         self.register_buffer("basis", basis)  # (22, k)
         self.register_buffer("twist_scale", torch.tensor([twist_step] * 3 + [rot_step] * 3) / arm_step)

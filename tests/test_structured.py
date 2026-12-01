@@ -131,6 +131,7 @@ def test_gate_sums_to_one_and_every_head_learns():
     dist.mean.square().sum().backward()
     assert all(h[0].weight.grad.abs().sum() > 0 for h in pi.heads) and pi.gate[0].weight.grad.abs().sum() > 0
     assert pi.belief[0].weight.grad is None  # the belief enters the heads detached: PPO never reaches it
+    assert all(t.is_contiguous() for t in pi.state_dict().values())  # the multi-GPU broadcast needs it
 
 
 def test_belief_and_reach_labels_match_the_privileged_state(cfg):
