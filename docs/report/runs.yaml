@@ -74,5 +74,5 @@
     information). Novel touch is paid for fingertip-pad contact with an object only (0.03 per new surface point, 0.2
     per new object; other hand parts and the table pay nothing) + lift 5.0 x sqrt(min(h / 0.1 m, 1)) of a carried
     object, no grab term. Commit e834eb1.
-  outcome: Finished at 1.0 B env steps. Blind lift success about 87 % of episodes at the end and still rising, 40 of 40 objects lifted; about 22 % of pad readings above 30 N; the thumb pad pinch is never used.
+  outcome: Finished at 1.0 B env steps. Blind lift success about 84 % of episodes over the last 20 iterations and still rising, 40 of 40 objects lifted; about 21 % of pad readings above 30 N; the thumb pad pinch is never used.
   hf: napalna/tactile-v6-blind-touch-lift
