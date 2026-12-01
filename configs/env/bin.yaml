@@ -62,6 +62,9 @@ n_active: [3, 8]               # objects per world drawn uniformly from this ran
 objects:
   n_sets: 5                    # object sets per worker (K objects each, seeded by run seed + rank); world i holds
                                # set i mod n_sets: >= split / n_slots so that every object is in some set
+  sets: null                   # explicit object sets instead (showcase): lists of split object names; world i holds
+                               # set i mod len(sets), a short set repeats over the slots ([[banana]] with n_active
+                               # [1, 1]: the banana alone on the table)
   set: ycb                     # ycb: YCB scans (tacfind/envs/ycb.py: list, masses, materials, sources) | procedural
   seed: 0                      # cloud sampling (and procedural shape) seed
   n_points: 512                # surface points per target point cloud

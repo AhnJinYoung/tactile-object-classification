@@ -70,9 +70,15 @@ class BinEnv:
         self.split_objects = [lib[i] for i in self.lib_ids.tolist()]
         self.k = min(cfg.n_slots, len(self.lib_ids))  # slots in use (a small held-out split may have fewer objects)
         self.mjm = build_scene(cfg, self.root, self.split_objects, slots=self.k)
-        # every split object in some set (when there are enough worlds: each set needs one for its bank states)
-        n_sets = min(max(cfg.objects.n_sets, -(-len(self.split_objects) // self.k)), n_envs)
-        self.object_sets = draw_sets(len(self.split_objects), self.k, n_sets, seed)  # (V, K) split positions
+        sets = getattr(cfg.objects, "sets", None)
+        if sets:  # explicit sets of split object names, each repeated over the K slots (one name: that object alone)
+            pos = {o.family: s for s, o in enumerate(self.split_objects)}
+            self.object_sets = np.array([([pos[name] for name in s] * self.k)[:self.k] for s in sets])
+            assert len(sets) <= n_envs, "every object set needs a world"
+        else:  # every split object in some set (when there are enough worlds: each set needs one for its bank states)
+            n_sets = min(max(cfg.objects.n_sets, -(-len(self.split_objects) // self.k)), n_envs)
+            self.object_sets = draw_sets(len(self.split_objects), self.k, n_sets, seed)  # (V, K) split positions
+        n_sets = len(self.object_sets)
         world_objs = self.object_sets[np.arange(n_envs) % n_sets]  # (N, K) split object of each slot body
         self.fields = world_fields(self.mjm, object_rows(self.root, self.split_objects, self.mjm), world_objs)
         self.sim = make_sim(cfg.sim, self.mjm, n_envs, device, nconmax=cfg.nconmax, njmax=cfg.njmax,

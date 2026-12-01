@@ -2,9 +2,12 @@
 
     python scripts/evaluate.py --run runs/20261201-120000_E001_baseline --split test --episodes 200
     python scripts/evaluate.py --actor explorer --split test n_envs=64            # no checkpoint needed
+    python scripts/evaluate.py --run <run> --split train --showcase <dir> --clutter 3 n_envs=160 device=cpu env.sim=cpu
 
 Writes a new run directory runs/<timestamp>_eval_<source>_<split>_<actor>/ (summary.json, metrics.jsonl with one
-row of stage "eval", videos/eval_<actor>.mp4). Trailing key=value arguments override the config.
+row of stage "eval", videos/eval_<actor>.mp4). Trailing key=value arguments override the config. --showcase <dir>
+instead films and scores every object of the split alone on the table (`tacfind/viz/showcase.py`; collect task):
+n_envs worlds are split evenly over the objects, each world runs ceil(attempts / (n_envs / objects)) episodes.
 """
 
 import argparse
@@ -33,9 +36,16 @@ def main() -> None:
     ap.add_argument("--split", choices=["train", "test"], default="test", help="test = held-out library objects")
     ap.add_argument("--episodes", type=int, default=100, help="finished episodes to collect")
     ap.add_argument("--stochastic", action="store_true", help="sample policy actions instead of the mean")
+    ap.add_argument("--showcase", type=Path, help="output directory of the per-object showcase (needs --run)")
+    ap.add_argument("--objects", nargs="+", help="showcase: these split objects only (default: the whole split)")
+    ap.add_argument("--attempts", type=int, default=20, help="showcase: scored attempts per object")
+    ap.add_argument("--keep", type=int, default=3, help="showcase: first attempts per world whose frames are kept")
+    ap.add_argument("--clutter", type=int, default=0, help="showcase: cluttered scenes (5-8 objects) to film")
+    ap.add_argument("--clutter-s", type=float, default=18.0, help="showcase: length of a cluttered scene, s")
+    ap.add_argument("--stride", type=int, default=2, help="showcase: control steps per video frame")
     ap.add_argument("overrides", nargs="*", help="config overrides key=value, e.g. n_envs=256 viz_steps=300")
     args = ap.parse_args()
-    if args.run is None and args.actor == "policy":
+    if args.run is None and (args.actor == "policy" or args.showcase):
         ap.error("--actor policy needs --run")
     if args.run:
         cfg = OmegaConf.merge(OmegaConf.load(args.run / "config.yaml"), OmegaConf.from_dotlist(args.overrides))
@@ -44,6 +54,12 @@ def main() -> None:
         with initialize_config_dir(str(REPO / "configs"), version_base="1.3"):
             cfg = compose("config", args.overrides)
         source = "untrained"
+    if args.showcase:
+        from tacfind.viz.showcase import showcase
+        set_title(f"showcase_{source}")
+        showcase(cfg, args.showcase, "heldout" if args.split == "test" else "train", args.objects, args.attempts,
+                 args.keep, args.clutter, args.clutter_s, args.stride, f"{source} {args.ckpt} (mean action)")
+        return
     cfg.name = f"eval_{source}_{args.split}_{args.actor}"
     cfg.wandb.enabled = False
     set_title(cfg.name)
