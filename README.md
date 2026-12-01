@@ -11,42 +11,37 @@ Report page (results and interactive architecture): https://claude.ai/artifact/E
 
 ## Current state
 
-_Updated after every change or finished experiment. Last update: 2026-11-30._
+_Updated after every change or finished experiment. Last update: 2026-12-01._
 
 ### Previous work done
 
-- **What:** v5 built: a privileged teacher that touches and lifts any object (`+experiment=teacher_touch_lift`,
-  version v5). New `policy=privileged`: the actor sees the blind inputs plus 138 privileged values
-  (`tacfind/envs/privileged.py`): 8 slots sorted nearest first, each [available flag, box centre in the tcp frame,
-  6-D rotation in the tcp frame, box half-extents, thumb on it, other pads on it], and the vector from the palm and
-  each pad to the nearest point of the nearest object's box (tcp frame). Reward: novel touch (0.03 per newly felt
-  surface point, 0.2 per newly touched object; table and repeated spots pay nothing) + lift 5.0 x
-  sqrt(min(h / 0.10 m, 1)) per step for a *carried* object (touched by the hand and nothing else for 2 steps,
-  lowest point > 3 mm), no grab term, no bonus; success (reset, bootstrapped) = carried at >= 10 cm for 0.5 s.
-  Grab definitions are swappable (`collect.grab_mode`: pinch | carried | opposed, `tacfind/envs/grab.py`), all
-  logged as `rollout/held_<mode>_frac`. `policy=blind` gives the same task blind. Options `lift_mode`,
-  `lift_shape`, `w_reach` default to the old behaviour. The unlaunched sweep `collector_reward_v2` is now labelled v6.
-- **Why:** The user chose a privileged "touch and lift any object" teacher after v3/v4 earned nothing blind.
-- **Results** (measured): CPU tests pass (new: privileged input size and nearest-object vectors against a brute-force
-  box distance, carried definition on synthetic contact lists, sqrt lift without grab delay, nothing carried at
-  rest on a real env).
+- **What:** Showcase of the final v5 policy (`ckpt/last.pt`, 1.0 B steps) on every object:
+  `scripts/evaluate.py --showcase <dir>` (`tacfind/viz/showcase.py`) puts each object of a split alone on the table
+  (`env.objects.sets`, `n_active [1, 1]`, run config otherwise unchanged: privileged policy, stiff contacts, 40 N arm
+  limit), scores 20 attempts per object with the mean action and 20 with sampled actions, films one attempt per object
+  (first lift among the first attempts) in the three-view layout, films cluttered scenes (5-8 objects, 18 s, a new
+  scene after each lift) and writes a contact sheet and `results.md`. Run on the H100 server's CPU (MuJoCo CPU
+  backend, osmesa): 20 min. Outputs in `runs/dev/v5/showcase/` (not in git).
+- **Why:** The user asked for videos of the policy on other objects; held-out objects had never been tried.
+- **Results** (measured, mean action / sampled): train 764/800 = 95.5 % / 94.6 %; held-out (never seen in training)
+  298/320 = 93.1 % / 90.6 %. Worst: plate 9/20, cracker_box 7/20 (held-out, median 7 s to lift), g_lego_duplo 12/20
+  (held-out), power_drill, bowl, hammer, windex_bottle 16-17/20. Median time to lift 1.5-3.7 s. Peak pad forces are
+  unphysical for big or heavy objects (median per-attempt peak 150-250 N, maximum 887 N on the hammer; the real
+  sensor reads up to 30 N); deepest hand-object contact 9 mm (marbles), most objects 1-4 mm. Frames: the thumb is
+  almost never used; objects are wedged between the index, middle and ring fingers (scissor grasp), long objects are
+  picked by one end and hang vertically. Cluttered scenes: 8-12 lifts in 18 s. The hand camera is hidden by the
+  forearm once the object is high.
 
 ### Ongoing
 
-- **What:** v5 is running on 4 H100 (GPUs 0-3, 4096 worlds each, 954 iterations = 500 M env steps), run
-  `20261130-131105_v5_teacher_touch_lift`, commit bde7b51. Dry run before it (measured, 10 iterations,
-  5.2 M steps): ~60 k env steps/s, no bad or overflowed worlds, nothing carried or lifted with the hand still after
-  reset (GPU check, 1024 worlds), privileged input finite; new-touch reward per step rose from 1.2e-4 to 1.2e-3,
-  objects touched per episode 0.003 -> 0.44, lift reward small but non-zero (rare carried moments).
-- **Why:** First privileged run: does the policy touch objects and lift them when it knows where they are?
-- **Predicted outcomes (predictions):** new-touch reward and objects touched keep rising; first sustained carried
-  lifts within ~50 M steps; small lifts long before full 10 cm successes.
+- Nothing running.
 
 ### Future works
 
 | Step | What | Waits for |
 |---|---|---|
 | v5 milestones | `python scripts/milestone.py v5 --ssh /mnt/c/Windows/System32/OpenSSH/ssh.exe --scp /mnt/c/Windows/System32/OpenSSH/scp.exe` | the run |
+| Physical grasps | v5 lifts with pad forces far above the 30 N sensor range: `w_overforce` / `pad_force_max` in a teacher run; a hand camera the forearm does not hide | a decision |
 | Student | Distil the v5 teacher into the blind policy (tactile only) | a working teacher |
 | Physics speed-up | Sweep-and-prune broadphase, larger timestep | a decision |
 | Stages 1-2 on collector data | Contrastive and confidence stages with the trained collector as the actor | a working collector |
