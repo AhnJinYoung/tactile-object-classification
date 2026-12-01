@@ -98,7 +98,7 @@ def test_teacher_preset_acts_and_updates_on_the_same_input(tmp_path):
     with torch.no_grad():
         w = tr.buf.window(t, n)
         p = tr.model.perceive(w["obs_hist"], w["hist_mask"], w["touch_pts"], w["touch_mask"], None)
-        dist, _ = tr.model.act(w["obs_hist"], p, w["priv"], apriv=w["apriv"])
+        dist, _, _ = tr.model.act(w["obs_hist"], p, w["priv"], apriv=w["apriv"])
     assert w["apriv"].shape == (len(t), 138) and torch.isfinite(w["apriv"]).all()
     assert torch.allclose(dist.log_prob(tr.buf.step["action"][t, n]).sum(-1), tr.buf.step["logp"][t, n], atol=1e-3)
     tr.env.sim.pool.shutdown()

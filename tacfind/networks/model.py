@@ -50,8 +50,9 @@ class TacFind(nn.Module):
         self.touch_encoder = instantiate(cfg.touch_encoder, obs_dim=spec.obs_dim, history=cfg.history)
         self.target_encoder = instantiate(cfg.target_encoder)
         self.matcher = instantiate(cfg.matcher)
+        mem = {"mem_spec": (spec.mem_k, spec.mem_dim, spec.grid_shape)} if spec.mem_k else {}  # structured policy
         self.policy = instantiate(cfg.policy, obs_dim=spec.obs_dim, act_dim=spec.act_dim, priv_dim=spec.priv_dim,
-                                  actor_priv_dim=spec.actor_priv_dim)
+                                  actor_priv_dim=spec.actor_priv_dim, **mem)
         self.trainable: list[str] | None = None  # set by `set_trainable`; None = everything trains
 
     def encode_target(self, cloud: Tensor) -> TargetCode:
@@ -76,27 +77,29 @@ class TacFind(nn.Module):
             return Percept(z_touch, zero, zero[:, 0], zero)
         return Percept(z_touch, **self.matcher(z_touch, touch_pts, touch_mask, target))
 
-    def act(self, obs_hist: Tensor, percept: Percept, priv: Tensor | None = None,
-            detach_matcher: bool = True, apriv: Tensor | None = None) -> tuple[Normal, Tensor]:
+    def act(self, obs_hist: Tensor, percept: Percept, priv: Tensor | None = None, detach_matcher: bool = True,
+            apriv: Tensor | None = None, extra: dict | None = None) -> tuple[Normal, Tensor, dict]:
         """Policy on o_t = obs_hist[:, -1].
 
         Args:
             detach_matcher: stop policy-loss gradients into z_diff / confidence (z_touch keeps its gradient path).
             apriv: (B, actor_priv_dim) the teacher actor's privileged object input (None: not a teacher).
+            extra: further policy inputs (structured policy: mem, mem_valid, grid).
         Returns:
-            action distribution (mean (B, act_dim)), value (B,).
+            action distribution (mean (B, act_dim)), value (B,), the policy's auxiliary outputs ({} if none).
         """
         z_diff, conf = percept.z_diff, percept.conf
         if detach_matcher:
             z_diff, conf = z_diff.detach(), conf.detach()
-        return self.policy(obs_hist[:, -1], percept.z_touch, z_diff, conf, priv, apriv)
+        out = self.policy(obs_hist[:, -1], percept.z_touch, z_diff, conf, priv, apriv, **(extra or {}))
+        return out if len(out) == 3 else (*out, {})
 
     def forward(self, obs_hist: Tensor, hist_mask: Tensor, touch_pts: Tensor, touch_mask: Tensor, cloud: Tensor,
-                priv: Tensor | None = None, detach_matcher: bool = True,
-                apriv: Tensor | None = None) -> tuple[Normal, Tensor, Percept]:
+                priv: Tensor | None = None, detach_matcher: bool = True, apriv: Tensor | None = None,
+                extra: dict | None = None) -> tuple[Normal, Tensor, Percept]:
         """encode_target + perceive + act in one call. Returns: (dist, value (B,), Percept)."""
         percept = self.perceive(obs_hist, hist_mask, touch_pts, touch_mask, self.encode_target(cloud))
-        return *self.act(obs_hist, percept, priv, detach_matcher, apriv), percept
+        return *self.act(obs_hist, percept, priv, detach_matcher, apriv, extra)[:2], percept
 
     def set_trainable(self, names: list[str]) -> list[nn.Parameter]:
         """Train only the named sub-modules (dotted paths, e.g. "matcher.embed"); freeze the rest in eval mode.

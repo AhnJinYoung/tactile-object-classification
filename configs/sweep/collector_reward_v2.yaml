@@ -4,7 +4,7 @@
 # > 50 N), pad force observed clipped at 30 N, staggered episode starts, pads feel the table.
 # P0 old reward (sense / grab / lift); P1 sense budget + success bonus + lower noise; P2 = P1 + ladder;
 # P3 novelty (new points / objects / table cells) + success bonus + lower noise.
-version: v7   # runs v7a..v7d = P0..P3 (README "Runs"); was v5 before v5 became the privileged teacher
+version: v8   # runs v8a..v8d = P0..P3 (README "Runs"); relabelled as v5-v7 were taken by other runs
 common: [+experiment=collector, n_envs=4096, train.stages.collector.iters=763, viz_every=48, ckpt_every=48,
          ckpt_latest_every=10, stall_timeout=900, env.render.field.enabled=false, wandb.enabled=false,
          env.contact=stiff, env.arm_force_limit=40.0, env.collect.w_overforce=-0.02, env.pad_force_clip=30.0,

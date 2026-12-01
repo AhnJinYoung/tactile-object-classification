@@ -86,7 +86,7 @@
   function activeModules(specs, choices) {
     const out = {};
     for (const [k, m] of Object.entries(specs.modules)) {
-      if (Object.entries(m.when || {}).every(([g, o]) => choices[g] === o)) out[k] = m;
+      if (Object.entries(m.when || {}).every(([g, o]) => [].concat(o).includes(choices[g]))) out[k] = m;
     }
     return out;
   }

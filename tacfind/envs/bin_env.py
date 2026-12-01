@@ -9,14 +9,17 @@ reward. Every quantity is a torch tensor on the simulation device; there are no 
 
 from collections.abc import Mapping, Sequence
 from pathlib import Path
+from dataclasses import replace
 from types import SimpleNamespace
 
 import mujoco
 import numpy as np
 import torch
 
+from tacfind.control.arm import ArmJacobian, dls_inverse
 from tacfind.envs.collect import CollectTask
 from tacfind.envs.ik import lattice_q, solve_lattice
+from tacfind.envs.memory import MEM_DIM, TouchMemory
 from tacfind.envs.object_sets import SLOT_FIELDS, draw_sets, object_rows, paint, world_fields
 from tacfind.envs.objects import build_library, split_indices
 from tacfind.envs.privileged import ObjectGeometry, actor_priv_dim, rot6d
@@ -111,6 +114,12 @@ class BinEnv:
         self.xfrc_park, self.xfrc_extra = z(self.mjm.nbody, 6), z(self.mjm.nbody, 6)  # parking + `perturb` wrenches
         self.randomizer = Randomizer(self)
         self.geometry = ObjectGeometry(self)  # object boxes: teacher input (`actor_priv`) and the reach reward
+        mem = getattr(cfg, "memory", None)
+        self.memory = TouchMemory(self) if mem and mem.enabled else None  # structured policy: touch memory in space
+        self.arm_jac = ArmJacobian(self.mjm, self.mjm.actuator_trnid[:N_ARM, 0].tolist(), self.tcp_site, dev) if (
+            getattr(cfg, "task_space", False)) else None  # structured policy: tcp twist actions
+        if self.memory:
+            self.spec = replace(self.spec, mem_k=mem.k, mem_dim=MEM_DIM, grid_shape=self.memory.shape)
         self.task = CollectTask(self) if cfg.task == "collect" else None  # None: target search (`reward`)
         self._build_bank(cfg.bank_size)
         self.last, self._mjm_textured = {}, None
@@ -216,6 +225,8 @@ class BinEnv:
         self.sim.forward()  # contacts at the post-step state, as the reset path's forward: labels match the obs
         self.t += 1
         r = self._read()
+        if self.memory:  # before the auto-reset: an episode's last touches still belong to it
+            self.memory.update(r, self.t)
         info, n_dropped = self._labels(r)
         if self.task:  # collect: any object, no target; every episode end is bootstrapped (see collect.py)
             reward, done, extra = self.task(r, info, action, self.prev_action)
@@ -244,7 +255,7 @@ class BinEnv:
         self.reading = r = {k: torch.where(done.view(-1, *[1] * (v.dim() - 1)), fresh[k], v) for k, v in r.items()}
         self.last = {**info, "reward": reward, "done": done}
         obs = self._obs(r, first=done)
-        for k in ("o", "pts", "priv_actor"):  # never pass a NaN on
+        for k in ("o", "pts", "priv_actor", "mem", "grid", "jinv"):  # never pass a NaN on
             if k in obs:
                 obs[k] = torch.nan_to_num(obs[k])
         return obs, reward.float(), done, info
@@ -444,6 +455,8 @@ class BinEnv:
         self.held = torch.where(mask[:, None], 0, self.held)
         if self.task:
             self.task.reset(mask)
+        if self.memory:
+            self.memory.reset(mask)
         self.off_table = torch.where(mask[:, None], False, self.off_table)
         self.prev_action = torch.where(mask[:, None], 0.0, self.prev_action)
         self.last_touch = torch.where(mask[:, None], -(10**9), self.last_touch)
@@ -537,6 +550,10 @@ class BinEnv:
             "prev_action": lambda: self.prev_action,
         }
         out = {"priv_actor": self.geometry.actor_obs(r, self.cfg.n_slots)} if self.spec.actor_priv_dim else {}
+        if self.memory:
+            out["mem"], out["mem_valid"], out["grid"] = self.memory.view(self.t)
+        if self.arm_jac:
+            out["jinv"] = dls_inverse(self.arm_jac(sim), self.cfg.jacobian_damping)
         return out | {
             "o": torch.cat([groups[g]() for g in self.cfg.obs_groups], 1).float(),
             "pts": torch.cat([r["point_base"], r["normal_base"], (r["force"] * r["valid"])[..., None]], -1).float(),

@@ -15,35 +15,45 @@ _Updated after every change or finished experiment. Last update: 2026-12-01._
 
 ### Previous work done
 
-- **What:** The v5 showcase is on the report page: a version's report in the Reports tab gets a generic "Showcase"
-  block whenever `runs/reports/<version>/showcase/` exists (`tacfind/report/showcase.py`; copy the material there
-  with `python -m tacfind.report.showcase <version> <dir>` or `scripts/milestone.py <version> --showcase <dir>`).
-  Contents: a two-line summary computed from `results_*.json` (lift success per split with counts; clips show a
-  successful attempt where one exists, so the table is the honest measure); the per-object table (successes /
-  attempts, median time to lift, peak pad force, deepest contact; worst first within each split; forces above 50 N
-  marked with "▲ over 50 N" and colour); both contact sheets (WebP); the cluttered-scene clips; and the per-object
-  clips grouped "Training objects" / "Held-out objects (never seen in training)" as poster tiles (object name and
-  successes / attempts) that load one shared player on click. Videos use `preload="none"`, posters are 480 px WebP
-  middle frames made with ffmpeg at build time, images load lazily; clips are published unchanged.
-- **Why:** The user asked for the showcase in the v5 report.
-- **Results** (measured): v5 summary on the page: training objects 764/800 (95.5 %, 40 objects), held-out 298/320
-  (93.1 %, 16 objects). Build 23.3 MB in 357 files; the showcase adds 122 files (60 clips, 60 posters, 2 contact
-  sheets; 15 MB). Report tests 29 passed, JS tests 19 passed. Not checked in a browser.
+- **What:** v7 built: a structured BLIND policy (`policy=structured`, `tacfind/networks/structured.py`) with five
+  inductive biases, each a switch under the policy config (ablation = one override, e.g. `policy.gate=false`):
+  `memory` (touch memory in space: 128 fingertip-object contact events per episode, merged within 1 cm, plus a
+  swept / contact grid of 5 cm table cells, `tacfind/envs/memory.py`, PointNet-style set encoder + small CNN),
+  `hand_frame` (events in the tcp frame, tcp cell marked), `task_space` (arm action = tcp twist through the damped
+  least-squares inverse Jacobian, `tacfind/control/`), `synergy` (hand = 4 named synergies close / thumb_oppose /
+  spread / curl + 0.2 x per-joint residual), `gate` (search / grasp / lift heads mixed by a learned gate that reads a
+  grasp confidence trained on "an object is carried within the next 10 steps"), `belief` (nearest object's box
+  mean / variance and "within reach", supervised by privileged labels), `distill` (imitation of the frozen v5
+  teacher near and on objects, annealed to zero at half the run). The actor stays blind: privileged state only
+  supervises, drives the teacher and feeds the critic. The task is still "any object": there is no target yet,
+  because the matcher's target confidence does not exist until perception is trained. Reward, physics and episode
+  rules are those of v5 / v6, so v7 versus v6 isolates the network. The unlaunched reward sweep is now v8.
+- **Why:** The user wants the blind policy to search by fingertip touch (proprioception auxiliary), grasp like a
+  claw machine once the location is confirmed, then lift once the grasp is confident; v6 (plain MLP, 1.5 s memory)
+  reached about 84 % lift success but wedges objects and never uses the thumb.
+- **Results** (measured): CPU tests pass (new `tests/test_structured.py`: memory merge / replace / reset and the
+  tcp-frame view; Jacobian equal to `mj_jacSite` and a commanded tcp twist reproduced within 0.3 mm / 1 mrad;
+  synergy "close" flexes only; gate sums to one and every head gets gradients, the belief none from the actions;
+  belief and reach labels equal the privileged state; grasp labels on a constructed rollout; the teacher equals the
+  policy it loads; log-probability at acting equals the update's with every switch on; each switch off runs).
 
 ### Ongoing
 
-- Nothing running.
+- **What:** v7 dry run and launch (see "Runs").
+- **Why:** Does structure (memory, hand-terms actions, phases, belief, teacher) make the blind policy search, grasp
+  and lift like the privileged one?
+- **Predicted outcomes (predictions):** faster rise than v6 while the teacher weight is high; the gate separating
+  into search / grasp / lift phases; thumb use through the synergies; lift success above v6 at equal steps.
 
 ### Future works
 
 | Step | What | Waits for |
 |---|---|---|
-| v5 milestones | `python scripts/milestone.py v5 --ssh /mnt/c/Windows/System32/OpenSSH/ssh.exe --scp /mnt/c/Windows/System32/OpenSSH/scp.exe` | the run |
-| Physical grasps | v5 lifts with pad forces far above the 30 N sensor range: `w_overforce` / `pad_force_max` in a teacher run; a hand camera the forearm does not hide | a decision |
-| Student | Distil the v5 teacher into the blind policy (tactile only) | a working teacher |
+| v7 milestones | `python scripts/milestone.py v7 --ssh /mnt/c/Windows/System32/OpenSSH/ssh.exe --scp /mnt/c/Windows/System32/OpenSSH/scp.exe` | the run |
+| v7 ablations | One switch off per run (`policy.<switch>=false`) | v7's result |
+| Physical grasps | Pad forces far above the 30 N sensor range: `w_overforce` / `pad_force_max` | a decision |
+| Target | Target-conditioned search once perception (stages 1-2) gives a target confidence | perception |
 | Physics speed-up | Sweep-and-prune broadphase, larger timestep | a decision |
-| Stages 1-2 on collector data | Contrastive and confidence stages with the trained collector as the actor | a working collector |
-| Experiment axes | Matcher input, training scheme, encoder type, H, label type, network scale, attention width | baseline |
 
 ## Runs
 

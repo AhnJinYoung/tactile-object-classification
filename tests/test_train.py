@@ -218,7 +218,7 @@ def test_rollout_logp_equals_update_logp(tmp_path):
         w = tr.buf.window(t, n)
         p = tr.model.perceive(w["obs_hist"], w["hist_mask"], w["touch_pts"], w["touch_mask"],
                               tr.model.encode_target(tr.clouds)[tr.lib_pos[w["target"]]])
-        dist, value = tr.model.act(w["obs_hist"], p, w["priv"])
+        dist, value, _ = tr.model.act(w["obs_hist"], p, w["priv"])
     st = tr.buf.step
     assert torch.allclose(dist.log_prob(st["action"][t, n]).sum(-1), st["logp"][t, n], atol=1e-3)
     assert torch.allclose(value, st["value"][t, n], atol=1e-4)

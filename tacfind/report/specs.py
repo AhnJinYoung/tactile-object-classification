@@ -85,7 +85,7 @@ def active_modules(choices: dict, specs: dict | None = None) -> dict:
     """Module specs that apply to the selected group options, keyed by spec id."""
     specs = specs or load_specs()
     return {k: m for k, m in specs["modules"].items()
-            if all(choices.get(g) == o for g, o in m.get("when", {}).items())}
+            if all(choices.get(g) in (o if isinstance(o, list) else [o]) for g, o in m.get("when", {}).items())}
 
 
 def expand_steps(module: dict, cfg: dict, symbols: dict) -> list[dict]:

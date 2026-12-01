@@ -117,6 +117,13 @@ stagger_start: false           # true: the first reset gives every world a rando
 # prev_action    28  last action in [-1, 1]                                           the policy's own output
 obs_groups: [arm_q, arm_qd, hand_q, hand_qd, q_target, tcp_pose, tcp_wrench, tip_wrench, tip_contact, tip_point,
              tip_normal, prev_action]
+memory:                        # touch memory in space (envs/memory.py; switched on by policy=structured)
+  enabled: false               # emit "mem" (K events x 13), "mem_valid" and "grid" (3 x cells) observations
+  k: 128                       # contact events per world and episode
+  merge_radius: 0.01           # m: a new touch replaces the stored event this close, else the oldest
+  hand_frame: true             # events in the tcp frame and the tcp cell marked in the grid (else base frame)
+task_space: false              # emit "jinv": damped least-squares inverse of the tcp Jacobian (control/arm.py)
+jacobian_damping: 0.02         # damping of that inverse (m / rad mixed units)
 actor_priv: false              # true (set by policy=privileged): also emit the teacher actor's privileged object
                                # input "priv_actor" (138 values with 8 slots: object boxes in the tcp frame, sorted
                                # nearest first, and the nearest box from the palm and each pad; envs/privileged.py)

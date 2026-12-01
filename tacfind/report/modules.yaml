@@ -35,10 +35,16 @@ symbols:
     expr: {by: policy, mlp: "2 * dim", blind: dim, privileged: dim}
     means: normalised latents of the policy input (blind, privileged = z_touch only)
   P_a:
-    expr: {by: policy, mlp: 0, blind: 0, privileged: "15 * env.n_slots + 18"}
+    expr: {by: policy, mlp: 0, blind: 0, privileged: "15 * env.n_slots + 18", structured: "15 * env.n_slots + 18"}
     means: "privileged object input of a teacher actor (policy=privileged, envs/privileged.py): per slot, nearest
       first, 1 available + 3 box centre (tcp frame) + 6 rotation + 3 half-extents + 2 pad contacts; plus 6 x 3
       vectors from the palm and each pad to the nearest object's box"
+  K_e: {expr: {by: policy, structured: env.memory.k}, means: touch-memory events per world (structured policy)}
+  G_h: {expr: {by: policy, structured: 11}, means: "grid rows: (object zone depth + 10 cm) / 5 cm cells"}
+  G_w: {expr: {by: policy, structured: 14}, means: "grid columns: (object zone width + 10 cm) / 5 cm cells"}
+  A_u:
+    expr: {by: policy, structured: 32}
+    means: "structured policy action u: 6 tcp twist + 4 synergies + 22 joint residuals (28 with synergy=false)"
   X_a:
     expr: {by: policy, mlp: "D_o + 2 * dim + 1", blind: "D_o + dim", privileged: "D_o + dim + P_a"}
     means: actor input width (blind = o_t and z_touch only; privileged = also the object input)
@@ -456,6 +462,7 @@ modules:
         trace: {module: matcher.confidence.head, io: out}
 
   policy:
+    when: {policy: [mlp, blind, privileged]}
     title: Exploration and retrieval policy
     class: tacfind.networks.policy.ActorCritic
     config: policy
@@ -509,6 +516,60 @@ modules:
         formula: "V = MLP_critic(x_c)"
         shape: [B, 1]
         trace: {module: policy.critic, io: out}
+
+  structured_policy:
+    when: {policy: structured}
+    title: Structured blind policy (v7)
+    class: tacfind.networks.structured.StructuredPolicy
+    config: policy
+    purpose: >-
+      Blind actor with five inductive biases, each a switch: a touch memory in space (contact events and swept /
+      contact table cells), presented in the hand (tcp) frame; actions in hand terms (a tcp twist mapped through the
+      damped least-squares inverse Jacobian, finger synergies plus a small per-joint residual); three phase heads
+      (search, grasp, lift) mixed by a learned gate that reads a grasp confidence; a belief of the nearest object's
+      box (mean and variance) and of "within reach", supervised by privileged labels; and imitation of the frozen
+      v5 teacher near and on objects, annealed to zero. The critic is privileged.
+    inputs:
+      - {name: o_t, shape: [B, D_o], means: current observation}
+      - {name: z_touch, shape: [B, dim], means: touch-history latent}
+      - {name: memory events, shape: [B, K_e, 13], means: "point (tcp frame), normal, force, finger one-hot, age"}
+      - {name: cell grid, shape: [B, 3, G_h, G_w], means: swept and contact cells, tcp cell marked}
+      - {name: "s_priv, s_obj", shape: [B, "P + P_a"], means: privileged state, critic only}
+    outputs:
+      - {name: action distribution, shape: [B, A_u], means: Gaussian over u (twist, synergies, residuals)}
+      - {name: value, shape: [B], means: state value}
+    steps:
+      - name: Memory encoding
+        text: Shared per-event MLP with max and mean pooling over the valid events, plus a two-layer CNN over the grid.
+        formula: "m = [max_k f(e_k), mean_k f(e_k), CNN(grid)]"
+        shape: [B, 320]
+        trace: {module: policy.memory, io: out}
+      - name: Trunk
+        formula: "h = GELU(MLP([o_t, LN(z_touch), m]))"
+        shape: [B, F_a]
+        trace: {module: policy.trunk, io: out}
+      - name: Belief
+        text: Box centre and half-extents of the nearest object (mean, log-variance) and the within-reach logit.
+        formula: "b = MLP_b(h)"
+        shape: [B, 13]
+        trace: {module: policy.belief, io: out}
+      - name: Phase gate
+        text: Reads h, the detached belief and grasp confidence, memory fill and recent-touch share; softmax over 3.
+        formula: "g = softmax(MLP_g([h, sg(b), sg(p_grasp), fill, recent]))"
+        shape: [B, 3]
+        trace: {module: policy.gate, io: out}
+      - name: Phase head
+        formula: "mu_i = MLP_i([h, sg(b), sg(p_grasp)]),  mu = sum_i g_i mu_i"
+        shape: [B, A_u]
+        trace: {module: policy.heads.0, io: out}
+      - name: Action distribution
+        formula: "u ~ N(mu, diag(exp(2 log_std))),  a = [J^+ (twist), S u_syn + 0.2 u_res]"
+        shape: [A_u]
+        trace: {param: policy.log_std}
+      - name: Critic input
+        formula: "x_c = [o_t, LN(z_touch), s_priv, s_obj]"
+        shape: [B, "D_o + dim + P + P_a"]
+        trace: {module: policy.critic, io: in}
 
 losses:
   contrastive:

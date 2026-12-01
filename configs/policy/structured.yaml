@@ -1,0 +1,45 @@
+# @package _global_
+# Structured blind actor-critic (tacfind/networks/structured.py): five inductive biases, each a switch (ablation =
+# one override, e.g. policy.gate=false). Nothing privileged reaches the actor: the privileged object input
+# (env.actor_priv) only supervises the belief, drives the teacher and feeds the critic.
+policy:
+  _target_: tacfind.networks.structured.StructuredPolicy
+  dim: ${dim}
+  hidden: ${policy_hidden}
+  init_log_std: -1.0
+  blind: true
+  memory: true        # 1. touch memory in space: K contact events + swept / contact cell grid (envs/memory.py)
+  hand_frame: true    # 2. memory presented relative to the tcp (events in the tcp frame, tcp cell marked)
+  task_space: true    # 3a. arm action = tcp twist via the DLS inverse Jacobian (control/)
+  synergy: true       # 3b. hand action = synergies below + residual_scale x per-joint residual
+  gate: true          # 4. search / grasp / lift heads mixed by a learned gate (+ the grasp-confidence head)
+  belief: true        # 5a. belief head: nearest object's box (mean, variance) and "within reach", NLL / BCE
+  distill: true       # 5b. imitation of the frozen v5 teacher near / on objects, annealed to zero
+  twist_step: 0.01    # m per control step at |u| = 1 (0.2 m/s)
+  rot_step: 0.05      # rad per control step at |u| = 1 (1 rad/s)
+  arm_step: ${env.arm_step}
+  residual_scale: 0.2
+  head_width: 128
+  # hand joint order: thumb CMC_FE CMC_AA MCP_FE MCP_AA IP | index, middle, ring MCP_FE MCP_AA PIP DIP |
+  # pinky CMC MCP_FE MCP_AA PIP DIP; weights in hand joint-step units (1 = 1/24 rad per control step)
+  synergies:
+    close: [0.33, 0, 0.67, 0, 0.33,  1, 0, 0.44, 0.33,  1, 0, 0.44, 0.33,  1, 0, 0.44, 0.33,  0.11, 1, 0, 0.44, 0.33]
+    thumb_oppose: [1, 0, 0.5, 0, 0.5,  0, 0, 0, 0,  0, 0, 0, 0,  0, 0, 0, 0,  0, 0, 0, 0, 0]
+    spread: [0, 0, 0, 0, 0,  0, 1, 0, 0,  0, 0, 0, 0,  0, -0.5, 0, 0,  0, 0, -1, 0, 0]
+    curl: [0, 0, 0, 0, 1,  0, 0, 1, 1,  0, 0, 1, 1,  0, 0, 1, 1,  0, 0, 0, 1, 1]
+  aux:                # auxiliary losses (tacfind/train/structured_loss.py), added to PPO
+    belief: 1.0       # Gaussian NLL + within-reach BCE
+    reach_dist: 0.10  # m: "within reach" = palm or a pad this close to the nearest object's box
+    grasp: 0.5        # BCE of P(an object is carried within grasp_horizon steps)
+    grasp_horizon: 10
+    imitate:
+      ckpt: runs/20261130-131105_v5_teacher_touch_lift/ckpt/last.pt   # teacher (v5), relative to the repository
+      weight: 1.0     # x max(0, 1 - stage progress / anneal)
+      anneal: 0.5     # weight reaches zero at this fraction of the stage
+      dist: 0.05      # m: imitate only where the hand is this close to the nearest object, or a pad touches one
+env:
+  actor_priv: true    # privileged object input: labels, teacher, critic (never the actor)
+  memory:
+    enabled: ${policy.memory}
+    hand_frame: ${policy.hand_frame}
+  task_space: ${policy.task_space}

@@ -36,7 +36,9 @@ def dummy_batch(cfg: dict, sym: dict) -> tuple:
     cloud = torch.cat([cloud_xyz, torch.nn.functional.normalize(cloud_xyz, dim=-1)], -1)
     return (torch.randn(B, H, sym["D_o"]), torch.ones(B, H, dtype=torch.bool), touch_pts,
             torch.ones(B, L, dtype=torch.bool), cloud, torch.randn(B, sym["P"]), True,
-            torch.randn(B, sym["P_a"]) if sym["P_a"] else None)
+            torch.randn(B, sym["P_a"]) if sym["P_a"] else None,
+            {"mem": torch.randn(B, sym["K_e"], 13), "mem_valid": torch.rand(B, sym["K_e"]) > 0.5,
+             "grid": torch.rand(B, 3, sym["G_h"], sym["G_w"])} if "K_e" in sym else None)
 
 
 @pytest.mark.parametrize("preset", PRESETS)
@@ -46,8 +48,9 @@ def test_spec_shapes_match_the_networks(preset):
     cfg, choices = compose_preset(preset)
     specs = load_specs()
     sym = symbol_values(cfg, choices, specs)
+    mem = {"mem_k": sym["K_e"], "mem_dim": 13, "grid_shape": (3, sym["G_h"], sym["G_w"])} if "K_e" in sym else {}
     model = TacFind(OmegaConf.create(cfg), EnvSpec(obs_dim=sym["D_o"], act_dim=sym["A"], priv_dim=sym["P"],
-                                                   actor_priv_dim=sym["P_a"]))
+                                                   actor_priv_dim=sym["P_a"], **mem))
     model.train()  # no fused inference path: every submodule is called, so every hook fires
     seen, steps = {}, []
     for module in active_modules(choices, specs).values():

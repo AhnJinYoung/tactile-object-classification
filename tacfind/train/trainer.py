@@ -22,7 +22,8 @@ from tacfind.train import dist
 from tacfind.train.checkpoint import load_resume, save_state
 from tacfind.train.logger import RunLogger, gpu_mem_gb, rates, to_floats
 from tacfind.train.losses import chamfer_loss, confidence_loss, contrastive_loss, ppo_loss, uniformity_loss
-from tacfind.train.rollout import Rollout, gae
+from tacfind.train import structured_loss as aux_loss
+from tacfind.train.rollout import END_FIELDS, Rollout, future_flag, gae
 from tacfind.train.stages import Stage, matcher_inputs, overlaps, parse_stages
 from tacfind.train.viz import PER_OBJECT, Clip, plot_curves, plot_per_object
 
@@ -77,6 +78,12 @@ class Trainer:
         self.lib_pos = torch.full((len(env.clouds),), -1, dtype=torch.long, device=self.dev)
         self.lib_pos[env.lib_ids] = torch.arange(len(env.lib_ids), device=self.dev)
         self.buf = Rollout(self.N, self.T, self.H, len(env.clouds), self.dev)
+        self.structured = hasattr(self.model.policy, "env_action")  # policy=structured: aux losses, mapped actions
+        self.teacher = None
+        if self.structured and cfg.policy.distill:
+            from tacfind.train.teacher import Teacher
+            self.teacher = Teacher(cfg.policy.aux.imitate.ckpt, env.spec, self.dev)
+        self.progress = 0.0  # finished fraction of the current stage (imitation weight schedule)
         self.obs = env.reset()
         self._store_obs(self.T + self.H - 1, self.obs, None)  # the "next" slot: `advance` moves it to step 0
         self.ep_ret, self.ep_len = torch.zeros(self.N, device=self.dev), torch.zeros(self.N, device=self.dev)
@@ -134,6 +141,7 @@ class Trainer:
                 self.clip = Clip(self.env, cfg.viz_world, self.log.dir / "videos" / f"{stage.name}_{it:05d}.mp4",
                                  cfg.viz_steps)
             t0 = time.time()
+            self.progress = it / stage.iters
             roll = self.collect(stage, it)
             t1 = time.time()
             upd = self.update(stage, opt, params)
@@ -219,17 +227,33 @@ class Trainer:
         self.buf.add_obs(k, o=obs["o"], pts=obs["pts"], valid=obs["pts_valid"], first=obs["first"],
                          target=obs["target"], obj=torch.where(keep[:, None], info["tip_obj"], -1).long(),
                          conf_gt=(info["conf_gt"] * keep).float(), priv=(info["priv"] * keep[:, None]).float(),
-                         **({"apriv": obs["priv_actor"]} if "priv_actor" in obs else {}))  # teacher: never masked
+                         **self._end_fields(obs))
+
+    @staticmethod
+    def _end_fields(obs: dict) -> dict:
+        """Observation fields read at a window's last step only (never masked); memory stored in half precision."""
+        out = {"apriv": obs.get("priv_actor"), "mem": obs.get("mem"), "mem_valid": obs.get("mem_valid"),
+               "grid": obs.get("grid"), "jinv": obs.get("jinv")}
+        half = {"mem", "grid"}
+        return {k: v.half() if k in half else v for k, v in out.items() if v is not None and k in END_FIELDS}
 
     def _act(self, t: int, idx: torch.Tensor, code) -> dict:
         """Perceive + act for worlds `idx` at step t (t = T: the observation after the last step)."""
         w = self.buf.window(torch.full_like(idx, t), idx)
         p = self.model.perceive(w["obs_hist"], w["hist_mask"], w["touch_pts"], w["touch_mask"],
                                 None if code is None else code[self.lib_pos[w["target"]]])
-        dist, value = self.model.act(w["obs_hist"], p, w["priv"], apriv=w["apriv"])
+        dist, value, aux = self.model.act(w["obs_hist"], p, w["priv"], apriv=w["apriv"], extra=self._extra(w))
         action = dist.mean if self.deterministic else dist.sample()
-        return dict(action=action, logp=dist.log_prob(action).sum(-1), value=value, z_touch=p.z_touch,
-                    z_diff=p.z_diff, conf_logit=p.conf_logit)
+        out = dict(action=action, logp=dist.log_prob(action).sum(-1), value=value, z_touch=p.z_touch,
+                   z_diff=p.z_diff, conf_logit=p.conf_logit)
+        if self.structured:  # u -> joint-target increments for the env; the gate for the phase diagnostics
+            out["env_action"] = self.model.policy.env_action(action, w["jinv"])
+            out |= {"gate": aux["gate"]} if aux.get("gate") is not None else {}
+        return out
+
+    def _extra(self, w: dict) -> dict | None:
+        """Touch-memory inputs of the structured policy from a window (None for the other policies)."""
+        return {k: w[k] for k in ("mem", "mem_valid", "grid")} if self.structured else None
 
     def _act_all(self, t: int, code) -> dict:
         """`_act` for all worlds in chunks of `perceive_chunk` (bounds the matcher's memory)."""
@@ -248,13 +272,14 @@ class Trainer:
         out = {}
         for t in range(self.T):
             out = self._act_all(t, code) if policy else {}
-            action = out["action"] if policy else self.explorer.act(self.obs)
+            action = out.get("env_action", out.get("action")) if policy else self.explorer.act(self.obs)
             if self.clip:
                 self._frame(t, stage, it, code, out)
             s["contact"] += self.obs["pts_valid"].any(1).float().mean()
             self.obs, reward, done, info = env.step(action)
             bad = info.get("bad", torch.zeros_like(done))  # broken physics: the world restarted, the step is dropped
-            self.buf.add_step(t, reward=reward, done=done, trunc=info["trunc"], bad=bad, **out)
+            carried = {"carried": info["m/lifted_frac"] > 0} if self.structured else {}  # grasp-confidence labels
+            self.buf.add_step(t, reward=reward, done=done, trunc=info["trunc"], bad=bad, **out, **carried)
             s["bad"] += bad.sum()
             self._store_obs(t + H, self.obs, info)
             if self.live:  # one sync per step; driver, reset and pause commands are ignored (data stays undisturbed)
@@ -290,7 +315,8 @@ class Trainer:
         touched = int(last["touched"][i]) if last and not fresh else -1
         lines = [f"{stage.name} it {it}  t {int(self.env.t[i])}  touched {touched}  pads "
                  + "".join("TIMRP"[k] if self.obs["pts_valid"][i, k] else "." for k in range(5))]
-        bars = {}
+        bars = {f"gate {k}": float(out["gate"][i, j]) for j, k in enumerate(("search", "grasp", "lift"))} if (
+            out and "gate" in out) else {}  # structured policy: the phase gate
         if self.env.task is None:
             lines[0] += f"  target {int(self.obs['target'][i])}"
             bars = {"conf_gt": float(self.buf.pos["conf_gt"][t + self.H - 1, i]),
@@ -318,6 +344,11 @@ class Trainer:
             reward = st["reward"] + cfg.ppo.gamma * st["value"] * st["trunc"]  # time-out: bootstrap with V(s_t)
             adv, ret = gae(reward, st["value"], st["done"], self.last_value, cfg.ppo.gamma, cfg.ppo.lam)
         self.model.train()
+        extra = {}
+        if policy and self.structured:  # labels of the grasp confidence (known future only); phase switches
+            st, a = self.buf.step, cfg.policy.aux
+            self.grasp_label, self.grasp_known = future_flag(st["carried"], st["done"], a.grasp_horizon)
+            extra = {"gate/switch_rate": aux_loss.switch_rate(st["gate"], st["done"])} if "gate" in st else {}
         has_contact = self.buf.has_contact().flatten()  # (T * N,) windows with at least one valid touch point
         pool = has_contact.nonzero()[:, 0] if stage.contact_only else torch.arange(self.T * N, device=self.dev)
         pool = pool if len(pool) else torch.arange(self.T * N, device=self.dev)  # no contact at all: keep uniform
@@ -348,7 +379,29 @@ class Trainer:
                 break  # one host sync per epoch; the global mean: every worker stops together
         terms_all["rollout/contact_window_frac"] = [has_contact.float().mean()]
         out = {k: torch.stack(v).float().nanmean() for k, v in terms_all.items()}
-        return out | ({"ppo/epochs": epoch + 1} if policy else {})
+        return out | extra | ({"ppo/epochs": epoch + 1} if policy else {})
+
+    def _aux_losses(self, w: dict, t: torch.Tensor, n: torch.Tensor, aux: dict) -> tuple[torch.Tensor, dict]:
+        """Belief, grasp-confidence and imitation losses of the structured policy (`structured_loss.py`)."""
+        a, policy = self.cfg.policy.aux, self.model.policy
+        total, terms = torch.zeros((), device=self.dev), aux_loss.gate_terms(aux["gate"])
+        if aux["belief"] is not None:
+            loss, more = aux_loss.belief_loss(aux["belief"], w["apriv"], a.reach_dist)
+            total, terms = total + a.belief * loss, terms | more | {"loss/belief": loss}
+        if aux["grasp_logit"] is not None:
+            loss, more = aux_loss.grasp_loss(aux["grasp_logit"], self.grasp_label[t, n], self.grasp_known[t, n])
+            total, terms = total + a.grasp * loss, terms | more | {"loss/grasp": loss}
+        if self.teacher is not None:
+            im = a.imitate
+            weight = im.weight * max(0.0, 1.0 - self.progress / im.anneal)
+            active = (aux_loss.hand_distance(w["apriv"]) < im.dist) | aux_loss.touching(w["apriv"],
+                                                                                       self.cfg.env.n_slots)
+            teacher = self.teacher.action(w["obs_hist"], w["hist_mask"], w["priv"], w["apriv"])
+            loss = aux_loss.imitation_loss(policy.env_action(aux["mean"], w["jinv"]), teacher, active)
+            total = total + weight * loss
+            terms |= {"loss/imitate": loss, "imitate/active_frac": active.float().mean(),
+                      "imitate/weight": torch.tensor(weight, device=self.dev)}
+        return total, terms
 
     def _augment(self, clouds: torch.Tensor) -> torch.Tensor:
         """Library clouds (n, P, 6), each under a random rotation when `loss.augment_rotate`."""
@@ -397,13 +450,16 @@ class Trainer:
             if k != "ppo":
                 total = total + L[k] * terms[f"loss/{k}"]
         if "ppo" in L:
-            dist, value = model.act(w["obs_hist"], p, w["priv"], stage.detach_matcher, w["apriv"])
+            dist, value, aux = model.act(w["obs_hist"], p, w["priv"], stage.detach_matcher, w["apriv"], self._extra(w))
             pol, val, kl = ppo_loss(dist.log_prob(st["action"]).sum(-1), st["logp"],
                                     (adv - adv.mean()) / (adv.std() + 1e-8), value, ret, cfg.ppo.clip)
             ent = dist.entropy().sum(-1).mean()
             terms |= {"loss/policy": pol, "loss/value": val, "ppo/entropy": ent, "ppo/kl": kl,
                       "ppo/action_std": dist.stddev.mean()}
             total = total + L["ppo"] * (pol + cfg.ppo.value_coef * val - cfg.ppo.entropy_coef * ent)
+            if self.structured:
+                aux_total, aux_terms = self._aux_losses(w, t, n, aux)
+                total, terms = total + aux_total, terms | aux_terms
         if perception or st:
             conf = p.conf.detach()
             terms |= {"conf/mae": (conf - w["conf_gt"]).abs().mean(), "conf/pred_mean": conf.mean(),

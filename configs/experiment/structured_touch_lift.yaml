@@ -1,0 +1,26 @@
+# @package _global_
+# v7: the v6 task (blind, touch and lift any object: no target yet, the matcher's target confidence does not exist
+# before perception is trained) with the structured blind policy (policy=structured: touch memory in space, hand
+# frame, tcp-twist and synergy actions, gated search / grasp / lift heads, a belief taught by privileged labels, and
+# imitation of the v5 teacher annealed to zero). Reward, physics and episode rules exactly as v5 / v6, so v7 versus v6
+# isolates the network.
+defaults:
+  - override /policy: structured
+  - override /train: collector
+name: structured_touch_lift
+version: v7
+description: v7 structured blind policy (memory, hand frame, task space, synergies, gate, belief, teacher) - v6 reward.
+env:
+  task: collect
+  start: {random: true}
+  contact: stiff
+  arm_force_limit: 40.0
+  stagger_start: true
+  render: {field: {enabled: false}}
+  collect: {sense_mode: novel, w_new_point: 0.03, w_new_object: 0.2, w_new_cell: 0.0, w_grab: 0.0, w_lift: 5.0,
+            lift_mode: carried, lift_shape: sqrt, carried_steps: 2, carried_clearance: 0.003, lift_height: 0.10,
+            hold_time: 0.5, w_success: 0.0, w_reach: 0.0}
+perceive_chunk: 4096   # no matcher in a blind policy: act on all worlds of a GPU at once
+viz_every: 24
+ckpt_every: 96
+ckpt_latest_every: 10

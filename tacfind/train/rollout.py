@@ -12,6 +12,9 @@ import torch
 from torch import Tensor
 
 
+END_FIELDS = ("apriv", "mem", "mem_valid", "grid", "jinv")  # observation fields read at the window's last step only
+
+
 class Rollout:
     """Storage of T steps of N worlds plus the H steps around them.
 
@@ -34,8 +37,8 @@ class Rollout:
         store[key][idx] = value
 
     def add_obs(self, k: int, **fields: Tensor) -> None:
-        """Store the observation at position k (fields: o, pts, valid, first, target, obj, conf_gt, priv, and apriv
-        for a teacher actor)."""
+        """Store the observation at position k (fields: o, pts, valid, first, target, obj, conf_gt, priv, and any of
+        `END_FIELDS`)."""
         for key, value in fields.items():
             self._put(self.pos, self.T + self.H, key, k, value)
         self.start[k] = torch.where(fields["first"], k, self.start[k - 1] if k > 0 else 0)
@@ -68,8 +71,9 @@ class Rollout:
             obs_hist (B, H, D_o) oldest first, hist_mask (B, H) bool, touch_pts (B, H*5, 8) = [pos_base (m),
             normal_base, force (N), age in [0, 1] (0 = now)], touch_mask (B, H*5) bool; zero where masked.
             Labels: touched (B,) library index owning most valid contacts of the window (-1 = none), conf_gt (B,),
-            target (B,) library index, priv (B, priv_dim), apriv (B, actor_priv_dim) or None. Masked = before the
-            episode of step t started.
+            target (B,) library index, priv (B, priv_dim); and at step t only (None when not stored) apriv
+            (B, actor_priv_dim), mem (B, K, 13), mem_valid (B, K), grid (B, C, H, W), jinv (B, 6, 6). Masked = before
+            the episode of step t started.
         """
         end = t + self.H - 1
         pos, rows = t[:, None] + torch.arange(self.H, device=self.device), n[:, None]  # (B, H)
@@ -86,7 +90,7 @@ class Rollout:
             "touch_pts": touch_pts.flatten(1, 2), "touch_mask": touch_mask.flatten(1),
             "touched": torch.where(counts.amax(1) > 0, counts.argmax(1), -1),
             "conf_gt": p["conf_gt"][end, n], "target": p["target"][end, n], "priv": p["priv"][end, n],
-            "apriv": p["apriv"][end, n] if "apriv" in p else None,
+            **{k: p[k][end, n] if k in p else None for k in END_FIELDS},
         }
 
 
@@ -107,3 +111,25 @@ def gae(reward: Tensor, value: Tensor, done: Tensor, last_value: Tensor, gamma: 
         running = reward[t] + gamma * next_value * live - value[t] + gamma * lam * live * running
         adv[t] = running
     return adv, adv + value
+
+
+def future_flag(flag: Tensor, done: Tensor, horizon: int) -> tuple[Tensor, Tensor]:
+    """Label of each step: does `flag` turn on within the next `horizon` steps of the same episode?
+
+    Args:
+        flag: (T, N) bool, the state after step t has the property (e.g. an object is carried).
+        done: (T, N) bool, the episode ended at step t. horizon: steps looked ahead, the step itself included.
+    Returns:
+        label (T, N) bool: flag at some step t..t+horizon-1 before the episode ends; known (T, N) bool: the window
+        is inside the rollout, or the episode ended or the flag turned on inside it (else the future is unknown).
+    """
+    T = flag.shape[0]
+    label, ended = torch.zeros_like(flag), torch.zeros_like(flag)
+    for j in range(min(horizon, T)):  # loop over the look-ahead only, all steps and worlds at once
+        f = torch.zeros_like(flag)
+        d = torch.zeros_like(flag)
+        f[:T - j], d[:T - j] = flag[j:], done[j:]
+        label |= f & ~ended
+        ended |= d
+    inside = torch.arange(T, device=flag.device)[:, None] + horizon <= T
+    return label, inside | ended | label
