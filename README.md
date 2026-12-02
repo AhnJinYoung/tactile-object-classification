@@ -11,34 +11,31 @@ Report page (results and interactive architecture): https://claude.ai/artifact/E
 
 ## Current state
 
-_Updated after every change or finished experiment. Last update: 2026-12-01._
+_Updated after every change or finished experiment. Last update: 2026-12-02._
 
 ### Previous work done
 
-- **What:** v11 built (not launched): `+experiment=blind_grab_lift`, the explicit whole-hand GRAB the user asked
-  for. `env.hand.mode: grab` (`tacfind/control/grab.py`): one grip coordinate s per world drives all five digits
-  from the open hand to a fist (fingertips 1.6-2.0 cm from the palm, thumb 2 cm across the fingers, no self
-  penetration); a digit stops when an object blocks it (contact force over 1 N, or lagging 0.3 rad) and then squeezes
-  with its targets at most 0.15 rad ahead of its joints; the others keep closing; opening always works. The policy
-  keeps its 28 joint increments (weights load): the grip rate is the mean of its flexion commands. Held tight
-  (`clamp.level: grab`): two of thumb / fingers / palm push on the object from sides >= 100 deg apart. Search
-  protection after v10's collapse: no wedge-end terminal, idle cost, first-touch bonus; pregrasp starts get a 4 s
-  timeout. New diagnostic `python -m tacfind.diagnostics.grab_check`.
-- **Why:** the user wants the hand to grab explicitly: bend the four fingers and the thumb toward the palm until the
-  object is held tight.
-- **Results** (measured, scripted grab, CPU, 5 trials per object and approach, 2 s shake): held in at least one
-  trial for 13 of 40 objects, in >= 3 of 5 for 4 (mug 5/5, tomato soup can 4/5, potted meat can 4/5, h_cups 3/5);
-  27 objects never (flat, tiny, long thin and heavy ones, also the tuna can and most fruit); the side
-  approach never worked, the tilted and palm-down approaches did. This is a lower bound from a simple scripted
-  controller, not a property of the hand alone.
+- **What:** Showcase of the final v10 policy (`ckpt/last.pt`, 500 M steps, blind, claw coupling, pinch starts,
+  relaxed clamp held 2 s at >= 10 cm under shake) on every object alone on the table, normal starts only
+  (`env.start.pregrasp.enabled=false`), 20 attempts per object with the mean action plus 20 sampled, clips, contact
+  sheets and cluttered scenes; plus the standard evaluation in 3-8-object scenes. New showcase cameras
+  (`render.showcase_views`): a hand camera and a close grasp camera that turn per frame so no arm link hides the hand,
+  and a wide side view. `--fail-clips-below` films failed attempts. Outputs in `runs/dev/v10/showcase/`, in the
+  Reports tab (v10 Showcase block).
+- **Why:** the user asked whether v10 grabs tightly and how it does on each object, including never-seen ones.
+- **Results** (measured): single object, mean action / sampled: training objects 351/800 = 43.9 % / 37.6 %,
+  held-out 137/320 = 42.8 % / 37.5 % (no generalisation gap). Only 62 % (train) and 61 % (held-out) of attempts ever
+  touch the lone object; once touched, 70 % / 71 % end in success. In 3-8-object scenes (normal starts) success is
+  90.0 % / 84.5 %: search for a lone, small object is the weak part. Worst: dice 0/20, fork 1/20, wrench 2/20,
+  master chef can 2/20, cracker box and spoon 3/20. The grasp is a thumb-pad against finger-pads clamp (strict pad
+  clamp in >= 92 % of hold steps for most objects); deepest hand-object contact 1-5 mm (marbles 9 mm); during every
+  hold the arm swings the hand ~0.8-1.0 m above the table, back over the robot base, palm up.
 
 ### Ongoing
 
-- **What:** v10 is running on 4 H100 (GPUs 0-3, 4096 worlds each, 954 iterations = 500 M env steps), run
-  `20261202-025111_v10_blind_pinch_lift`, from v9's weights. v9 stopped at 101 M steps.
-- **Why:** learn the clamp from easy starts first, then find objects alone more and more often.
-- **Predicted outcomes (predictions):** success from pregrasp starts appears first; most episodes still run to the
-  15 s timeout, so the effect per step is diluted.
+- **What:** v12 (continuation of v10 from its final weights, fewer pregrasp starts) is running on 4 H100.
+- **Why:** more normal-start practice after v10.
+- **Predicted outcomes (predictions):** see the Runs table entry.
 
 ### Future works
 
@@ -61,6 +58,7 @@ page's Reports tab.
 <!-- runs:begin (generated from docs/report/runs.yaml) -->
 | Version | Name | Date | Reward | Physics | Env steps | Status | Outcome |
 |---|---|---|---|---|---|---|---|
+| v12 | blind pinch, continued | 2026-12-02 | new_point, new_object, lift, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 306.2 M | running | Running (4 H100, 4096 worlds each, 954 iterations = 500 M env steps). |
 | v11 | blind grab primitive | 2026-12-02 |  |  | n/a | planned |  |
 | v10 | blind pinch, pregrasp curriculum | 2026-12-02 | new_point, new_object, lift, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 500.2 M | done | Finished at 500 M env steps. Success (pad clamp held 2 s at 10 cm under shake) 77 % of episodes at the end, 75 % from normal starts and 87 % from pregrasp starts, still rising; 95 % of lifted steps are thumb-against-finger clamps; 70 % of holds survive the shake; first touch within 5 s in 87 % of episodes; 1.1 % of pad readings above 50 N; all 40 objects held at least once (dice, wrench, marker, pitcher base lowest). |
 | v9 | blind claw, thumb ladder | 2026-12-02 | new_point, new_object, lift, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 53.5 M | stopped | Stopped at 101 M env steps. The claw start and the thumb ladder did not change the wedge grasp - the hand left the claw at once and wedged objects between straight fingers; thumb contact 0.03 % of steps, clamp share 0, success 0. A scripted check then showed the top-down claw almost never clamps, while the tilted pinch does. |
