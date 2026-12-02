@@ -10,6 +10,8 @@ finger-side wedge would pass as opposed.
 Relaxed clamp (`clamp.level: relaxed`): the thumb's distal segment and another finger's distal segment (pad or
 fingertip hull) on the same object, at least one of them on its pad, object normals at least `relaxed_angle` deg
 apart: thin objects are held by the fingertip edges, so the pad-only rule excludes them by construction.
+Held tight (`clamp.level: grab`, the whole-hand grab): two of the groups {thumb links, the four fingers' links, palm
+(hand root and pinky metacarpal)} push on the object with force-weighted mean normals at least `grab_angle` deg apart.
 Shake: while an object is carried at least `min_height` above the table, a force pulse of random direction and
 magnitude uniform in `scale` x the object's weight acts on its body for one control step every `period` s
 (`xfrc_applied`, per world, on the env device); nothing acts on objects that are not carried that high.
@@ -72,6 +74,36 @@ def relaxed_clamp(touch: torch.Tensor, on_pad: torch.Tensor, normal: torch.Tenso
     apart = torch.einsum("nki,nfki->nfk", u[:, 0], u[:, 1:]) <= math.cos(math.radians(angle_deg))  # (N, 4, K)
     pads = on_pad[:, :1] | on_pad[:, 1:]
     return (touch[:, :1] & touch[:, 1:] & pads & apart).any(1)
+
+
+def part_contacts(c: dict, part_of_geom: torch.Tensor, n_parts: int, obj_of_geom: torch.Tensor,
+                  obj_slot: torch.Tensor, k: int) -> tuple[torch.Tensor, torch.Tensor]:
+    """Contacts of hand parts (any grouping of hand geoms, `part_of_geom` -1 elsewhere) with slot objects.
+
+    Returns:
+        touch (N, P, K) bool; normal (N, P, K, 3) force-weighted outward object normal (object -> part), unnormalised.
+    """
+    n, g, w, valid = obj_slot.shape[0], c["geom"], c["world"], c["valid"]
+    fn = c["force"][:, 0].clamp(min=0)
+    touch = torch.zeros(n * n_parts * k, device=w.device)
+    normal = torch.zeros(n * n_parts * k, 3, device=w.device)
+    for a, b, sign in ((0, 1, -1.0), (1, 0, 1.0)):  # part on side a, object on side b; frame normal: geom0 -> geom1
+        part, obj = part_of_geom[g[:, a]], obj_of_geom[g[:, b]]
+        slot = torch.where(obj >= 0, obj_slot[w, obj.clamp(min=0)], -1)
+        hit = valid & (part >= 0) & (slot >= 0) & (fn > 0)
+        idx = (w * n_parts + part.clamp(min=0)) * k + slot.clamp(min=0)
+        touch.index_add_(0, idx, hit.float())
+        normal.index_add_(0, idx, (sign * fn * hit)[:, None] * c["frame"][:, 0])
+    return touch.view(n, n_parts, k) > 0, normal.view(n, n_parts, k, 3)
+
+
+def held_tight(touch: torch.Tensor, normal: torch.Tensor, angle_deg: float) -> torch.Tensor:
+    """(N, K) bool: two of the hand part groups (thumb, four fingers, palm: `part_contacts` with P = 3) push on object
+    k from sides at least `angle_deg` apart (their force-weighted mean normals)."""
+    u = torch.nn.functional.normalize(normal, dim=-1)
+    apart = torch.einsum("npki,nqki->npqk", u, u) <= math.cos(math.radians(angle_deg))  # (N, P, P, K)
+    both = touch[:, :, None] & touch[:, None]
+    return (apart & both).flatten(1, 2).any(1)
 
 
 class Shake:

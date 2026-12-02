@@ -137,3 +137,20 @@
     1 s and end the episode after 2 s; the thumb ladder stays, the thumb posture penalty is off. Commit c34dc3a."
   outcome: "Running (4 H100, 4096 worlds each, 954 iterations = 500 M env steps)."
   hf: napalna/tactile-v10-blind-pinch-lift
+
+- version: v11
+  name: blind grab primitive
+  date: 2026-12-02
+  run: "*_v11_blind_grab_lift"
+  status: planned
+  model: "hulls and rendering fixed; hard presses can still push the hand ~1 cm into small objects"
+  changes: "The hand GRABS (the user's choice) - a whole-hand grab primitive closes all five digits along a fixed
+    synergy from open to fist, each digit stopping where the object blocks it and squeezing with a bounded lead; the
+    policy moves the arm and sets the grip rate (mean of its flexion commands). Held tight = two of thumb, fingers and
+    palm push on the object from sides at least 100 deg apart; it pays the full lift and the success (2 s at 10 cm
+    under the shake). No wedge-end terminal; idle cost -0.02 per step; first-touch bonus 0.5 for normal starts;
+    0.2 per step for closing on an object (1 s budget); pregrasp starts (open hand over an object) 0.7 -> 0.15 with a
+    4 s timeout. Initialised from v10."
+  outcome: ""
+  hf: "napalna/tactile-v11-blind-grab-lift"
+

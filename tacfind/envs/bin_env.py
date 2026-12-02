@@ -18,6 +18,7 @@ import torch
 
 from tacfind.control.arm import ArmJacobian, dls_inverse
 from tacfind.control.coupling import couple
+from tacfind.control.grab import GrabHand, digit_forces
 from tacfind.envs.collect import CollectTask
 from tacfind.envs.ik import lattice_q, solve_lattice
 from tacfind.envs.memory import MEM_DIM, TouchMemory
@@ -124,6 +125,11 @@ class BinEnv:
             self.spec = replace(self.spec, mem_k=mem.k, mem_dim=MEM_DIM, grid_shape=self.memory.shape)
         self.task = CollectTask(self) if cfg.task == "collect" else None  # None: target search (`reward`)
         self.pregrasp = None  # pregrasp start bank (pregrasp.py), built by the trainer when `start.pregrasp` is on
+        hand_cfg = getattr(cfg, "hand", None)
+        self.grab = GrabHand(hand_cfg.grab, n_envs, dev) if hand_cfg is not None and getattr(
+            hand_cfg, "mode", "joints") == "grab" else None
+        self.grab_force = torch.zeros(n_envs, 5, device=dev)
+        self.ep_limit = torch.full((n_envs,), self.max_steps, dtype=torch.long, device=dev)  # per-world timeout
         self.from_pregrasp = torch.zeros(n_envs, dtype=torch.bool, device=dev)  # this episode started from it
         self._build_bank(cfg.bank_size)
         self.last, self._mjm_textured = {}, None
@@ -174,6 +180,13 @@ class BinEnv:
         self.hand_geom = t([n.startswith(HAND) for n in names], torch.bool) & t(hit, torch.bool)
         self.env_geom = t([n.startswith("obj") for n in names], torch.bool) & t(hit, torch.bool)
         self.env_geom[m.geom("table").id] = True  # what the hand can press on: objects and the table
+        fingers = ("thumb", "index", "middle", "ring", "pinky")
+        digit = [next((k for k, f in enumerate(fingers) if f"_{f}_" in nm and not nm.endswith("pinky_MC")), -1)
+                 for nm in names]  # pinky metacarpal: palm
+        self.digit_of_geom = t(np.where(self.hand_geom.cpu().numpy(), digit, -1), torch.long)  # 0-4, -1 not a digit
+        group = [0 if dg == 0 else 1 if dg > 0 else 2 for dg in digit]  # thumb, four fingers, palm
+        self.group_of_geom = t(np.where(self.hand_geom.cpu().numpy(), group, -1), torch.long)
+        self.obj_geom = t([nm.startswith("obj") for nm in names], torch.bool) & t(hit, torch.bool)
         # arm compliance (`arm_force_limit`): the largest target lead per arm joint whose servo torque kp x lead equals
         # the joint torque of the limit force at the tcp (lever = |linear Jacobian column| at home)
         jacp = np.zeros((3, m.nv))
@@ -228,6 +241,11 @@ class BinEnv:
         self.q_target = torch.clamp(target, q - self.lead, q + self.lead)
         if claw:  # the four fingers stay one jaw: re-synchronised targets, abduction pinned (control/coupling.py)
             self.q_target = couple(self.q_target, self._pinned())
+        if self.grab is not None:  # whole-hand grab primitive drives the hand (control/grab.py)
+            force = digit_forces(self.sim.contacts(), self.digit_of_geom, self.obj_geom, self.n)
+            hand = self.grab(action[:, N_ARM:], q[:, N_ARM:], force)
+            self.q_target[:, N_ARM:] = torch.clamp(hand, self.q_lo[N_ARM:], self.q_hi[N_ARM:])
+            self.grab_force = force
         if getattr(self.cfg, "arm_force_limit", None):  # compliance: under a large contact force the arm cannot push
             over = (self.hand_contact_force().norm(dim=1) > self.cfg.arm_force_limit)[:, None]  # harder (`comply_lead`)
             lead = torch.where(over, self.comply_lead, self.lead[:N_ARM])
@@ -460,6 +478,11 @@ class BinEnv:
         return torch.tensor([0.0, 0.0, 0.0, getattr(self.cfg.hand, "pinky_cmc", 0.0), 0.0], device=self.device)
 
     def _start_hand(self) -> torch.Tensor | None:
+        if getattr(self, "grab", None) is not None:  # grab primitive: every episode starts with the hand open
+            return self.grab.open.expand(self.n, -1).clone()
+        return self._start_hand_posture()
+
+    def _start_hand_posture(self) -> torch.Tensor | None:
         """Hand joint angles (N, 22) at reset (`start.hand_posture`): the claw with a random aperture per world, the
         explorer's pre-pinch, or None (open hand)."""
         start, posture = self.cfg.start, getattr(self.cfg.start, "hand_posture", "open")
@@ -529,13 +552,20 @@ class BinEnv:
                 self.slot_valid = torch.where(u3, st["valid"], self.slot_valid)
                 pose = torch.where(u3[..., None], st["pose"], pose)
                 arm = torch.where(u3, st["arm"], self.q_home[:N_ARM] if arm is None else arm)
-                hand = torch.where(u3, st["hand"], self.q_home[N_ARM:] if hand is None else hand)
+                if self.grab is None:  # the grab primitive starts open, from a pregrasp too
+                    hand = torch.where(u3, st["hand"], self.q_home[N_ARM:] if hand is None else hand)
             self.from_pregrasp = torch.where(mask, use, self.from_pregrasp)
         self._set(mask, pose, arm, hand)
         n_act = self.slot_valid.sum(1)
         tgt = (torch.rand(self.n, generator=self.gen, device=self.device) * n_act).long().clamp(max=self.k - 1)
         self.target = torch.where(mask, tgt, self.target)
         self.t = torch.where(mask, 0, self.t)
+        pg_steps = round(getattr(self.cfg.start, "pregrasp_timeout", self.cfg.timeout) / (self.cfg.timestep *
+                                                                                         self.cfg.substeps))
+        self.ep_limit = torch.where(mask, torch.where(self.from_pregrasp, min(pg_steps, self.max_steps),
+                                                      self.max_steps), self.ep_limit)
+        if self.grab is not None:
+            self.grab.reset(mask)
         self.held = torch.where(mask[:, None], 0, self.held)
         if self.task:
             self.task.reset(mask)
@@ -598,7 +628,7 @@ class BinEnv:
             "wrong_pick": (held & ~is_tgt).any(1),
             "dropped": new_off.any(1),
             "target_dropped": off[rows, tgt],
-            "timeout": self.t >= self.max_steps,
+            "timeout": self.t >= self.ep_limit,
             "n_objects": valid.sum(1),
             "height": height * valid,  # (N, K) lowest point of each object above the table, m
             "priv": priv.flatten(1),

@@ -49,6 +49,7 @@ start:                         # hand start pose per episode, drawn per world at
     noise: 0.02                # rad, Gaussian noise on a pregrasp state's hand joints (not the arm: 0.8 m lever)
     max_table_depth: 0.002     # m: reject states whose hand presses deeper into the table
     max_object_depth: 0.005    # m: ... or into an object
+  pregrasp_timeout: 15.0       # s: episode length of pregrasp starts (the normal `timeout` for the others)
   hand_posture: open           # hand at reset: open (all hand joints at 0) | claw (below) | pinch (explorer.grasp_pre
                                # x explorer.close: the posture of the explorer's tilted pinch)
   claw:                        # pre-grasp claw: thumb rotated into opposition, its pad facing the index / middle pads
@@ -66,6 +67,17 @@ hand:
                                # command, targets kept equal), finger abduction and the pinky's palm joint pinned at 0
                                # (control/coupling.py); the thumb keeps its own joints
   pinky_cmc: 0.0               # rad: the pinned target of the pinky's palm joint under coupling
+  mode: joints                 # joints: the policy's 28 joint increments | grab: whole-hand grab primitive
+                               # (control/grab.py; the grip rate is the mean of the action's flexion components)
+  grab:
+    open: [0.9, -0.3, 0.2, 0.0, 0.1,  0.2, 0.0, 0.1, 0.1,  0.2, 0.0, 0.1, 0.1,  0.2, 0.0, 0.1, 0.1,
+           0.0, 0.2, 0.0, 0.1, 0.1]   # the explorer's open hand
+    closed: [1.2, -0.3, 0.6, 0.0, 0.8,  1.4, 0.0, 1.5, 1.0,  1.4, 0.0, 1.5, 1.0,  1.4, 0.0, 1.5, 1.0,
+             0.0, 1.4, 0.0, 1.5, 1.0]  # fist: fingertips 1.6-2.0 cm from the palm, thumb 2 cm across the fingers
+    rate: 0.05                 # grip change per control step at a full +1 command (1 s open -> closed)
+    touch_force: 1.0           # N: a digit with this much object contact force is blocked
+    stall: 0.3                 # rad: ... or lagging its desired joints by this much in the closing direction
+    squeeze_lead: 0.15         # rad: a blocked digit's targets lead its joints by at most this (the squeeze)
 arm_step: 0.03                 # max arm joint-target change per control step, rad (0.6 rad/s)
 hand_step: 0.041667            # max hand joint-target change per control step, rad (1/24, as in Sharpa's RL code)
 max_lead: [0.15, 0.4]          # max |target - measured| for [arm, hand] joints, rad
@@ -205,6 +217,7 @@ collect:                       # task collect: per-step weights, sense < lift < 
                                # finger's distal segments (pad or hull), one on its pad, normals >= relaxed_angle
     angle: 120.0               # deg: least angle between the two pads' outward object normals
     relaxed_angle: 100.0       # deg: the same for the relaxed level
+    grab_angle: 100.0          # deg: level grab - two of thumb / fingers / palm pushing this far apart (held tight)
     thumb: true                # one of the two pads is the thumb's (adjacent fingers' pads face the same way)
     q_low: 0.15                # lift reward factor of a carried object that is not pad-clamped (1.0 when clamped)
     w_step: 0.0                # per step while an object is pad-clamped but not carried (on the table) ...
@@ -220,6 +233,12 @@ collect:                       # task collect: per-step weights, sense < lift < 
     w_oppose: 0.0              # (<= 0) per m the thumb pad is farther than gap0 from the index-middle pad centroid
     gap0: 0.12                 # m: the claw's nominal (wide) gap
   thumb_point_scale: 1.0       # novel touch: a surface point first felt by the thumb pad counts this many times
+  w_idle: 0.0                  # (<= 0) per step with the tcp > 15 cm above the table and no pad reading
+  w_first_touch: 0.0           # once per normal-start episode at the first fingertip-pad touch of an object
+  grab_contact:                # grab primitive: closing on something rather than on air
+    w: 0.0                     # per step while the grip exceeds min_grip and >= 2 digits touch one object ...
+    budget: 1.0                # ... at most this many s per episode
+    min_grip: 0.3
   shake:                       # force pulses on a carried object during the hold (envs/clamp.py)
     enabled: false
     scale: [0.5, 1.5]          # pulse magnitude, x the object's weight (uniform)

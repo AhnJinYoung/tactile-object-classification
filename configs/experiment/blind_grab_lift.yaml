@@ -1,0 +1,43 @@
+# @package _global_
+# v11: the hand GRABS (user, 2026-12-02): a whole-hand grab primitive closes all five digits along a fixed synergy
+# (envs: hand.mode grab, control/grab.py); each digit stops when the object blocks it and then squeezes with a
+# bounded lead. The policy moves the arm (6 joint increments) and sets the grip rate (the mean of its hand flexion
+# commands; the other hand components are ignored), so earlier weights load. Held tight = two of thumb / fingers /
+# palm push on the object from sides >= 100 deg apart; it pays the full lift and the success (2 s at 10 cm under the
+# shake). Reverse curriculum: 70 % pregrasp starts (open hand over an object), annealed to 15 % at 60 % of the run,
+# with a 4 s timeout. Searching stays worth it (v10's search collapsed): no wedge-end terminal, an idle cost and a
+# first-touch bonus for normal starts. Blind policy; 500 M steps (the user's cap).
+defaults:
+  - override /policy: blind
+  - override /train: collector
+name: blind_grab_lift
+version: v11
+description: v11 blind grab - whole-hand grab primitive, held-tight clamp, pregrasp curriculum with 4 s episodes.
+init_from: runs/<v10 run>/ckpt/latest.pt   # v10's newest weights (latest.pt or last.pt): set at launch
+policy: {init_log_std: -1.0, reset_log_std: -1.0}   # a fresh, small action noise
+env:
+  task: collect
+  start:
+    random: true
+    tilt_prob: 0.5
+    pregrasp: {enabled: true, steps: 200, capture: pre, p_start: 0.7, p_end: 0.15, anneal: 0.6, noise: 0.0}
+    pregrasp_timeout: 4.0
+  hand: {mode: grab, coupling: none}
+  contact: stiff
+  arm_force_limit: 40.0
+  stagger_start: true
+  pad_force_clip: 30.0
+  render: {field: {enabled: false}}
+  collect: {sense_mode: novel, w_new_point: 0.03, w_new_object: 0.2, w_new_cell: 0.0, w_grab: 0.0, w_lift: 5.0,
+            lift_mode: carried, lift_shape: sqrt, carried_steps: 2, carried_clearance: 0.003, lift_height: 0.10,
+            hold_time: 2.0, w_success: 0.0, w_reach: 0.0, w_overforce: -0.02, pad_force_limit: 30.0,
+            link_force_limit: 50.0,
+            clamp: {enabled: true, level: grab, grab_angle: 100.0, angle: 120.0, thumb: true, q_low: 0.15,
+                    w_step: 0.0, budget: 1.0, success: true, carry_budget: 1.0, wedge_timeout: null},
+            thumb: {w_touch: 0.0, touch_budget: 1.0, w_pinch: 0.0, pinch_budget: 1.0, w_oppose: 0.0, gap0: 0.12},
+            grab_contact: {w: 0.2, budget: 1.0, min_grip: 0.3}, w_idle: -0.02, w_first_touch: 0.5,
+            thumb_point_scale: 3.0,
+            shake: {enabled: true, scale: [0.5, 1.5], period: 0.2, min_height: 0.05}}
+viz_every: 24
+ckpt_every: 96
+ckpt_latest_every: 10

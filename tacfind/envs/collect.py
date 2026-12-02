@@ -39,7 +39,7 @@ value, like the time-out), so ending an episode early by succeeding never costs 
 
 import torch
 
-from tacfind.envs.clamp import Shake, pad_clamp, relaxed_clamp, tip_contacts
+from tacfind.envs.clamp import Shake, held_tight, pad_clamp, part_contacts, relaxed_clamp, tip_contacts
 from tacfind.envs.grab import Grab
 from tacfind.envs.novelty import Novelty
 
@@ -63,7 +63,7 @@ class CollectTask:
         steps = lambda sec: None if sec is None else max(1, round(sec / dt))  # noqa: E731
         self.sense_cap = steps(getattr(c, "sense_budget", None))
         self.ladder_cap = steps(getattr(c, "ladder_budget", None))
-        self.paid = {k: z(env.n) for k in ("sense", "multi", "oppose", "clamp", "thumb", "pinch", "carry")}
+        self.paid = {k: z(env.n) for k in ("sense", "multi", "oppose", "clamp", "thumb", "pinch", "carry", "grab")}
         cl, sh = getattr(c, "clamp", None), getattr(c, "shake", None)
         self.clamp = cl if cl is not None and cl.enabled else None  # tight grasp (clamp.py); off: old behaviour
         self.clamp_cap = steps(cl.budget) if self.clamp else None
@@ -72,9 +72,13 @@ class CollectTask:
         self.wedge = z(env.n)  # consecutive steps carrying without a clamp
         self.shake = Shake(env, sh) if sh is not None and sh.enabled else None
         self.thumb = getattr(c, "thumb", None)  # thumb ladder and posture regulariser (all weights 0: off)
+        gc = getattr(c, "grab_contact", None)  # grab primitive: closing on something rather than on air
+        self.grab_contact = gc if gc is not None and gc.w else None
+        self.grab_cap = steps(gc.budget) if self.grab_contact else None
         th = self.thumb
         self.thumb_cap = (steps(th.touch_budget), steps(th.pinch_budget)) if th is not None else (None, None)
         self.dt, self.touched = dt, torch.zeros(env.n, dtype=torch.bool, device=env.device)  # first-touch metric
+        self.prev_grip = torch.zeros(env.n, device=env.device)  # grab primitive: grip of the previous step
         self.novel = getattr(c, "sense_mode", "per_step") == "novel"
         self.novelty = Novelty(env)
         self.obj_episodes, self.obj_success = z(len(env.clouds)), z(len(env.clouds))  # per library object, see `count`
@@ -90,6 +94,7 @@ class CollectTask:
         """Clear the counters of the worlds in `mask` (N,) at their episode start."""
         self.grab.reset(mask)
         self.touched &= ~mask
+        self.prev_grip = torch.where(mask, 0.0, self.prev_grip)
         self.wedge = torch.where(mask, 0, self.wedge)
         if self.shake:
             self.env.xfrc_shake.mul_((~mask)[:, None, None])
@@ -148,7 +153,13 @@ class CollectTask:
             terms["r/new_object"] = c.w_new_object * nov["new_objects"].float()
         if getattr(c, "w_new_cell", 0.0):
             terms["r/new_cell"] = c.w_new_cell * nov["new_cells"].float()
-        terms |= self._ladder(touch, up, clamp)
+        terms |= self._ladder(touch, up, clamp) | self._search(r, sense)
+        if self.grab_contact:  # grip > min_grip with >= 2 digits on one object, at most `budget` s per episode
+            gc, env = self.grab_contact, self.env
+            dig, _ = part_contacts(env.sim.contacts(), env.digit_of_geom, 5, env.tactile.obj_of_geom, env.obj_slot,
+                                   env.k)
+            on = (env.grab.s > gc.min_grip) & ((dig.sum(1) >= 2) & env.slot_valid).any(1)
+            terms["r/grab_contact"] = gc.w * self._budget("grab", on, self.grab_cap).float()
         if getattr(c, "w_success", 0.0):
             terms["r/success"] = c.w_success * success.float()
         reach = {}
@@ -174,6 +185,11 @@ class CollectTask:
         if self.carry_cap:
             episode["ep/carry_budget_used"] = self.paid["carry"].float() / self.carry_cap * done
         counts_extra = {"c/wedge_end": wedge_end.float(), "c/lift_clamped_strict": (up & strict).any(1).float()}
+        if getattr(env, "grab", None) is not None:  # grab primitive: grip, squeeze force of the touching digits
+            f = env.grab_force
+            on = f > env.grab.touch
+            metrics |= {"m/grip_mean": env.grab.s, "m/digit_force_mean": (f * on).sum(1) / on.sum(1).clamp(min=1),
+                        "m/digit_force_over_30n": (f > 30).float().mean(1)}
         flags = {"terminal": terminal, "sense": sense, "grab": held.any(1), "success": success, "lifted": lifted}
         metrics |= {f"m/held_{m}_frac": v.any(1).float() for m, v in modes.items()}  # every mode, for comparison
         metrics["m/lifted_frac"] = up.any(1).float()
@@ -205,6 +221,22 @@ class CollectTask:
             out["r/thumb_pose"] = th.w_oppose * (d - th.gap0).clamp(min=0)
         return out
 
+    def _idle(self, r: dict) -> torch.Tensor:
+        """(N,) bool: the tcp is more than 15 cm above the table and no pad reads anything."""
+        env = self.env
+        return (env.sim.site_xpos[:, env.tcp_site, 2] - env.table_z > 0.15) & ~r["valid"].any(1)
+
+    def _search(self, r: dict, sense: torch.Tensor) -> dict:
+        """Search protection: `w_idle` (<= 0) per idle step; `w_first_touch` once per normal-start episode (not a
+        pregrasp start) at the first fingertip-pad touch of an object."""
+        c, env, out = self.c, self.env, {}
+        if getattr(c, "w_idle", 0.0):
+            out["r/idle"] = c.w_idle * self._idle(r).float()
+        if getattr(c, "w_first_touch", 0.0):
+            first = sense & ~self.touched & ~env.from_pregrasp  # `touched` is updated in `_counts`
+            out["r/first_touch"] = c.w_first_touch * first.float()
+        return out
+
     def _thumb_metrics(self, r: dict, touch: torch.Tensor) -> dict:
         """Per step: thumb pad on an object, thumb + another pad on one object, and idle (tcp more than 15 cm above
         the table with no pad reading)."""
@@ -212,8 +244,7 @@ class CollectTask:
         out = {"m/thumb_touch_frac": (touch[:, 0] & valid).any(1).float(),
                "m/pinch_frac": (touch[:, 0] & touch[:, 1:].any(1) & valid).any(1).float()}
         if hasattr(env, "sim"):
-            high = env.sim.site_xpos[:, env.tcp_site, 2] - env.table_z > 0.15
-            out["m/idle_frac"] = (high & ~r["valid"].any(1)).float()
+            out["m/idle_frac"] = self._idle(r).float()
         return out
 
     def _counts(self, sense: torch.Tensor, up: torch.Tensor, clamp: torch.Tensor, hold_prev: torch.Tensor,
@@ -224,7 +255,14 @@ class CollectTask:
         self.touched |= sense
         t = env.t.float() * self.dt
         broken = (hold_prev > 0) & (self.hold == 0) & ~done_k  # the hold condition broke before hold_time: a drop
-        return {"c/first_touch": first.float(), "c/first_touch_s": t * first, "c/first_touch_5s": (first & (t <= 5.0))
+        search = ~env.from_pregrasp if hasattr(env, "from_pregrasp") else torch.ones_like(first)
+        out = {"c/first_touch_search": (first & search).float(), "c/first_touch_s_search": t * (first & search),
+               "c/first_touch_5s_search": (first & search & (t <= 5.0)).float()}
+        if getattr(env, "grab", None) is not None:  # grab attempts: the grip crossing 0.3 upward
+            s = env.grab.s
+            out["c/grab_attempt_search"] = ((s > 0.3) & (self.prev_grip <= 0.3) & search).float()
+            self.prev_grip = s.clone()
+        return out | {"c/first_touch": first.float(), "c/first_touch_s": t * first, "c/first_touch_5s": (first & (t <= 5.0))
                 .float(), "c/lift_steps": up.any(1).float(), "c/lift_clamped": (up & clamp).any(1).float(),
                 "c/hold_start": ((hold_prev == 0) & (self.hold == 1)).sum(1).float(),
                 "c/hold_done": done_k.any(1).float(), "c/hold_drop": broken.sum(1).float()}
@@ -235,7 +273,12 @@ class CollectTask:
         cl, env = self.clamp, self.env
         normal = r.get("normal_base", torch.zeros(*touch.shape[:2], 3, device=h.device))
         strict = pad_clamp(touch, normal, cl.angle if cl else 120.0, cl.thumb if cl else True) & env.slot_valid
-        if not (cl and getattr(cl, "level", "strict") == "relaxed"):
+        level = getattr(cl, "level", "strict") if cl else "strict"
+        if level == "grab":  # whole-hand grab: two of thumb / fingers / palm squeeze from opposing sides
+            touch_g, normal_g = part_contacts(env.sim.contacts(), env.group_of_geom, 3, env.tactile.obj_of_geom,
+                                              env.obj_slot, env.k)
+            return strict, held_tight(touch_g, normal_g, cl.grab_angle) & env.slot_valid
+        if level != "relaxed":
             return strict, strict
         t = env.tactile
         relaxed = relaxed_clamp(*tip_contacts(env.sim.contacts(), t.tip_of_geom, t.pad_geom, t.obj_of_geom,

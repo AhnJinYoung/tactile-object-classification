@@ -15,23 +15,22 @@ _Updated after every change or finished experiment. Last update: 2026-12-01._
 
 ### Previous work done
 
-- **What:** v10 built and launched: `+experiment=blind_pinch_lift` targets the tilted thumb-index/middle pinch
-  (the top-down claw of v9 is dropped). New: a pregrasp start bank (`tacfind/envs/pregrasp.py`, reverse curriculum:
-  the scripted explorer's tilted pinch is run at start-up and the state of its first close step with the thumb pad
-  and another pad on the object is kept; episodes start there with probability 0.7, annealed to 0.15 at 60 % of the
-  run); pre-pinch starts with the tilted wrist in half of them (`start.tilt_prob`, the explorer's tilted IK lattice,
-  99.5 % of its points reachable); `clamp.level: relaxed` (thumb and another fingertip segment, one on its pad,
-  normals >= 100 deg; the strict pad clamp logged as `rollout/clamp_strict_frac`); finger coupling kept (pinky palm
-  joint pinned at 0); thumb posture penalty off; success logged by start kind (`rollout/success_pregrasp`,
-  `success_search`, `p_pregrasp`).
-- **Why:** v9 never touched objects with the thumb; a scripted check showed the top-down claw almost never clamps
-  while the tilted pinch does.
-- **Results** (measured): scripted tilted pinch with coupling active, 5 trials each, 2 s shake: Rubik's cube 5/5,
-  tuna can 5/5, mug 3/5, banana 2/5, dice / large marker / bleach bottle 0/5, with the strict and the relaxed clamp
-  alike. Pregrasp bank per worker about 3,650 states from 3,650 candidates in 92 s (a few rejected for a contact
-  deeper than 5 mm or a moved object), all 40 training objects covered (52-125 states each). Dry run (all starts
-  pregrasp): no bad worlds or NaN; thumb on an object 2.3 % of steps at the start (v9: 0.03 %), clamp share of
-  lifted steps 15-49 % (strict 11-37 %), success 0 in 10 iterations.
+- **What:** v11 built (not launched): `+experiment=blind_grab_lift`, the explicit whole-hand GRAB the user asked
+  for. `env.hand.mode: grab` (`tacfind/control/grab.py`): one grip coordinate s per world drives all five digits
+  from the open hand to a fist (fingertips 1.6-2.0 cm from the palm, thumb 2 cm across the fingers, no self
+  penetration); a digit stops when an object blocks it (contact force over 1 N, or lagging 0.3 rad) and then squeezes
+  with its targets at most 0.15 rad ahead of its joints; the others keep closing; opening always works. The policy
+  keeps its 28 joint increments (weights load): the grip rate is the mean of its flexion commands. Held tight
+  (`clamp.level: grab`): two of thumb / fingers / palm push on the object from sides >= 100 deg apart. Search
+  protection after v10's collapse: no wedge-end terminal, idle cost, first-touch bonus; pregrasp starts get a 4 s
+  timeout. New diagnostic `python -m tacfind.diagnostics.grab_check`.
+- **Why:** the user wants the hand to grab explicitly: bend the four fingers and the thumb toward the palm until the
+  object is held tight.
+- **Results** (measured, scripted grab, CPU, 5 trials per object and approach, 2 s shake): held in at least one
+  trial for 13 of 40 objects, in >= 3 of 5 for 4 (mug 5/5, tomato soup can 4/5, potted meat can 4/5, h_cups 3/5);
+  27 objects never (flat, tiny, long thin and heavy ones, also the tuna can and most fruit); the side
+  approach never worked, the tilted and palm-down approaches did. This is a lower bound from a simple scripted
+  controller, not a property of the hand alone.
 
 ### Ongoing
 
@@ -62,7 +61,9 @@ page's Reports tab.
 <!-- runs:begin (generated from docs/report/runs.yaml) -->
 | Version | Name | Date | Reward | Physics | Env steps | Status | Outcome |
 |---|---|---|---|---|---|---|---|
-| v9 | blind claw, thumb ladder | 2026-12-02 | new_point, new_object, lift, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 53.5 M | running | Running (4 H100, 4096 worlds each, 954 iterations = 500 M env steps), initialised from the v8 weights at 101 M steps. |
+| v11 | blind grab primitive | 2026-12-02 |  |  | n/a | planned |  |
+| v10 | blind pinch, pregrasp curriculum | 2026-12-02 | new_point, new_object, lift, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 105.4 M | running | Running (4 H100, 4096 worlds each, 954 iterations = 500 M env steps). |
+| v9 | blind claw, thumb ladder | 2026-12-02 | new_point, new_object, lift, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 53.5 M | stopped | Stopped at 101 M env steps. The claw start and the thumb ladder did not change the wedge grasp - the hand left the claw at once and wedged objects between straight fingers; thumb contact 0.03 % of steps, clamp share 0, success 0. A scripted check then showed the top-down claw almost never clamps, while the tilted pinch does. |
 | v8 | blind clamp, shaken hold | 2026-12-02 | new_point, new_object, lift, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 51.4 M | stopped | Stopped at 101 M env steps. The thumb-against-finger clamp was never discovered (clamp share of lifted steps 0.00003, success 0); the wedge grasp between straight fingers persisted. Gains kept for v9 are first touch within 5 s in 84 % of episodes, and pad readings above 50 N down to 1.2 %. |
 | v7 | structured blind, touch + lift | 2026-12-01 | new_point, new_object, lift | contacts stiff; arm force limit 40.0 N; staggered starts yes | 1000.3 M | done | Finished at 1.0 B env steps. Lift success 78 % of episodes at the end (v6 84 %); gentler contact (6 % of pad readings above 50 N, v6 8 %); the belief error only fell from 0.31 to 0.22, the gate stayed near 59 % grasp / 28 % search / 14 % lift; the thumb pad pinch is never used. |
 | v6 | blind, touch + lift | 2026-12-01 | new_point, new_object, lift | contacts stiff; arm force limit 40.0 N; staggered starts yes | 1000.3 M | done | Finished at 1.0 B env steps. Blind lift success about 84 % of episodes over the last 20 iterations and still rising, 40 of 40 objects lifted; about 21 % of pad readings above 30 N; the thumb pad pinch is never used. |
