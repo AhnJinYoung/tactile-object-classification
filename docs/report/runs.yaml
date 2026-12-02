@@ -103,7 +103,7 @@
     of it; 0.3 per step for a pad clamp still on the table (at most 1 s per episode); success needs the clamp at
     >= 10 cm for 2 s while force pulses of 0.5-1.5 x the object's weight hit the carried object every 0.2 s; -0.02 per
     N above 30 N per pad and above 50 N on other hand links; observed pad force clipped at 30 N. Commit 371915b.
-  outcome: Stopped at 101 M env steps. The thumb-against-finger clamp was never discovered (clamp share of lifted steps 0.00003, success 0); the wedge grasp between straight fingers persisted. Gains kept for v9: first touch within 5 s in 84 % of episodes, pad readings above 50 N down to 1.2 %.
+  outcome: Stopped at 101 M env steps. The thumb-against-finger clamp was never discovered (clamp share of lifted steps 0.00003, success 0); the wedge grasp between straight fingers persisted. Gains kept for v9 are first touch within 5 s in 84 % of episodes, and pad readings above 50 N down to 1.2 %.
   hf: napalna/tactile-v8-blind-clamp-lift
 
 - version: v9
