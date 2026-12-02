@@ -22,10 +22,11 @@ from tacfind.train import dist
 from tacfind.train.checkpoint import load_resume, save_state
 from tacfind.train.logger import RunLogger, gpu_mem_gb, rates, to_floats
 from tacfind.train.losses import chamfer_loss, confidence_loss, contrastive_loss, ppo_loss, uniformity_loss
+from tacfind.train.metrics import object_share, perception_metrics, scene_mask
 from tacfind.train import structured_loss as aux_loss
 from tacfind.train.rollout import END_FIELDS, Rollout, future_flag, gae
 from tacfind.train.stages import Stage, matcher_inputs, overlaps, parse_stages
-from tacfind.train.viz import PER_OBJECT, Clip, plot_curves, plot_per_object
+from tacfind.train.viz import BARS, DATA_OBJECT, PER_OBJECT, Clip, plot_curves, plot_per_object
 
 PERCEPTION = ("contrastive", "confidence", "chamfer")
 
@@ -69,11 +70,8 @@ class Trainer:
         self.resumed = load_resume(cfg.resume, self.dev) if cfg.resume else None  # pause / resume, checkpoint.py
         if self.resumed:
             self.model.load_state_dict(self.resumed["model"])
-        elif cfg.init_from:  # all weights (policy, touch encoder, ...); the optimiser starts fresh in run_stage
-            self.model.load_state_dict(load_checkpoint(cfg.init_from, self.dev)["model"])
-            if cfg.policy.get("reset_log_std") is not None:  # a fresh, smaller action noise for the new task
-                with torch.no_grad():
-                    self.model.policy.log_std.fill_(cfg.policy.reset_log_std)
+        elif cfg.init_from:  # weights (all, or the `init_only` modules); the optimiser starts fresh in run_stage
+            self._init_weights(load_checkpoint(cfg.init_from, self.dev)["model"], cfg.get("init_only"))
         if self.world > 1:
             dist.broadcast_module(self.model)
         # contrastive library = this split's objects only: held-out shapes are never seen in training
@@ -89,6 +87,7 @@ class Trainer:
             if logger:
                 logger.write_summary(pregrasp_bank=stats)
         self.buf = Rollout(self.N, self.T, self.H, len(env.clouds), self.dev)
+        self.contact_steps = torch.zeros(self.N, dtype=torch.long, device=self.dev)  # steps with a touch, this episode
         self.structured = hasattr(self.model.policy, "env_action")  # policy=structured: aux losses, mapped actions
         self.teacher = None
         if self.structured and cfg.policy.distill:
@@ -101,17 +100,33 @@ class Trainer:
         self.env_steps, self.clip, self.deterministic, self.recompute = 0, None, False, (True, True)
         self.env_steps = self.resumed["env_steps"] if self.resumed else 0
         self.augment = cfg.loss.augment_rotate  # off in evaluation
-        self.live = None
+        self.live, self.probe = None, None
         if cfg.live_port is not None:  # spectate world viz_world in the browser (see tacfind/viz/live.py)
             from tacfind.viz.live import LiveViewer
             self.live = LiveViewer(env, ("training",), cfg.live_port, title=f"tacfind {cfg.name}").start()
             self.live._perturb = lambda world: None  # browser pushes never reach the training worlds
             self.live.bridge.cmd.world = cfg.viz_world
             print(f"live view: http://localhost:{self.live.port}/ (spectating only; tunnel the port)", flush=True)
+        if cfg.get("heldout_probe") and cfg.heldout_probe.every:  # held-out-object worlds scored now and then
+            from tacfind.train.probe import HeldoutProbe
+            self.probe = HeldoutProbe(self, cfg.heldout_probe)
         gpu = torch.cuda.get_device_name(self.dev) if self.dev.type == "cuda" else None
         if logger:
             logger.write_summary(device=str(self.dev), gpu_name=gpu, n_envs=self.N, workers=self.world,
                                  n_envs_total=self.N * self.world, params=self.model.param_counts())
+
+    def _init_weights(self, state: dict, only: list[str] | None) -> None:
+        """Load `init_from` weights: all of them (strict), or only the sub-modules named in `only` (dotted names; e.g.
+        a frozen pretrained actor, while the other modules start fresh)."""
+        if only:
+            state = {k: v for k, v in state.items() if any(k.startswith(f"{m}.") for m in only)}
+            missing = self.model.load_state_dict(state, strict=False).missing_keys
+            assert not [k for k in missing if any(k.startswith(f"{m}.") for m in only)], "init_only: missing weights"
+        else:
+            self.model.load_state_dict(state)
+        if self.cfg.policy.get("reset_log_std") is not None:  # a fresh, smaller action noise for the new task
+            with torch.no_grad():
+                self.model.policy.log_std.fill_(self.cfg.policy.reset_log_std)
 
     # ------------------------------------------------------------------------------------------------ stages --
     def run(self) -> None:
@@ -159,6 +174,8 @@ class Trainer:
             roll = self.collect(stage, it)
             t1 = time.time()
             upd = self.update(stage, opt, params)
+            if self.probe and self.perceives(stage) and (it % self.probe.every == 0 or it == stage.iters - 1):
+                upd |= self.probe.run(self, stage, it)  # every worker: the metrics are reduced in _log
             self.env_steps += self.N * self.T * self.world  # global env steps
             self.done_iter = it
             if it % cfg.log_every == 0 or it == stage.iters - 1:  # every worker: the metrics are reduced
@@ -181,11 +198,16 @@ class Trainer:
             self.save("last", stage, stage.iters - 1)
             self._plot()
 
+    @staticmethod
+    def perceives(stage: Stage) -> bool:
+        """The stage trains perception (contrastive, confidence or chamfer loss)."""
+        return any(k in stage.loss for k in PERCEPTION)
+
     def _plot(self) -> None:
-        """figures/curves.png, and figures/lift_per_object.png in the collect task."""
+        """figures/curves.png, and the per-object bar charts that have data (lift success, touched-window shares)."""
         plot_curves(self.log.records, self.log.dir / "figures" / "curves.png")
-        if self.env.task:
-            plot_per_object(self.log.records, self.log.dir / "figures" / "lift_per_object.png")
+        for prefix, (name, _) in BARS.items():
+            plot_per_object(self.log.records, self.log.dir / "figures" / name, prefix)
 
     def close(self) -> None:
         """Stop the live viewer and the cpu backend's threads; leave the worker group."""
@@ -237,11 +259,13 @@ class Trainer:
         if info is None:  # after env.reset every world is at its first step: shape-only placeholders, masked below
             info = {"tip_obj": obs["pts_valid"].long(), "conf_gt": obs["first"].float(),
                     "priv": torch.zeros(self.N, self.env.spec.priv_dim, device=self.dev)}
-        keep = ~obs["first"]
+        keep, env = ~obs["first"], self.env
+        self.contact_steps = self.contact_steps * keep + obs["pts_valid"].any(1)
         self.buf.add_obs(k, o=obs["o"], pts=obs["pts"], valid=obs["pts_valid"], first=obs["first"],
                          target=obs["target"], obj=torch.where(keep[:, None], info["tip_obj"], -1).long(),
                          conf_gt=(info["conf_gt"] * keep).float(), priv=(info["priv"] * keep[:, None]).float(),
-                         **self._end_fields(obs))
+                         scene=torch.where(env.slot_valid, env.lib_of(env.active), -1),
+                         contact_s=self.contact_steps * (env.cfg.timestep * env.cfg.substeps), **self._end_fields(obs))
 
     @staticmethod
     def _end_fields(obs: dict) -> dict:
@@ -280,7 +304,7 @@ class Trainer:
         env, H, policy = self.env, self.H, stage.actor == "policy"
         self.model.eval()
         self.buf.advance()
-        code = self.model.encode_target(self.clouds) if (policy or self.clip) and not self.model.blind else None
+        code = self.model.encode_target(self.clouds) if (policy and not self.model.blind) or self.clip else None
         s = {k: torch.zeros((), device=self.dev) for k in ("episodes", "ret", "ret2", "success", "wrong", "len",
                                                            "contact", "touch_target", "bad")}
         out = {}
@@ -314,7 +338,7 @@ class Trainer:
             for k in [k for k in info if k.startswith(("ep/", "c/"))]:  # per finished episode / event counts
                 s[k] = s.get(k, 0.0) + info[k].float().sum()
             self.ep_ret, self.ep_len = self.ep_ret * ~done, self.ep_len * ~done
-        if policy:
+        if "ppo" in stage.loss:  # the bootstrap value of GAE
             self.last_value = self._act_all(self.T, code)["value"]
         if self.dev.type == "cuda":
             torch.cuda.synchronize(self.dev)  # honest rollout timing
@@ -343,8 +367,25 @@ class Trainer:
                          + f"  reward {float(last['reward'][i]):.3f}  grab {bool(last['grab'][i])}")
             lines.append(f"q {float(last['q'][i]):.2f}  clamp {bool(last['clamp'][i])}  hold "  # how it is held
                          f"{float(last['hold_s'][i]):.2f} s  shake {float(last['shake_n'][i]):.1f} N")  # (clamp.py)
+        if self.perceives(stage):  # stages 1-2: what the matcher makes of this world's touch window
+            b_hat, top1, touched_w = self._inspect(t, i, code)
+            b = float(self.buf.pos["conf_gt"][t + self.H - 1, i])
+            bars = bars | {"b label": b, "b_hat": b_hat}
+            lines.append(f"confidence b_hat {b_hat:.2f}  label b {b:.2f}  touched {touched_w}  top-1 {top1}")
         if self.clip.add(bars, lines):
             self._finish_clip()
+
+    @torch.no_grad()
+    def _inspect(self, t: int, i: int, code) -> tuple[float, str, str]:
+        """World i's window at step t through the matcher: confidence, top-1 library object, touched object (names)."""
+        w = self.buf.window(torch.tensor([t], device=self.dev), torch.tensor([i], device=self.dev))
+        z = self.model.touch_encoder(w["obs_hist"], w["hist_mask"])
+        m = self.model.matcher(z, w["touch_pts"], w["touch_mask"], code[self.lib_pos[w["target"]]])
+        top1 = int((torch.nn.functional.normalize(m["e_touch"], dim=-1)
+                    @ torch.nn.functional.normalize(code.z, dim=-1).T).argmax(1))
+        touched, names = int(w["touched"][0]), [o.family for o in self.env.split_objects]
+        return (float(torch.sigmoid(m["conf_logit"][0])), names[top1],
+                names[int(self.lib_pos[touched])] if touched >= 0 else "-")
 
     def _finish_clip(self) -> None:
         if self.clip and (path := self.clip.save()):
@@ -354,7 +395,7 @@ class Trainer:
     # ----------------------------------------------------------------------------------------------- update --
     def update(self, stage: Stage, opt: torch.optim.Optimizer, params: list) -> dict:
         """Epochs of minibatch steps on the rollout; PPO stops early when the epoch's mean KL exceeds target_kl."""
-        cfg, N, policy = self.cfg, self.N, stage.actor == "policy"
+        cfg, N, policy = self.cfg, self.N, "ppo" in stage.loss  # a frozen policy may act without being trained
         adv = ret = None
         if policy:
             st = self.buf.step
@@ -370,18 +411,21 @@ class Trainer:
         pool = has_contact.nonzero()[:, 0] if stage.contact_only else torch.arange(self.T * N, device=self.dev)
         pool = pool if len(pool) else torch.arange(self.T * N, device=self.dev)  # no contact at all: keep uniform
         pool = pool[~self.buf.step["bad"].flatten()[pool]] if "bad" in self.buf.step else pool  # broken-physics steps
-        assert self.world == 1 or not stage.contact_only, "contact-only stages differ in minibatch count per worker"
-        # the minibatch count follows the full rollout, so every worker makes the same number of gradient all-reduces
-        n_mb = math.ceil((len(pool) if stage.contact_only else self.T * N) / stage.batch_size)
+        # every worker makes the same number of gradient all-reduces: the minibatch count follows the full rollout, or
+        # the largest contact pool over the workers (smaller pools make smaller minibatches)
+        size = dist.all_max(len(pool), self.world) if stage.contact_only else self.T * N
+        n_mb = math.ceil(size / stage.batch_size)
         terms_all = defaultdict(list)
         for epoch in range(stage.epochs):
             mbs = pool[torch.randperm(len(pool), device=self.dev)].tensor_split(n_mb)
             for mb in mbs:
                 t, n = mb // N, mb % N
-                total, terms = self.losses(stage, t, n, adv[t, n] if policy else None, ret[t, n] if policy else None)
+                total, terms = self.losses(stage, t, n, adv[t, n] if policy else None,
+                                           ret[t, n] if policy else None) if len(mb) else (None, {})
                 opt.zero_grad(set_to_none=True)
-                if total.requires_grad:
-                    total.backward()
+                if total is None or total.requires_grad:  # None: an empty minibatch still joins the all-reduce
+                    if total is not None:
+                        total.backward()
                     if self.world > 1:
                         dist.mean_grads(params, self.world)
                     norm = torch.nn.utils.clip_grad_norm_(params, cfg.optim.max_grad_norm)
@@ -419,6 +463,18 @@ class Trainer:
             terms |= {"loss/imitate": loss, "imitate/active_frac": active.float().mean(),
                       "imitate/weight": torch.tensor(weight, device=self.dev)}
         return total, terms
+
+    def _perception_terms(self, p: Percept, w: dict, code) -> dict:
+        """Logged retrieval / confidence metrics and data coverage of a minibatch of windows (`metrics.py`)."""
+        n_lib, tok = len(self.clouds), self.model.matcher.embed.tokenizer
+        label = torch.where(w["touched"] >= 0, self.lib_pos[w["touched"].clamp(min=0)], -1)
+        n_pts = w["touch_mask"].sum(1)
+        out = perception_metrics(p.e_touch.detach(), code.z.detach(), label, scene_mask(w["scene"], self.lib_pos, n_lib),
+                                 p.conf_logit.detach(), w["touched"] == w["target"], w["contact_s"], n_pts)
+        if hasattr(tok, "max_tokens"):  # point tokenizer: tokens = valid points, capped
+            out["data/touch_tokens"] = (n_pts.clamp(max=tok.max_tokens) * (label >= 0)).sum() / (label >= 0).sum()
+        share = object_share(label, n_lib)
+        return out | {f"{DATA_OBJECT}{o.family}": share[i] for i, o in enumerate(self.env.split_objects)}
 
     def _augment(self, clouds: torch.Tensor) -> torch.Tensor:
         """Library clouds (n, P, 6), each under a random rotation when `loss.augment_rotate`."""
@@ -477,6 +533,8 @@ class Trainer:
             if self.structured:
                 aux_total, aux_terms = self._aux_losses(w, t, n, aux)
                 total, terms = total + aux_total, terms | aux_terms
+        if perception:
+            terms |= self._perception_terms(p, w, code)
         if perception or st:
             conf = p.conf.detach()
             terms |= {"conf/mae": (conf - w["conf_gt"]).abs().mean(), "conf/pred_mean": conf.mean(),

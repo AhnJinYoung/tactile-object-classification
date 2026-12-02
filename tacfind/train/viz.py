@@ -59,6 +59,10 @@ class Clip:
 
 
 PER_OBJECT = "lift_obj/"  # per-object scalars: a bar chart (`plot_per_object`), not one curve panel each
+DATA_OBJECT, HELDOUT_OBJECT = "data_obj/", "heldout_obj/"  # share of touched windows per (held-out) object
+BARS = {PER_OBJECT: ("lift_per_object.png", "lift success rate"),  # prefix -> figure file, y label
+        DATA_OBJECT: ("data_per_object.png", "share of touched windows"),
+        HELDOUT_OBJECT: ("heldout_data_per_object.png", "share of touched windows (held-out)")}
 
 
 def plot_curves(records: list[dict], path: Path) -> None:
@@ -68,7 +72,7 @@ def plot_curves(records: list[dict], path: Path) -> None:
         records: metrics.jsonl rows. path: output png.
     """
     keys = sorted({k for r in records for k, v in r.items() if "/" in k and v is not None
-                   and not k.startswith(PER_OBJECT)})
+                   and not k.startswith(tuple(BARS))})
     if not keys:
         return
     cols = min(4, len(keys))
@@ -91,24 +95,25 @@ def plot_curves(records: list[dict], path: Path) -> None:
     plt.close(fig)
 
 
-def plot_per_object(records: list[dict], path: Path, last: int = 10) -> None:
-    """Bar chart of every `lift_obj/<name>` scalar, averaged over the last `last` records that have it.
+def plot_per_object(records: list[dict], path: Path, prefix: str = PER_OBJECT, last: int = 10) -> None:
+    """Bar chart of every `<prefix><name>` scalar (`BARS`), averaged over the last `last` records that have it.
 
     Args:
-        records: metrics.jsonl rows. path: output png.
+        records: metrics.jsonl rows. path: output png. prefix: key prefix, e.g. "lift_obj/".
     """
-    keys = sorted({k for r in records for k in r if k.startswith(PER_OBJECT)})
+    keys = sorted({k for r in records for k in r if k.startswith(prefix)})
     means = {}
     for k in keys:
         vals = [r[k] for r in records if r.get(k) is not None][-last:]
-        means[k[len(PER_OBJECT):]] = sum(vals) / len(vals) if vals else 0.0
+        means[k[len(prefix):]] = sum(vals) / len(vals) if vals else 0.0
     if not means:
         return
     fig, ax = plt.subplots(figsize=(max(6.0, 0.28 * len(means)), 3.2))
     ax.bar(range(len(means)), list(means.values()))
     ax.set_xticks(range(len(means)), list(means), rotation=90, fontsize=7)
-    ax.set_ylabel("lift success rate", fontsize=8)
-    ax.set_title(f"per-object lift success (mean of the last {last} records, step {records[-1]['step']})", fontsize=9)
+    ax.set_ylabel(BARS[prefix][1], fontsize=8)
+    ax.set_title(f"per object: {BARS[prefix][1]} (mean of the last {last} records, step {records[-1]['step']})",
+                 fontsize=9)
     fig.tight_layout()
     path.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(path, dpi=90)

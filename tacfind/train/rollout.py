@@ -12,7 +12,7 @@ import torch
 from torch import Tensor
 
 
-END_FIELDS = ("apriv", "mem", "mem_valid", "grid", "jinv")  # observation fields read at the window's last step only
+END_FIELDS = ("apriv", "mem", "mem_valid", "grid", "jinv", "scene", "contact_s")  # read at the window's last step only
 
 
 class Rollout:
@@ -72,8 +72,9 @@ class Rollout:
             normal_base, force (N), age in [0, 1] (0 = now)], touch_mask (B, H*5) bool; zero where masked.
             Labels: touched (B,) library index owning most valid contacts of the window (-1 = none), conf_gt (B,),
             target (B,) library index, priv (B, priv_dim); and at step t only (None when not stored) apriv
-            (B, actor_priv_dim), mem (B, K, 13), mem_valid (B, K), grid (B, C, H, W), jinv (B, 6, 6). Masked = before
-            the episode of step t started.
+            (B, actor_priv_dim), mem (B, K, 13), mem_valid (B, K), grid (B, C, H, W), jinv (B, 6, 6), scene (B, K)
+            library index of each scene object (-1 = empty), contact_s (B,) contact time of the episode so far (s).
+            Masked = before the episode of step t started.
         """
         end = t + self.H - 1
         pos, rows = t[:, None] + torch.arange(self.H, device=self.device), n[:, None]  # (B, H)

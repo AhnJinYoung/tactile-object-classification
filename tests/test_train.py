@@ -304,3 +304,54 @@ def test_collector_preset(tmp_path):
     frame = imageio.get_reader(video).get_data(0)
     w, h = cfg.env.render.view_size
     assert frame.shape[1] == 3 * w and frame.shape[0] > h  # overview, side, hand side by side, caption below
+
+
+@pytest.mark.parametrize("preset", ["perception_points", "perception_latent"])
+def test_perception_with_frozen_actor(tmp_path, preset):
+    """Stage 1 presets: the pretrained blind policy and touch encoder (`init_only`) act frozen with their own action
+    noise; contrastive trains target encoder + matcher.embed, confidence trains matcher.confidence; retrieval,
+    confidence, coverage and held-out metrics are logged; the video caption carries the matcher's view."""
+    small = ["heldout_probe.n_envs=2", "env.start.tilt_prob=0.0"]
+    base = make_cfg(tmp_path, "+experiment=perception_points", "init_from=null", "heldout_probe.every=0")
+    source = Trainer(base, None)
+    with torch.no_grad():  # a "pretrained" checkpoint that differs from a fresh initialisation everywhere
+        for v in source.model.parameters():
+            v.add_(0.01)
+    torch.save({"model": source.model.state_dict()}, tmp_path / "pretrained.pt")
+    source.close()
+    ckpt = torch.load(tmp_path / "pretrained.pt")["model"]
+    cfg = make_cfg(tmp_path, f"+experiment={preset}", f"init_from={tmp_path / 'pretrained.pt'}", f"name={preset}",
+                   *small)
+    logger = RunLogger(cfg)
+    tr = Trainer(cfg, logger)
+    frozen = lambda k: k.startswith(("policy.", "touch_encoder."))  # noqa: E731
+    assert all(torch.equal(v, ckpt[k]) == frozen(k) for k, v in tr.model.named_parameters() if k in ckpt)
+    warm = parse_stages(cfg.train, tr.model, cfg.optim)[0]
+    warm.actor = "explorer"
+    for _ in range(25):  # explorer steps until the last window holds contacts: the policy's windows reach back to it
+        tr.collect(warm, 0)
+        if tr.buf.pos["valid"][-1].any():
+            break
+    before = snapshot(tr.model)
+    tr.run()
+    logger.close("done")
+    after = snapshot(tr.model)
+    tr.close()
+    assert not changed(before, after, "policy") and not changed(before, after, "touch_encoder")
+    assert changed(before, after, "target_encoder") and changed(before, after, "matcher.embed")
+    assert changed(before, after, "matcher.confidence")
+    rows = check_run_dir(logger.dir, ["contrastive", "confidence"])
+    first = rows[0]
+    for key in ["loss/contrastive", "loss/uniform", "acc/top1_library", "acc/top1_scene", "acc/chance_scene",
+                "conf/auroc_target", "data/touch_points", "ctime/top1_library_0-1s", "heldout/acc_top1_library",
+                "heldout/acc_top1_scene", "heldout/loss_contrastive", "heldout/loss_confidence", "heldout/contact_frac"]:
+        assert key in first, key
+    assert ("data/touch_tokens" in first) == (preset == "perception_points")
+    assert {f"data_obj/{o.family}" for o in tr.env.split_objects} <= set(first)
+    assert {f"heldout_obj/{o.family}" for o in tr.probe.state["env"].split_objects} <= set(first)
+    assert rows[-1]["loss/confidence"] is not None and "heldout/conf_auroc_target" in rows[-1]
+    assert (logger.dir / "figures" / "data_per_object.png").is_file()
+    assert (logger.dir / "figures" / "heldout_data_per_object.png").is_file()
+    (video,) = [v for v in (logger.dir / "videos").glob("contrastive_*.mp4")]
+    frame = imageio.get_reader(video).get_data(0)
+    assert frame.shape[0] == cfg.env.render.view_size[1] + 14 * 4 + 6  # caption: 3 collect lines + the matcher line

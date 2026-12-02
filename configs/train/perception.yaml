@@ -1,0 +1,20 @@
+# Stage 1 perception with a frozen pretrained actor (`init_from` + `init_only`, e.g. v12's blind policy and touch
+# encoder): the actor drives the robot exactly as it was trained (sampled actions) and never learns.
+# contrastive: target encoder + matcher.embed (InfoNCE against the library, + uniformity); the touch encoder stays
+# frozen, also for matcher=latent, so the actor is unchanged. confidence: matcher.confidence against the label b_t.
+# iters: 382 x 4096 worlds x 32 steps x 2 workers = 100.1 M env steps; 191 -> 50.1 M (two GPUs per run).
+stages:
+  contrastive:
+    actor: policy
+    iters: 382
+    train: [target_encoder, matcher.embed]
+    loss: {contrastive: 1.0, uniform: 1.0}   # uniform: without it the library embeddings collapse
+    lr: 3.0e-4
+    epochs: 1
+  confidence:
+    actor: policy
+    iters: 191
+    train: [matcher.confidence]
+    loss: {confidence: 1.0}
+    lr: 3.0e-4
+    epochs: 1

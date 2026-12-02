@@ -124,6 +124,16 @@ def reduce_dict(d: dict, world: int, mean: bool) -> dict:
     return dict(zip(names, flat / world if mean else flat))
 
 
+def all_max(x: int, world: int) -> int:
+    """Largest value of an integer over the workers (one all-reduce, one host sync)."""
+    if world == 1:
+        return x
+    dev = torch.device("cuda") if tdist.get_backend() == "nccl" else torch.device("cpu")
+    t = torch.tensor(x, dtype=torch.int64, device=dev)
+    tdist.all_reduce(t, op=tdist.ReduceOp.MAX)
+    return int(t)
+
+
 def all_sum(t: torch.Tensor, world: int) -> torch.Tensor:
     """Element-wise sum of a tensor over the workers (returned; the input is not changed)."""
     if world == 1:

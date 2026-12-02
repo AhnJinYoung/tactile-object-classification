@@ -52,6 +52,7 @@ loss:
 
 # --- stages, checkpoints, visualisation --------------------------------------------------------------------------
 init_from: null        # checkpoint file or run directory (-> ckpt/last.pt) whose weights start this run
+init_only: null        # load only these sub-modules from init_from, e.g. [touch_encoder, policy] (null = all)
 run_stages: null       # run only these stages of the scheme, e.g. [encoder_ppo,policy_ppo] (null = all)
 max_iters: null        # cap on every stage's iterations (smoke tests)
 log_every: 1           # iterations between metrics.jsonl rows
@@ -61,6 +62,10 @@ resume: null           # run directory to continue in place (raise train.stages.
 viz_every: 50          # iterations between rollout videos and curves.png (and at the end of each stage)
 viz_steps: 200         # env steps per video (10 s at 20 Hz; may span several iterations)
 viz_world: 0           # world rendered in the videos (and first shown by the live view)
+heldout_probe:         # perception stages: held-out-object worlds scored without training (train/probe.py)
+  every: 0             # iterations between probes (and the stage's last one); 0 = off
+  n_envs: 512          # held-out worlds on each worker's GPU
+  iters: 2             # rollouts per probe (the last one's windows are scored)
 live_port: null        # HTTP port: watch the training worlds live in the browser (spectating only; 0 = first free
                        # port from 8080). No authentication: reach it only through an SSH tunnel.
 wandb:
