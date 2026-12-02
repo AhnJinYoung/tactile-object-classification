@@ -190,9 +190,12 @@ def attempts_of(rec: Recorder, o: int, n_sets: int, attempts: int) -> list[tuple
             if e < len(rec.results[w])][:attempts]
 
 
-def score_split(cfg, out: Path, split: str, names: list[str], attempts: int, keep: int, stride: int, label: str):
+def score_split(cfg, out: Path, split: str, names: list[str], attempts: int, keep: int, stride: int, label: str,
+                fail_below: float = 0.0):
     """All objects of `names` alone on the table, `attempts` each with the mean action (clips) and with sampled
-    actions (rates only). Returns the table rows and the contact-sheet tiles."""
+    actions (rates only); objects with a success rate below `fail_below` also get a clip of a failed attempt
+    (failures/<split>_<name>.mp4: the touched failure that got furthest). Returns the table rows and the
+    contact-sheet tiles."""
     copies = max(1, cfg.n_envs // len(names))
     tr = build(cfg, split, copies * len(names), {"env.objects.sets": [[n] for n in names], "env.n_active": [1, 1]})
     recs = {}
@@ -211,6 +214,11 @@ def score_split(cfg, out: Path, split: str, names: list[str], attempts: int, kee
         images, meta = clips(recs[True].frames, w, range(e, e + 1),
                              lambda _: f"{label}  {name} ({split})  attempt {runs.index((w, e, r)) + 1}: {tag}", clip)
         tiles.append((name, tag, clips.tile(images, meta)))
+        failed = [a for a in shown if not a[2]["success"]]
+        if failed and sum(a[2]["success"] for a in runs) < fail_below * len(runs):
+            w, e, r = max(failed, key=lambda a: (a[2]["first_touch_s"] is not None, a[2]["hold_s"], a[2]["max_height"]))
+            clips(recs[True].frames, w, range(e, e + 1), lambda _: f"{label}  {name} ({split})  attempt "
+                  f"{runs.index((w, e, r)) + 1}: FAILURE", out / "failures" / f"{split}_{name}.mp4")
         rows.append(row(name, split, [x[2] for x in runs], [x[2] for x in attempts_of(recs[False], o, len(names),
                                                                                          attempts)], tr.env, clip, out,
                         tag))
@@ -239,7 +247,7 @@ def clutter(cfg, out: Path, split: str, scenes: int, seconds: float, stride: int
 
 
 def showcase(cfg, out: Path, split: str, names: list[str] | None, attempts: int, keep: int, scenes: int,
-             seconds: float, stride: int, label: str, n_active=(5, 8)) -> None:
+             seconds: float, stride: int, label: str, n_active=(5, 8), fail_below: float = 0.0) -> None:
     """Score and film every object of `split` (or `names`) and `scenes` cluttered scenes into `out`: <split>/*.mp4,
     clutter/*.mp4, contact_sheet_<split>.png, results_<split>.json and results.md (every split scored in `out`)."""
     if names is None:
@@ -247,7 +255,7 @@ def showcase(cfg, out: Path, split: str, names: list[str] | None, attempts: int,
         lib = build_library(cfg.env.objects, (REPO / cfg.env.assets).resolve())
         names = [lib[i].family for i in split_indices(cfg.env.objects, split)]
     out.mkdir(parents=True, exist_ok=True)
-    rows, tiles = score_split(cfg, out, split, names, attempts, keep, stride, label)
+    rows, tiles = score_split(cfg, out, split, names, attempts, keep, stride, label, fail_below)
     contact_sheet(tiles, out / f"contact_sheet_{split}.png")
     scenes_info = clutter(cfg, out, split, scenes, seconds, stride, label, n_active) if scenes else []
     (out / f"results_{split}.json").write_text(json.dumps({"label": label, "objects": rows, "clutter": scenes_info},
