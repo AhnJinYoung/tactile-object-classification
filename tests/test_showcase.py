@@ -44,3 +44,14 @@ def test_single_object_scene_and_policy_steps(preset, tmp_path):
     assert clips.tile(images, meta).shape[:2] == (images[0].shape[0], w) and (tmp_path / "c.mp4").stat().st_size
     clips.close()
     tr.close()
+
+
+def test_failure_types_and_table():
+    from tacfind.viz.showcase_table import FAILURES, failure_md, failure_type
+    base = {"first_touch_s": 1.0, "clamp_s": 0.5, "carry_s": 0.5, "hold_s": 1.0, "hold_drops": 0, "timeout": False}
+    cases = [({"first_touch_s": None}, 0), ({"clamp_s": 0.0, "carry_s": 0.0}, 1), ({"clamp_s": 0.0}, 2),
+             ({"hold_s": 0.0}, 3), ({"hold_drops": 1}, 4), ({"timeout": True}, 5), ({}, 6)]
+    for change, k in cases:
+        assert failure_type(base | change) == FAILURES[k]
+    md = failure_md([{"split": "train", "failure_types": {FAILURES[0]: 3}}, {"split": "heldout", "failure_types": {}}])
+    assert f"| {FAILURES[0]} | 3 | 0 |" in md

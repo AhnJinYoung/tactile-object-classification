@@ -22,11 +22,12 @@ from omegaconf import OmegaConf
 from tacfind.envs.render import WorldRenderer, caption
 from tacfind.train.stages import Stage
 from tacfind.train.trainer import Trainer
-from tacfind.viz.showcase_table import contact_sheet, row, table_md
+from tacfind.viz.showcase_table import contact_sheet, failure_type, row, table_md
 
 REPO = Path(__file__).resolve().parents[2]
 CRF = 30  # x264 quality: four 480 x 360 views stay well under 1 MB per 10 s clip
-ACC = ("force", "depth", "height", "hold", "strict", "drops", "hold_h", "travel", "off")  # per-episode accumulators
+ACC = ("force", "depth", "height", "hold", "strict", "drops", "hold_h", "travel", "off", "clamp", "carry")
+SUMS = ("hold", "strict", "drops", "off", "clamp", "carry")  # summed per episode; the other accumulators: max
 
 
 class Recorder:
@@ -63,9 +64,10 @@ class Recorder:
         self.hold_xy = torch.where((hold & self.hold_xy.isnan().any(1))[:, None], tcp_xy, self.hold_xy)
         travel = torch.nan_to_num((tcp_xy - self.hold_xy).norm(dim=1)) * ~done
         old = {"height": h, "hold": hold.float(), "strict": (hold & (get("c/lift_clamped_strict") > 0)).float(),
-               "drops": get("c/hold_drop"), "hold_h": h * hold, "travel": travel, "off": info["dropped"].float()}
+               "drops": get("c/hold_drop"), "hold_h": h * hold, "travel": travel, "off": info["dropped"].float(),
+               "clamp": (get("clamp") > 0).float(), "carry": (info["m/lifted_frac"] > 0).float()}
         for k, v in old.items():
-            a[k] = a[k] + v if k in ("hold", "strict", "drops", "off") else torch.maximum(a[k], v)
+            a[k] = a[k] + v if k in SUMS else torch.maximum(a[k], v)
         for w in done.nonzero()[:, 0].tolist():  # readings of a finished world already show its next episode
             self.results[w].append(self._result(w, info))
         new = {"force": force.amax(1), "depth": self._depth()}
@@ -103,7 +105,8 @@ class Recorder:
                 "first_touch_s": touch * dt if touch >= 0 else None, "peak_force": a["force"], "max_depth": a["depth"],
                 "max_height": a["height"], "hold_s": a["hold"] * dt, "strict_hold_s": a["strict"] * dt,
                 "hold_drops": int(a["drops"]), "hold_height": a["hold_h"], "hold_travel": a["travel"],
-                "pushed_off": int(a["off"])}
+                "pushed_off": int(a["off"]), "clamp_s": a["clamp"] * dt, "carry_s": a["carry"] * dt,
+                "timeout": int(self.len[w]) >= self.env.max_steps}
 
 
 def build(cfg, split: str, n_envs: int, overrides: dict) -> Trainer:
@@ -246,10 +249,30 @@ def clutter(cfg, out: Path, split: str, scenes: int, seconds: float, stride: int
     return info
 
 
+def clutter_failures(cfg, out: Path, split: str, n: int, stride: int, label: str) -> list:
+    """Failed episodes of the run's own 3-8-object scenes (normal starts): 4 n worlds play one episode each; the
+    first n failures are filmed (failures/clutter_<split>_<k>.mp4). Returns their outcomes with the failure type."""
+    tr = build(cfg, split, max(8, 4 * n), {"env.objects.sets": None})
+    rec = Recorder(tr.env, 1, stride)
+    play(tr, rec, True, episodes=1)
+    rec.close()
+    clips, info = Clips(tr, stride), []
+    for w in [w for w in range(tr.env.n) if not rec.results[w][0]["success"]][:n]:
+        r, k = rec.results[w][0], len(info) + 1
+        clips(rec.frames, w, range(1), lambda _: f"{label}  standard scene ({split})  episode {k}: FAILURE",
+              out / "failures" / f"clutter_{split}_{k}.mp4")
+        info.append({"clip": f"failures/clutter_{split}_{k}.mp4", "type": failure_type(r)} | r)
+    clips.close()
+    tr.close()
+    return info
+
+
 def showcase(cfg, out: Path, split: str, names: list[str] | None, attempts: int, keep: int, scenes: int,
-             seconds: float, stride: int, label: str, n_active=(5, 8), fail_below: float = 0.0) -> None:
+             seconds: float, stride: int, label: str, n_active=(5, 8), fail_below: float = 0.0,
+             clutter_fail: int = 0) -> None:
     """Score and film every object of `split` (or `names`) and `scenes` cluttered scenes into `out`: <split>/*.mp4,
-    clutter/*.mp4, contact_sheet_<split>.png, results_<split>.json and results.md (every split scored in `out`)."""
+    clutter/*.mp4, contact_sheet_<split>.png, results_<split>.json and results.md (every split scored in `out`);
+    `clutter_fail` failed episodes of the standard scenes (`clutter_failures`)."""
     if names is None:
         from tacfind.envs.objects import build_library, split_indices
         lib = build_library(cfg.env.objects, (REPO / cfg.env.assets).resolve())
@@ -258,8 +281,9 @@ def showcase(cfg, out: Path, split: str, names: list[str] | None, attempts: int,
     rows, tiles = score_split(cfg, out, split, names, attempts, keep, stride, label, fail_below)
     contact_sheet(tiles, out / f"contact_sheet_{split}.png")
     scenes_info = clutter(cfg, out, split, scenes, seconds, stride, label, n_active) if scenes else []
-    (out / f"results_{split}.json").write_text(json.dumps({"label": label, "objects": rows, "clutter": scenes_info},
-                                                          indent=1))
+    fails = clutter_failures(cfg, out, split, clutter_fail, stride, label) if clutter_fail else []
+    (out / f"results_{split}.json").write_text(json.dumps({"label": label, "objects": rows, "clutter": scenes_info,
+                                                           "clutter_failures": fails}, indent=1))
     every = [r for p in sorted(out.glob("results_*.json")) for r in json.loads(p.read_text())["objects"]]
     (out / "results.md").write_text(table_md(every))
     print(table_md(rows), json.dumps(scenes_info), flush=True)

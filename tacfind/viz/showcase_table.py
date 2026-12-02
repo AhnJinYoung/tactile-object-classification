@@ -8,6 +8,21 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 
+FAILURES = ("never touched", "touched, never clamped or carried", "carried without a clamp",
+            "clamped, hold never started", "hold dropped", "timeout mid-hold", "other")
+
+
+def failure_type(r: dict) -> str:
+    """What went wrong in a failed attempt (Recorder result), the first matching of `FAILURES`."""
+    if r["first_touch_s"] is None:
+        return FAILURES[0]
+    if not r["clamp_s"]:
+        return FAILURES[1] if not r["carry_s"] else FAILURES[2]
+    if not r["hold_s"]:
+        return FAILURES[3]
+    return FAILURES[4] if r["hold_drops"] else FAILURES[5] if r["timeout"] else FAILURES[6]
+
+
 def _median(values: list) -> float | None:
     values = [v for v in values if v is not None]
     return float(np.median(values)) if values else None
@@ -32,6 +47,8 @@ def row(name: str, split: str, runs: list[dict], sampled: list[dict], env, clip:
             "max_hold_height_cm": max((r["hold_height"] for r in runs), default=0.0) * 100,
             "max_hold_travel_cm": max((r["hold_travel"] for r in runs), default=0.0) * 100,
             "pushed_off_attempts": sum(r["pushed_off"] > 0 for r in runs),
+            "failure_types": {t: n for t in FAILURES if (n := sum(failure_type(r) == t for r in runs
+                                                                  if not r["success"] and "clamp_s" in r))},
             "clip": str(clip.relative_to(out)), "clip_outcome": tag}
 
 
@@ -57,6 +74,15 @@ def table_md(rows: list[dict]) -> str:
         ns, ss = sum(r["attempts_sampled"] for r in part), sum(r["successes_sampled"] for r in part)
         lines.append(f"| **all {split}** | {split} | {s}/{n} ({s / n:.1%}) | {ss}/{ns} ({ss / ns:.1%}) |"
                      + " |" * (len(head) - 4))
+    return "\n".join(lines) + "\n" + failure_md(rows)
+
+
+def failure_md(rows: list[dict]) -> str:
+    """Markdown table: failed attempts per failure type and split (mean action)."""
+    splits = list(dict.fromkeys(r["split"] for r in rows))
+    count = lambda t, s: sum(r.get("failure_types", {}).get(t, 0) for r in rows if r["split"] == s)  # noqa: E731
+    lines = ["", "| failure type | " + " | ".join(splits) + " |", "|---|" + "---|" * len(splits)]
+    lines += [f"| {t} | " + " | ".join(str(count(t, s)) for s in splits) + " |" for t in FAILURES]
     return "\n".join(lines) + "\n"
 
 

@@ -45,6 +45,8 @@ def main() -> None:
     ap.add_argument("--stride", type=int, default=2, help="showcase: control steps per video frame")
     ap.add_argument("--fail-clips-below", type=float, default=0.0,
                     help="showcase: also film a failed attempt of objects with a success rate below this")
+    ap.add_argument("--clutter-fail", type=int, default=0,
+                    help="showcase: film this many failed episodes of the standard 3-8-object scenes")
     ap.add_argument("overrides", nargs="*", help="config overrides key=value, e.g. n_envs=256 viz_steps=300")
     args = ap.parse_args()
     if args.run is None and (args.actor == "policy" or args.showcase):
@@ -61,7 +63,7 @@ def main() -> None:
         set_title(f"showcase_{source}")
         showcase(cfg, args.showcase, "heldout" if args.split == "test" else "train", args.objects, args.attempts,
                  args.keep, args.clutter, args.clutter_s, args.stride, f"{source} {args.ckpt} (mean action)",
-                 fail_below=args.fail_clips_below)
+                 fail_below=args.fail_clips_below, clutter_fail=args.clutter_fail)
         return
     cfg.name = f"eval_{source}_{args.split}_{args.actor}"
     cfg.wandb.enabled = False
