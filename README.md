@@ -13,32 +13,46 @@ files, because the published artifact holds at most 512.
 
 ## Current state
 
-_Updated after every change or finished experiment. Last update: 2026-12-02._
+_Updated after every change or finished experiment. Last update: 2026-12-03._
 
 ### Previous work done
 
-- **What:** Showcase of v12 at 500 M steps (frozen `ckpt/step_500M.pt`, evaluated with `--ckpt step_500M`; the run
-  continues towards 1 B): every object alone on the table, normal starts (`env.start.pregrasp.enabled=false`), shake
-  on, 20 attempts per object with the mean action plus 20 sampled, four-view clips, contact sheets, cluttered scenes,
-  failure clips (objects below 50 % and failed episodes of the standard 3-8-object scenes), the standard evaluation on
-  both splits, and v10 on held-out for comparison. New: the failure type of every failed attempt
-  (`tacfind/viz/showcase_table.py`) and `--clutter-fail`. Outputs in `runs/dev/v12/showcase/`, in the Reports tab.
-- **Why:** the user asked for grab and lift of all objects after 500 M steps, and for the failure cases.
-- **Results** (measured, mean action / sampled; v10 in brackets): single object, training objects 606/800 = 75.8 % /
-  64.9 % (43.9 / 37.6); held-out 241/320 = 75.3 % / 69.1 % (42.8 / 37.5). Standard 3-8-object scenes: training
-  98.5 % / 95.1 % (90.0 / 84.5), held-out 99.1 % / 93.5 % (87.2 / 82.3). Single-object failures are mostly search:
-  never touched 135 of 194 failed training attempts and 43 of 79 held-out; then clamped but the hold never started
-  (24 / 15), hold dropped (21 / 8), touched but never clamped (11 / 13), timeout mid-hold (3 / 0). Worst: dice 4/20,
-  pitcher base 6/20, cracker box 6/20 (held-out; pushed off the table in 12 of 20 attempts). The grasp is a
-  thumb-pad against finger-pads clamp; the hold is carried less high than v10 (median 50-70 cm above the table
-  instead of 85-95 cm).
+- **What:** Stage 1 perception with the frozen v12 collector as the actor (`+experiment=perception_points`, v13;
+  `+experiment=perception_latent`, v14; `train=perception`): v12's policy and touch encoder load from its final
+  weights (`init_only`, own action noise kept) and act with sampled actions in v12's 3-8-object scenes and physics,
+  normal starts; stage `contrastive` trains the target encoder + `matcher.embed`, stage `confidence` trains
+  `matcher.confidence` against the coverage label. New logged metrics (`tacfind/train/metrics.py`): top-1 retrieval of
+  the touched object among the scene's objects and the library, the scene's chance level, confidence AUROC target vs.
+  distractor touches, both by contact time, touch points / tokens per window, share of touched windows per object
+  (`figures/data_per_object.png`); held-out worlds (16 objects) scored every 10 iterations (`tacfind/train/probe.py`,
+  `heldout/*`); the video caption shows b_hat vs. b and the touched vs. top-1 object. Contact-only stages now run
+  data-parallel. Server smoke tests (both variants, both stages, resume, a 2-GPU run) and two contrastive pilots.
+- **Why:** the user started stage 1 (target encoder and matcher) on touch data of the trained blind collector.
+- **Results** (measured; pilots: contrastive stage only, 60 iterations = 7.9 M env steps, 4096 worlds on one H100
+  each; first 3 -> last 5 iterations, held-out at iteration 0 -> 59):
+
+  | | v13 points | v14 latent | chance |
+  |---|---|---|---|
+  | contrastive loss (train) | 3.65 -> 2.74 | 3.43 -> 2.21 | ln 40 = 3.69 |
+  | top-1 library, train (40 objects) | 0.04 -> 0.21 | 0.06 -> 0.33 | 0.025 |
+  | top-1 scene, train | 0.42 -> 0.73 | 0.51 -> 0.82 | 0.33 |
+  | top-1 library, held-out (16 objects) | 0.10 -> 0.32 | 0.13 -> 0.34 | 0.0625 |
+  | top-1 scene, held-out | 0.44 -> 0.74 | 0.43 -> 0.81 | 0.31-0.36 |
+
+  Speed: 9.2-10.4 k env steps/s during the rollout, 15.6-16.9 s per iteration with the probe (2 GPUs: +3 %);
+  GPU memory 9.0 GB (points) / 3.0 GB (latent). Coverage: the hand touches an object in 50 % of the steps, 63 % of
+  the windows hold a touch, 59 valid touch points per touched window (24 of 32 tokens); least-touched training objects
+  dice 0.5 %, strawberry 1.2 %, a_cups 1.4 %, golf ball 1.4 %, lemon 1.6 % of touched windows (uniform 2.5 %; marbles
+  2.0 %, marker 2.0 %, pitcher base 1.9 %); cracker box takes 14-15 % of held-out touches. Retrieval rises with
+  contact time (v14 library top-1 0.26 in the first second of contact, 0.40 after 5 s).
 
 ### Ongoing
 
-- **What:** v12 continues towards 1 B env steps on 4 H100.
-- **Why:** success was still rising at 500 M.
-- **Predicted outcomes (predictions):** single-object search improves slowly; the dice and other small objects stay
-  the weakest.
+- **What:** nothing of ours runs; the full runs v13 (GPUs 0, 1) and v14 (GPUs 2, 3) are ready: contrastive 382
+  iterations = 100.1 M env steps, then confidence 191 iterations = 50.1 M, 2 x 4096 worlds each.
+- **Why:** the pilots show both matchers learn; the full runs give the stage-2 confidence too.
+- **Predicted outcomes (predictions):** about 3 h each; v14 (latent, v12's z_touch) stays ahead of v13 in retrieval;
+  the confidence AUROC rises above 0.5 only in the confidence stage; dice stays rarely touched.
 
 ### Future works
 
