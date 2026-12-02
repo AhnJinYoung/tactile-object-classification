@@ -106,3 +106,17 @@
   outcome: Running (4 H100, 4096 worlds each, 954 iterations = 500 M env steps).
   hf: napalna/tactile-v8-blind-clamp-lift
 
+- version: v9
+  name: blind claw, thumb ladder
+  date: 2026-12-02
+  run: "*_v9_blind_claw_lift"
+  status: planned
+  model: hulls and rendering fixed; hard presses can still push the hand ~1 cm into small objects
+  changes: v8 (pad clamp with the thumb, lift x quality, 2 s shaken hold, force penalty) initialised from v8's newest
+    weights (log std reset to -1.0), plus a claw start posture (thumb pad facing the index / middle pads 6-9 cm apart,
+    pad normals 130-141 deg apart, random aperture per episode), a thumb posture penalty -1.0 per m beyond a 9 cm
+    gap, a budgeted ladder thumb touch 0.1 < thumb + another pad on one object 0.3 < pad clamp on the table 0.6 (1 s
+    each per episode), and new surface points felt by the thumb pad count triple.
+  outcome: ""
+  hf: napalna/tactile-v9-blind-claw-lift
+

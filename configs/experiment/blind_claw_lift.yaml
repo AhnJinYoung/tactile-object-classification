@@ -1,0 +1,33 @@
+# @package _global_
+# v9: v8 (pad clamp with the thumb, lift x quality, 2 s shaken hold, force penalty) plus ways to lead the thumb into
+# opposition, which v8's exploration never found: every episode starts in a pre-grasp claw (thumb pad facing the
+# index / middle pads 6-9 cm apart), a small penalty when the thumb drifts away from that gap, a budgeted ladder thumb
+# touch < thumb + finger on one object < pad clamp on the table, and new surface points felt by the thumb count
+# triple. Initialised from v8's newest weights (set `init_from` at launch).
+defaults:
+  - override /policy: blind
+  - override /train: collector
+name: blind_claw_lift
+version: v9
+description: v9 blind claw - v8 plus a claw start posture, thumb posture penalty and a thumb ladder, v8 weights.
+init_from: runs/20261202-010441_v8_blind_clamp_lift/ckpt/latest.pt   # v8's newest weights (latest.pt or last.pt)
+policy: {init_log_std: -1.0, reset_log_std: -1.0}   # a fresh, small action noise
+env:
+  task: collect
+  start: {random: true, hand_posture: claw}
+  contact: stiff
+  arm_force_limit: 40.0
+  stagger_start: true
+  pad_force_clip: 30.0
+  render: {field: {enabled: false}}
+  collect: {sense_mode: novel, w_new_point: 0.03, w_new_object: 0.2, w_new_cell: 0.0, w_grab: 0.0, w_lift: 5.0,
+            lift_mode: carried, lift_shape: sqrt, carried_steps: 2, carried_clearance: 0.003, lift_height: 0.10,
+            hold_time: 2.0, w_success: 0.0, w_reach: 0.0, w_overforce: -0.02, pad_force_limit: 30.0,
+            link_force_limit: 50.0,
+            clamp: {enabled: true, angle: 120.0, thumb: true, q_low: 0.15, w_step: 0.6, budget: 1.0, success: true},
+            thumb: {w_touch: 0.1, touch_budget: 1.0, w_pinch: 0.3, pinch_budget: 1.0, w_oppose: -1.0, gap0: 0.09},
+            thumb_point_scale: 3.0,
+            shake: {enabled: true, scale: [0.5, 1.5], period: 0.2, min_height: 0.05}}
+viz_every: 24
+ckpt_every: 96
+ckpt_latest_every: 10

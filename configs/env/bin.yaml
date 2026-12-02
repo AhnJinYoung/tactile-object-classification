@@ -37,6 +37,17 @@ start:                         # hand start pose per episode, drawn per world at
                                # `clearance` above the tallest object of the scene (above home when that object
                                # is taller, up to the lattice top), home orientation (IK lattice)
   clearance: 0.03              # m between the hand's lowest point (bounding spheres, conservative) and that object
+  hand_posture: open           # hand at reset: open (all hand joints at 0) | claw (below)
+  claw:                        # pre-grasp claw: thumb rotated into opposition, its pad facing the index / middle pads
+    # across the gap, both at about the same height below the palm; fingers slightly flexed. Found by search over the
+    # hand's joints (checked in tests/test_claw.py): pad normals (+y of each distal phalanx) 141 deg
+    # (wide) to 130 deg (narrow) apart, pad gap (thumb to index-middle centroid) 9 / 6 cm, thumb within 1.5 cm of the
+    # finger pads' height, no self contact; the hand's lowest point is 3 cm below the tcp (open hand: 8 cm)
+    wide: [0.54, 0.347, -0.524, 0.085, 0.0,  0.672, 0.0, 0.789, 0.4,  0.672, 0.0, 0.789, 0.4,
+           0.672, 0.0, 0.789, 0.4,  0.0, 0.672, 0.0, 0.789, 0.4]
+    narrow: [0.928, 0.349, -0.3, 0.116, 0.0,  0.698, 0.0, 0.695, 0.0,  0.698, 0.0, 0.695, 0.0,
+             0.698, 0.0, 0.695, 0.0,  0.0, 0.698, 0.0, 0.695, 0.0]
+    aperture: [0.0, 1.0]       # per world and episode, uniform: 0 = wide, 1 = narrow (linear in between)
 arm_step: 0.03                 # max arm joint-target change per control step, rad (0.6 rad/s)
 hand_step: 0.041667            # max hand joint-target change per control step, rad (1/24, as in Sharpa's RL code)
 max_lead: [0.15, 0.4]          # max |target - measured| for [arm, hand] joints, rad
@@ -178,6 +189,14 @@ collect:                       # task collect: per-step weights, sense < lift < 
     w_step: 0.0                # per step while an object is pad-clamped but not carried (on the table) ...
     budget: 1.0                # ... for at most this many s per episode
     success: true              # the success hold also needs the clamp
+  thumb:                       # lead the thumb into opposition (collect.py `_ladder`; all 0: off)
+    w_touch: 0.0               # per step while the thumb pad touches an object not carried (lowest rung) ...
+    touch_budget: 1.0          # ... at most this many s per episode
+    w_pinch: 0.0               # per step while the thumb pad and another pad touch one object not carried ...
+    pinch_budget: 1.0          # ... at most this many s per episode (the clamp rung: clamp.w_step / budget)
+    w_oppose: 0.0              # (<= 0) per m the thumb pad is farther than gap0 from the index-middle pad centroid
+    gap0: 0.09                 # m: the claw's nominal (wide) gap
+  thumb_point_scale: 1.0       # novel touch: a surface point first felt by the thumb pad counts this many times
   shake:                       # force pulses on a carried object during the hold (envs/clamp.py)
     enabled: false
     scale: [0.5, 1.5]          # pulse magnitude, x the object's weight (uniform)

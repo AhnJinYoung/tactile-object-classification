@@ -63,11 +63,14 @@ class CollectTask:
         steps = lambda sec: None if sec is None else max(1, round(sec / dt))  # noqa: E731
         self.sense_cap = steps(getattr(c, "sense_budget", None))
         self.ladder_cap = steps(getattr(c, "ladder_budget", None))
-        self.paid = {k: z(env.n) for k in ("sense", "multi", "oppose", "clamp")}  # steps paid this episode (budgets)
+        self.paid = {k: z(env.n) for k in ("sense", "multi", "oppose", "clamp", "thumb", "pinch")}  # paid steps
         cl, sh = getattr(c, "clamp", None), getattr(c, "shake", None)
         self.clamp = cl if cl is not None and cl.enabled else None  # tight grasp (clamp.py); off: old behaviour
         self.clamp_cap = steps(cl.budget) if self.clamp else None
         self.shake = Shake(env, sh) if sh is not None and sh.enabled else None
+        self.thumb = getattr(c, "thumb", None)  # thumb ladder and posture regulariser (all weights 0: off)
+        th = self.thumb
+        self.thumb_cap = (steps(th.touch_budget), steps(th.pinch_budget)) if th is not None else (None, None)
         self.dt, self.touched = dt, torch.zeros(env.n, dtype=torch.bool, device=env.device)  # first-touch metric
         self.novel = getattr(c, "sense_mode", "per_step") == "novel"
         self.novelty = Novelty(env)
@@ -142,8 +145,7 @@ class CollectTask:
             terms["r/new_object"] = c.w_new_object * nov["new_objects"].float()
         if getattr(c, "w_new_cell", 0.0):
             terms["r/new_cell"] = c.w_new_cell * nov["new_cells"].float()
-        if cl and cl.w_step:  # a reachable step toward the clamp: on the table, at most `budget` s per episode
-            terms["r/clamp"] = cl.w_step * self._budget("clamp", (clamp & ~up).any(1), self.clamp_cap).float()
+        terms |= self._ladder(touch, up, clamp)
         if getattr(c, "w_success", 0.0):
             terms["r/success"] = c.w_success * success.float()
         reach = {}
@@ -167,10 +169,44 @@ class CollectTask:
         flags = {"terminal": terminal, "sense": sense, "grab": held.any(1), "success": success, "lifted": lifted}
         metrics |= {f"m/held_{m}_frac": v.any(1).float() for m, v in modes.items()}  # every mode, for comparison
         metrics["m/lifted_frac"] = up.any(1).float()
+        metrics |= self._thumb_metrics(r, touch)
         shake = self.shake(up, h) if self.shake else torch.zeros_like(reward)
         counts = self._counts(sense, up, clamp, hold_prev, done_k)
         show = {"q": (q * up).amax(1), "clamp": clamp.any(1), "hold_s": self.hold.amax(1) * self.dt, "shake_n": shake}
         return reward, done, terms | episode | metrics | reach | flags | counts | show
+
+    def _ladder(self, touch: torch.Tensor, up: torch.Tensor, clamp: torch.Tensor) -> dict:
+        """Rungs toward the clamp on objects not carried, the highest only, each within its per-episode budget:
+        thumb pad on an object (`thumb.w_touch`) < thumb pad + another pad on one object (`thumb.w_pinch`) < pad
+        clamp (`clamp.w_step`); plus the thumb posture regulariser `thumb.w_oppose` x max(0, d - `thumb.gap0`), d =
+        distance from the thumb pad centre to the centroid of the index and middle pad centres, m."""
+        cl, th, out = self.clamp, self.thumb, {}
+        free = self.env.slot_valid & ~up  # (N, K)
+        rung3 = (clamp & free).any(1)
+        rung2 = (touch[:, 0] & touch[:, 1:].any(1) & free).any(1) & ~rung3
+        rung1 = (touch[:, 0] & free).any(1) & ~rung2 & ~rung3
+        if cl and cl.w_step:  # a reachable step toward the clamp: on the table, at most `budget` s per episode
+            out["r/clamp"] = cl.w_step * self._budget("clamp", rung3, self.clamp_cap).float()
+        if th is not None and th.w_pinch:
+            out["r/pinch"] = th.w_pinch * self._budget("pinch", rung2, self.thumb_cap[1]).float()
+        if th is not None and th.w_touch:
+            out["r/thumb_touch"] = th.w_touch * self._budget("thumb", rung1, self.thumb_cap[0]).float()
+        if th is not None and th.w_oppose:
+            pads = self.env.sim.geom_xpos[:, self.env.tactile.pad_geom]  # (N, 5, 3)
+            d = (pads[:, 0] - (pads[:, 1] + pads[:, 2]) / 2).norm(dim=-1)
+            out["r/thumb_pose"] = th.w_oppose * (d - th.gap0).clamp(min=0)
+        return out
+
+    def _thumb_metrics(self, r: dict, touch: torch.Tensor) -> dict:
+        """Per step: thumb pad on an object, thumb + another pad on one object, and idle (tcp more than 15 cm above
+        the table with no pad reading)."""
+        env, valid = self.env, self.env.slot_valid
+        out = {"m/thumb_touch_frac": (touch[:, 0] & valid).any(1).float(),
+               "m/pinch_frac": (touch[:, 0] & touch[:, 1:].any(1) & valid).any(1).float()}
+        if hasattr(env, "sim"):
+            high = env.sim.site_xpos[:, env.tcp_site, 2] - env.table_z > 0.15
+            out["m/idle_frac"] = (high & ~r["valid"].any(1)).float()
+        return out
 
     def _counts(self, sense: torch.Tensor, up: torch.Tensor, clamp: torch.Tensor, hold_prev: torch.Tensor,
                 done_k: torch.Tensor) -> dict:

@@ -358,9 +358,10 @@ class BinEnv:
         quat = torch.nn.functional.normalize(torch.randn(n, k, 4, generator=self.gen, device=dev), dim=-1)
         self._set(mask, torch.cat([xy, z[..., None], quat], -1))
 
-    def _set(self, mask: torch.Tensor, obj_pose: torch.Tensor, arm_q: torch.Tensor | None = None) -> None:
-        """Masked worlds: robot at home (arm at `arm_q` (N, 6) when given, hand open), valid slots' objects at
-        `obj_pose` (N, K, 7), all others parked."""
+    def _set(self, mask: torch.Tensor, obj_pose: torch.Tensor, arm_q: torch.Tensor | None = None,
+             hand_q: torch.Tensor | None = None) -> None:
+        """Masked worlds: robot at home (arm at `arm_q` (N, 6) when given; hand at `hand_q` (N, 22) when given, else
+        open), valid slots' objects at `obj_pose` (N, K, 7), all others parked."""
         park = self.qpos0[self.obj_qadr[self.active][..., None] + torch.arange(7, device=self.device)]
         obj_pose = torch.where(self.slot_valid[..., None], obj_pose, park)
         qpos = self.qpos0.expand(self.n, -1).clone()
@@ -370,6 +371,9 @@ class BinEnv:
         if arm_q is not None:
             start[:, :N_ARM] = arm_q
             qpos[:, self.qadr[:N_ARM]] = arm_q
+        if hand_q is not None:
+            start[:, N_ARM:] = hand_q
+            qpos[:, self.qadr[N_ARM:]] = hand_q
         self.sim.set_state(mask, qpos, torch.zeros(self.n, self.mjm.nv, device=self.device))
         self.q_target = torch.where(mask[:, None], start, self.q_target)
         self.sim.set_ctrl(self.q_target)
@@ -401,6 +405,17 @@ class BinEnv:
         high = torch.maximum(low, self.tcp_home[2])
         p = torch.cat([center + (u[:, :2] - 0.5) * size, (low + u[:, 2] * (high - low))[:, None]], 1)
         return lattice_q(self.start_axes, self.start_q, p)
+
+    def _start_hand(self) -> torch.Tensor | None:
+        """Hand joint angles (N, 22) at reset: the claw with a random aperture per world (`start.hand_posture`), or
+        None (open hand)."""
+        start = self.cfg.start
+        if getattr(start, "hand_posture", "open") != "claw":
+            return None
+        wide, narrow = (torch.tensor(q, device=self.device) for q in (start.claw.wide, start.claw.narrow))
+        lo, hi = start.claw.aperture
+        a = lo + (hi - lo) * torch.rand(self.n, 1, generator=self.gen, device=self.device)
+        return torch.clamp(wide + a * (narrow - wide), self.q_lo[N_ARM:], self.q_hi[N_ARM:])
 
     def _extent_z(self, largest: bool = False) -> torch.Tensor:
         """(N, K) lowest (or highest) surface point of each slot object above the table, from the current poses, m."""
@@ -448,7 +463,8 @@ class BinEnv:
         current = self._obj_rows(self.sim.qpos, self.obj_qadr, 7)
         self.active = torch.where(mask[:, None], self.bank_active[pick], self.active)
         self.slot_valid = torch.where(mask[:, None], self.bank_valid[pick], self.slot_valid)
-        self._set(mask, torch.where(mask[:, None, None], self.bank_pose[pick], current), self._start_q(pick))
+        self._set(mask, torch.where(mask[:, None, None], self.bank_pose[pick], current), self._start_q(pick),
+                  self._start_hand())
         n_act = self.slot_valid.sum(1)
         tgt = (torch.rand(self.n, generator=self.gen, device=self.device) * n_act).long().clamp(max=self.k - 1)
         self.target = torch.where(mask, tgt, self.target)

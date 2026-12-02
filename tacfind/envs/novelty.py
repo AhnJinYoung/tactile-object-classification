@@ -24,6 +24,7 @@ class Novelty:
         c, n, dev = env.cfg.collect, env.n, env.device
         self.env, self.radius = env, env.cfg.coverage.radius
         self.p = min(getattr(c, "novel_points", 128), env.clouds.shape[1])
+        self.thumb_scale = getattr(c, "thumb_point_scale", 1.0)  # a point first felt by the thumb pad counts this much
         self.cell, self.cell_h = getattr(c, "cell_size", 0.05), getattr(c, "cell_height", 0.02)
         size = torch.tensor(env.cfg.zone.size, device=dev) + 0.1  # the zone plus 5 cm around it
         self.lo = torch.tensor(env.cfg.zone.center, device=dev) - size / 2
@@ -42,7 +43,8 @@ class Novelty:
         """Update with the reading of the step just taken.
 
         Returns:
-            (N,) tensors: "new_points" surface points felt for the first time, "new_objects" objects touched for the
+            (N,) tensors: "new_points" surface points felt for the first time (x `thumb_point_scale` when the thumb pad
+            is among the pads that felt it), "new_objects" objects touched for the
             first time, "new_cells" table cells visited for the first time, "coverage" mean fraction of points felt
             per touched object, "objects" objects touched so far.
         """
@@ -53,8 +55,9 @@ class Novelty:
         p_obj = torch.einsum("nkji,nkpj->nkpi", mat, r["slot_point"].transpose(1, 2) - pos[:, :, None])  # (N,K,5,3)
         cloud = env.clouds[env.lib_of(env.active), :self.p, :3]  # (N, K, P, 3) object frame
         near = torch.cdist(p_obj.flatten(0, 1), cloud.flatten(0, 1)) < self.radius  # (N*K, 5, P)
-        near = (near & touch.flatten(0, 1)[..., None]).any(1).view(n, env.k, self.p)
-        new_points = (near & ~self.seen).sum((1, 2))
+        near = (near & touch.flatten(0, 1)[..., None]).view(n, env.k, 5, self.p)
+        thumb, near = near[:, :, 0], near.any(2)
+        new_points = (near & ~self.seen).sum((1, 2)) + (self.thumb_scale - 1) * (thumb & ~self.seen).sum((1, 2))
         self.seen |= near
         first = touch.any(2) & ~self.touched
         self.touched |= first

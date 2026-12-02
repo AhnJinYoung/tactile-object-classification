@@ -15,19 +15,21 @@ _Updated after every change or finished experiment. Last update: 2026-12-01._
 
 ### Previous work done
 
-- **What:** v8 built: the tight grab (`+experiment=blind_clamp_lift`). v6's plain blind network, started from v6's
-  final weights (`init_from`; `policy.reset_log_std` puts the action noise back to log std -1.0). New
-  `tacfind/envs/clamp.py`: a pad clamp (two fingertip pads with opposing outward object normals >= 120 deg, one the
-  thumb's; tactile pad readings, so a wedge between finger sides never counts) and a shake (force pulses of
-  0.5-1.5 x the object's weight, random direction, one control step every 0.2 s, on objects carried >= 5 cm).
-  `collect.clamp`: lift x q (q = 1 clamped, 0.15 otherwise), 0.3 per step for a clamp still on the table (at most
-  1 s per episode), success needs the clamp at >= 10 cm for `hold_time` 2 s; `collect.shake`; both off by default.
-  New metrics in every collect run: `rollout/time_to_first_touch`, `first_touch_within_5s`, `clamp_frac`,
-  `hold_survived`, `drop_rate`. The video caption shows q, clamp, hold timer and shake force.
-- **Why:** v6 and v7 lift by wedging objects between finger sides and never use the thumb; the goal is a claw-like
-  pad clamp that survives a shake.
-- **Results** (measured): CPU tests pass (`tests/test_clamp.py`: clamp cases, q values, clamp budget, hold restart
-  after a drop, shake only above 5 cm with the right magnitude, the metric ratios, init_from + reset_log_std).
+- **What:** v9 built (not launched): `+experiment=blind_claw_lift` = v8 plus ways to lead the thumb into opposition,
+  each a config switch with older presets unchanged. `env.start.hand_posture: claw`: every episode starts in a
+  pre-grasp claw (thumb pad facing the index / middle pads, pad normals 130-141 deg apart, pad gap 6-9 cm with a
+  random aperture per world, thumb within 1.5 cm of the finger pads' height, fingers slightly flexed; found by a
+  search over the hand's joints, image `runs/dev/v9/claw_posture.png`). `collect.thumb`: posture penalty
+  `w_oppose` x max(0, d - `gap0`) (d = thumb pad to index-middle pad centroid) and a budgeted ladder (highest rung
+  only, objects not carried) thumb touch < thumb + another pad on one object < pad clamp (`clamp.w_step`);
+  `collect.thumb_point_scale`: new surface points first felt by the thumb pad count more. New metrics:
+  `rollout/thumb_touch_frac`, `pinch_frac`, `idle_frac` (tcp > 15 cm above the table, no pad reading).
+  `init_from` also reads a full-state `latest.pt`.
+- **Why:** v8 at 51 M steps never found the thumb clamp (clamp_frac 0.00001-0.00005, thumb splayed, objects wedged
+  between straight fingers): the reward is right but exploration never brings the thumb to an object.
+- **Results** (measured): CPU tests pass (`tests/test_claw.py`: posture geometry along the whole aperture range,
+  reset with variation and no contact, the penalty 0 in the claw and -0.05 per step with the open hand, ladder rungs
+  and budgets, thumb points x3, init_from of latest.pt).
 
 ### Ongoing
 
@@ -44,6 +46,7 @@ _Updated after every change or finished experiment. Last update: 2026-12-01._
 
 | Step | What | Waits for |
 |---|---|---|
+| v9 | Launch `+experiment=blind_claw_lift` from v8's newest checkpoint | stopping v8 |
 | v8 milestones | `python scripts/milestone.py v8 --ssh /mnt/c/Windows/System32/OpenSSH/ssh.exe --scp /mnt/c/Windows/System32/OpenSSH/scp.exe` | the run |
 | v7 milestones | `python scripts/milestone.py v7 --ssh /mnt/c/Windows/System32/OpenSSH/ssh.exe --scp /mnt/c/Windows/System32/OpenSSH/scp.exe` | the run |
 | v7 ablations | One switch off per run (`policy.<switch>=false`) | v7's result |
