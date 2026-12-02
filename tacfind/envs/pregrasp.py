@@ -9,7 +9,8 @@ and the hold are left to the policy). A state is kept when the hand presses into
 neither the table (`max_table_depth`) nor an object (`max_object_depth`) and every object still rests on the table.
 A state stores the robot joints, the slot objects' poses and which slots are filled; it belongs to its world's object
 set (the slot bodies hold that set's objects). `BinEnv._reset` starts a world from a random state of its own set with
-probability `p` (set by the trainer from the schedule), with Gaussian joint noise `noise` rad. The policy stays blind:
+probability `p` (set by the trainer from the schedule), with Gaussian noise `noise` rad on the hand joints only (the
+same noise on the arm moves the hand by ~2 cm at its 0.8 m lever: into the object or the table). The policy stays blind:
 this only chooses start states.
 """
 
@@ -101,7 +102,7 @@ class PregraspBank:
 
     def pick(self, mask: torch.Tensor) -> tuple[torch.Tensor, dict]:
         """Worlds (N,) bool that start from a pregrasp state (masked, drawn with probability `p`, their set has
-        states), and the state of every world (N, ...) (meaningful where chosen), joints with noise."""
+        states), and the state of every world (N, ...) (meaningful where chosen), hand joints with noise."""
         env, gen = self.env, self.env.gen
         count = self.count[env.world_set]
         use = mask & (torch.rand(env.n, generator=gen, device=env.device) < self.p) & (count > 0)
@@ -111,6 +112,5 @@ class PregraspBank:
         idx = self.start[env.world_set] + torch.minimum((u * count).long(), (count - 1).clamp(min=0))
         idx = idx.clamp(max=len(self.state["set"]) - 1)  # worlds of a set without states: unused (`use` False)
         st = {k: v[idx] for k, v in self.state.items()}
-        noise = self.cfg.noise * torch.randn(env.n, 28, generator=gen, device=env.device)
-        st["arm"], st["hand"] = st["arm"] + noise[:, :6], st["hand"] + noise[:, 6:]
+        st["hand"] = st["hand"] + self.cfg.noise * torch.randn(env.n, 22, generator=gen, device=env.device)
         return use, st
