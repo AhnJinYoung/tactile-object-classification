@@ -15,36 +15,37 @@ _Updated after every change or finished experiment. Last update: 2026-12-01._
 
 ### Previous work done
 
-- **What:** v10 built (not launched): `+experiment=blind_claw2_lift` = v9 plus (1) the claw coupling
-  `env.hand.coupling: claw` (`tacfind/control/coupling.py`, applied to the 28 joint increments, so v9's weights
-  load): the four fingers flex as one jaw (each flexion joint type gets the mean command, targets kept equal),
-  finger abduction and the pinky's palm joint pinned at 0, the thumb free; (2) `collect.clamp.carry_budget` 1 s: a
-  carry without a pad clamp pays its q_low lift for at most 1 s per episode; (3) `collect.clamp.wedge_timeout` 2 s:
-  such a carry then ends the episode as a failure (`rollout/wedge_end_rate`, `rollout/carry_budget_used`); (4) a
-  wider claw (12 / 6 cm pad gap) as the env default (v9's preset keeps its 9 cm claw) and `hand_posture: pinch`
-  (the explorer's pre-pinch) as an option. New diagnostic `python -m tacfind.diagnostics.claw_check <objects>`:
-  scripted grasps with the 2 s shake.
-- **Why:** v9 left the claw at once and wedged objects between straight fingers; the wedge carry paid 0.75 per step
-  for the rest of every episode.
-- **Results** (measured, scripted, CPU, 5 trials per object, shake on): the top-down claw rarely clamps (Rubik's
-  cube 1/5, tuna can, dice, marker, mug, banana, bleach bottle 0/5, also with a straight-line close); the explorer's
-  tilted thumb-index/middle pinch clamps and survives the 2 s shake on the Rubik's cube 5/5, tuna can 5/5, mug 3/5,
-  banana 2/5 (pad forces 4-12 N), and fails on the dice and marker (2 cm) and the 1.1 kg bleach bottle (0/5). So the
-  clamp is physically achievable, but through the tilted pinch, not the top-down claw. Coupling test: under random
-  actions the finger targets stay equal and the measured finger joints within 0.05 rad.
+- **What:** v10 built and launched: `+experiment=blind_pinch_lift` targets the tilted thumb-index/middle pinch
+  (the top-down claw of v9 is dropped). New: a pregrasp start bank (`tacfind/envs/pregrasp.py`, reverse curriculum:
+  the scripted explorer's tilted pinch is run at start-up and the state of its first close step with the thumb pad
+  and another pad on the object is kept; episodes start there with probability 0.7, annealed to 0.15 at 60 % of the
+  run); pre-pinch starts with the tilted wrist in half of them (`start.tilt_prob`, the explorer's tilted IK lattice,
+  99.5 % of its points reachable); `clamp.level: relaxed` (thumb and another fingertip segment, one on its pad,
+  normals >= 100 deg; the strict pad clamp logged as `rollout/clamp_strict_frac`); finger coupling kept (pinky palm
+  joint pinned at 0); thumb posture penalty off; success logged by start kind (`rollout/success_pregrasp`,
+  `success_search`, `p_pregrasp`).
+- **Why:** v9 never touched objects with the thumb; a scripted check showed the top-down claw almost never clamps
+  while the tilted pinch does.
+- **Results** (measured): scripted tilted pinch with coupling active, 5 trials each, 2 s shake: Rubik's cube 5/5,
+  tuna can 5/5, mug 3/5, banana 2/5, dice / large marker / bleach bottle 0/5, with the strict and the relaxed clamp
+  alike. Pregrasp bank per worker about 3,650 states from 3,650 candidates in 92 s (a few rejected for a contact
+  deeper than 5 mm or a moved object), all 40 training objects covered (52-125 states each). Dry run (all starts
+  pregrasp): no bad worlds or NaN; thumb on an object 2.3 % of steps at the start (v9: 0.03 %), clamp share of
+  lifted steps 15-49 % (strict 11-37 %), success 0 in 10 iterations.
 
 ### Ongoing
 
-- **What:** v9 is running (see "Runs"); v10 is ready to launch when v9 is stopped.
-- **Why:** v9 is a negative result kept for its metrics; v10 removes the wedge.
-- **Predicted outcomes (predictions):** with the claw start v10 may still not find the clamp (the scripted
-  top-down claw rarely clamps); `env.start.hand_posture=pinch` with a tilted start would match the grasp that works.
+- **What:** v10 is running on 4 H100 (GPUs 0-3, 4096 worlds each, 954 iterations = 500 M env steps), run
+  `20261202-025111_v10_blind_pinch_lift`, from v9's weights. v9 stopped at 101 M steps.
+- **Why:** learn the clamp from easy starts first, then find objects alone more and more often.
+- **Predicted outcomes (predictions):** success from pregrasp starts appears first; most episodes still run to the
+  15 s timeout, so the effect per step is diluted.
 
 ### Future works
 
 | Step | What | Waits for |
 |---|---|---|
-| v10 | Launch `+experiment=blind_claw2_lift` from v9's newest checkpoint | stopping v9 |
+| v10 milestones | `python scripts/milestone.py v10 --ssh /mnt/c/Windows/System32/OpenSSH/ssh.exe --scp /mnt/c/Windows/System32/OpenSSH/scp.exe` | the run |
 | v8 milestones | `python scripts/milestone.py v8 --ssh /mnt/c/Windows/System32/OpenSSH/ssh.exe --scp /mnt/c/Windows/System32/OpenSSH/scp.exe` | the run |
 | v7 milestones | `python scripts/milestone.py v7 --ssh /mnt/c/Windows/System32/OpenSSH/ssh.exe --scp /mnt/c/Windows/System32/OpenSSH/scp.exe` | the run |
 | v7 ablations | One switch off per run (`policy.<switch>=false`) | v7's result |

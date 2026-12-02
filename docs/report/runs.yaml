@@ -110,27 +110,30 @@
   name: blind claw, thumb ladder
   date: 2026-12-02
   run: 20261202-014104_v9_blind_claw_lift
-  status: running
+  status: stopped
   model: hulls and rendering fixed; hard presses can still push the hand ~1 cm into small objects
   changes: v8 (pad clamp with the thumb, lift x quality, 2 s shaken hold, force penalty) initialised from v8's newest
     weights (log std reset to -1.0), plus a claw start posture (thumb pad facing the index / middle pads 6-9 cm apart,
     pad normals 130-141 deg apart, random aperture per episode), a thumb posture penalty -1.0 per m beyond a 9 cm
     gap, a budgeted ladder thumb touch 0.1 < thumb + another pad on one object 0.3 < pad clamp on the table 0.6 (1 s
     each per episode), and new surface points felt by the thumb pad count triple.
-  outcome: Running (4 H100, 4096 worlds each, 954 iterations = 500 M env steps), initialised from the v8 weights at 101 M steps.
+  outcome: "Stopped at 101 M env steps. The claw start and the thumb ladder did not change the wedge grasp - the hand
+    left the claw at once and wedged objects between straight fingers; thumb contact 0.03 % of steps, clamp share 0,
+    success 0. A scripted check then showed the top-down claw almost never clamps, while the tilted pinch does."
   hf: napalna/tactile-v9-blind-claw-lift
 
 - version: v10
-  name: blind claw jaw, wedge capped
+  name: blind pinch, pregrasp curriculum
   date: 2026-12-02
-  run: "*_v10_blind_claw2_lift"
-  status: planned
+  run: 20261202-025111_v10_blind_pinch_lift
+  status: running
   model: hulls and rendering fixed; hard presses can still push the hand ~1 cm into small objects
-  changes: v9 initialised from v9's newest weights (log std reset to -1.0), plus the four fingers coupled into one jaw
-    (each flexion joint type gets the four fingers' mean command, targets kept equal; finger abduction and the
-    pinky's palm joint pinned at 0; the thumb free), a carry without a pad clamp pays its 0.15 lift for at most 1 s
-    per episode and ends the episode as a failure after 2 s, and a wider claw start (12 / 6 cm pad gap, normals
-    152-130 deg apart) with the thumb posture penalty -4.0 per m beyond 12 cm.
-  outcome: ""
-  hf: napalna/tactile-v10-blind-claw2-lift
-
+  changes: "Blind policy from v9's weights (log std reset to -1.0), now aimed at the tilted thumb-index/middle pinch
+    (the grasp a scripted check clamps and holds through the shake). Reverse curriculum - 70 % of episodes start from
+    a pregrasp state (the explorer's tilted pinch at its first close step with the thumb pad and another pad on the
+    object), annealed to 15 % at 60 % of the run; other starts use the pre-pinch hand, half of them with the tilted
+    wrist. The four fingers move as one jaw (coupling). The relaxed clamp (thumb and another fingertip segment, one on
+    its pad, normals at least 100 deg apart) pays the full lift and the success; carries without a clamp pay at most
+    1 s and end the episode after 2 s; the thumb ladder stays, the thumb posture penalty is off. Commit c34dc3a."
+  outcome: "Running (4 H100, 4096 worlds each, 954 iterations = 500 M env steps)."
+  hf: napalna/tactile-v10-blind-pinch-lift
