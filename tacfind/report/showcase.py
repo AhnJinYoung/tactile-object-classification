@@ -113,7 +113,7 @@ def showcase_data(folder: Path, prefix: str) -> tuple[dict, dict[str, Path]] | N
     (e.g. reports/v5/showcase).
 
     Returns:
-        ({"summary", "forceLimit", "objects" (split order, worst first), "sheets",
+        ({"summary", "forceLimit", "objects" (split order, worst first), "sheets", "reel" (path | None),
           "groups": [{"title", "sprite" ({"src", "cols", "rows", "w", "h"} | None), "tiles": [{"clip", "label",
           "caption"}]}] (cluttered scenes, training, held-out, failures)},
          {published path: source file}).
@@ -157,9 +157,12 @@ def showcase_data(folder: Path, prefix: str) -> tuple[dict, dict[str, Path]] | N
              for p in sorted((folder / "failures").glob("*.mp4")) if p.stem in by_key]
     groups.append(gallery_group("Failures (failed attempts of weak objects)", "failures", fails, folder, prefix,
                                 files))
+    reel = folder / "reel.mp4"  # optional: every clip of the showcase joined into one video
+    if reel.is_file():
+        files[f"{prefix}/reel.mp4"] = reel
     return {"summary": summary(objects, results[0].get("label", "")), "forceLimit": FORCE_LIMIT,
             "objects": [{k: v for k, v in r.items() if k != "clip"} for r in rows], "sheets": sheets,
-            "groups": [g for g in groups if g]}, files
+            "reel": f"{prefix}/reel.mp4" if reel.is_file() else None, "groups": [g for g in groups if g]}, files
 
 
 if __name__ == "__main__":

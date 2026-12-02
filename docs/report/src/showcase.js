@@ -70,6 +70,12 @@
     const parts = [h('h4', {}, 'Showcase'), ...sc.summary.map((l) => h('p', {}, l)), table(sc),
       h('p', { class: 'muted' }, `Real pad sensor range: 30 N; the hand's maximum load: ${sc.forceLimit} N. `
         + `Peak pad forces above ${sc.forceLimit} N are marked ▲.`)];
+    if (sc.reel) {
+      parts.push(h('h5', {}, 'All clips in one video'),
+        h('p', { class: 'muted' }, 'Every training object, then every held-out object, then the failure cases.'),
+        h('video', { src: sc.reel, controls: '', preload: 'none', playsinline: '', class: 'reel',
+          style: 'width:100%', 'aria-label': 'All showcase clips joined into one video' }));
+    }
     for (const s of sc.sheets) {
       parts.push(h('h5', {}, `Contact sheet: ${s.title.toLowerCase()}`), h('figure', { class: 'plot' },
         h('img', { src: s.src, alt: `Contact sheet of the hand view at the lift, ${s.title.toLowerCase()}`, loading: 'lazy' })));
