@@ -15,45 +15,36 @@ _Updated after every change or finished experiment. Last update: 2026-12-01._
 
 ### Previous work done
 
-- **What:** v7 built: a structured BLIND policy (`policy=structured`, `tacfind/networks/structured.py`) with five
-  inductive biases, each a switch under the policy config (ablation = one override, e.g. `policy.gate=false`):
-  `memory` (touch memory in space: 128 fingertip-object contact events per episode, merged within 1 cm, plus a
-  swept / contact grid of 5 cm table cells, `tacfind/envs/memory.py`, PointNet-style set encoder + small CNN),
-  `hand_frame` (events in the tcp frame, tcp cell marked), `task_space` (arm action = tcp twist through the damped
-  least-squares inverse Jacobian, `tacfind/control/`), `synergy` (hand = 4 named synergies close / thumb_oppose /
-  spread / curl + 0.2 x per-joint residual), `gate` (search / grasp / lift heads mixed by a learned gate that reads a
-  grasp confidence trained on "an object is carried within the next 10 steps"), `belief` (nearest object's box
-  mean / variance and "within reach", supervised by privileged labels), `distill` (imitation of the frozen v5
-  teacher near and on objects, annealed to zero at half the run). The actor stays blind: privileged state only
-  supervises, drives the teacher and feeds the critic. The task is still "any object": there is no target yet,
-  because the matcher's target confidence does not exist until perception is trained. Reward, physics and episode
-  rules are those of v5 / v6, so v7 versus v6 isolates the network. The unlaunched reward sweep is now v8.
-- **Why:** The user wants the blind policy to search by fingertip touch (proprioception auxiliary), grasp like a
-  claw machine once the location is confirmed, then lift once the grasp is confident; v6 (plain MLP, 1.5 s memory)
-  reached about 84 % lift success but wedges objects and never uses the thumb.
-- **Results** (measured): CPU tests pass (new `tests/test_structured.py`: memory merge / replace / reset and the
-  tcp-frame view; Jacobian equal to `mj_jacSite` and a commanded tcp twist reproduced within 0.3 mm / 1 mrad;
-  synergy "close" flexes only; gate sums to one and every head gets gradients, the belief none from the actions;
-  belief and reach labels equal the privileged state; grasp labels on a constructed rollout; the teacher equals the
-  policy it loads; log-probability at acting equals the update's with every switch on; each switch off runs).
+- **What:** v8 built: the tight grab (`+experiment=blind_clamp_lift`). v6's plain blind network, started from v6's
+  final weights (`init_from`; `policy.reset_log_std` puts the action noise back to log std -1.0). New
+  `tacfind/envs/clamp.py`: a pad clamp (two fingertip pads with opposing outward object normals >= 120 deg, one the
+  thumb's; tactile pad readings, so a wedge between finger sides never counts) and a shake (force pulses of
+  0.5-1.5 x the object's weight, random direction, one control step every 0.2 s, on objects carried >= 5 cm).
+  `collect.clamp`: lift x q (q = 1 clamped, 0.15 otherwise), 0.3 per step for a clamp still on the table (at most
+  1 s per episode), success needs the clamp at >= 10 cm for `hold_time` 2 s; `collect.shake`; both off by default.
+  New metrics in every collect run: `rollout/time_to_first_touch`, `first_touch_within_5s`, `clamp_frac`,
+  `hold_survived`, `drop_rate`. The video caption shows q, clamp, hold timer and shake force.
+- **Why:** v6 and v7 lift by wedging objects between finger sides and never use the thumb; the goal is a claw-like
+  pad clamp that survives a shake.
+- **Results** (measured): CPU tests pass (`tests/test_clamp.py`: clamp cases, q values, clamp budget, hold restart
+  after a drop, shake only above 5 cm with the right magnitude, the metric ratios, init_from + reset_log_std).
 
 ### Ongoing
 
-- **What:** v7 is running on 4 H100 (GPUs 0-3, 4096 worlds each, 1908 iterations = 1.0 B env steps), run
-  `20261201-105026_v7_structured_touch_lift`, commit 203816e. Dry run before it (measured, 12 iterations, 6.3 M
-  steps): 8-13 s per iteration (v6: 9-10 s), rollout 56-70 k env steps/s, 9.2 GB per GPU (v6 3.5 GB); no bad or
-  overflowed worlds, no NaN; lift exactly 0 for the first two iterations and with the hand still after reset (GPU
-  check, 4096 worlds); belief NLL -0.07 -> -0.68; imitation loss 0.35 -> 0.17 with 2 -> 46 % of samples imitable;
-  gate weights 0.25 / 0.38 / 0.37 (search / grasp / lift), not collapsed.
-- **Why:** Does structure (memory, hand-terms actions, phases, belief, teacher) make the blind policy search, grasp
-  and lift like the privileged one?
-- **Predicted outcomes (predictions):** faster rise than v6 while the teacher weight is high; the gate separating
-  into search / grasp / lift phases; thumb use through the synergies; lift success above v6 at equal steps.
+- **What:** v8 is running on 4 H100 (GPUs 0-3, 4096 worlds each, 954 iterations = 500 M env steps), run
+  `20261202-010441_v8_blind_clamp_lift`. Dry runs before it (measured): with v6's weights and the OLD success rule
+  (carried at 10 cm for 0.5 s, no clamp, no shake) lift success 0.42 / 0.60 / 0.62 in iterations 1-3 (the load
+  works); clamp share of lifted steps at start 0.0001; with the v8 rules success 0 in 10 iterations, lifted share
+  0.31, lift reward 0.21 and overforce -0.22 per step, pad readings above 50 N 33 % -> 5 %, no bad worlds, no NaN.
+- **Why:** Does paying for the thumb clamp turn v6's finger-side wedge into a claw grasp that survives a shake?
+- **Predicted outcomes (predictions):** clamp share rises from about 0 within the first 100 M steps; success under
+  the v8 rule stays near 0 until clamps are common; the force penalty keeps pad forces mostly below 50 N.
 
 ### Future works
 
 | Step | What | Waits for |
 |---|---|---|
+| v8 milestones | `python scripts/milestone.py v8 --ssh /mnt/c/Windows/System32/OpenSSH/ssh.exe --scp /mnt/c/Windows/System32/OpenSSH/scp.exe` | the run |
 | v7 milestones | `python scripts/milestone.py v7 --ssh /mnt/c/Windows/System32/OpenSSH/ssh.exe --scp /mnt/c/Windows/System32/OpenSSH/scp.exe` | the run |
 | v7 ablations | One switch off per run (`policy.<switch>=false`) | v7's result |
 | Physical grasps | Pad forces far above the 30 N sensor range: `w_overforce` / `pad_force_max` | a decision |
@@ -69,6 +60,7 @@ page's Reports tab.
 <!-- runs:begin (generated from docs/report/runs.yaml) -->
 | Version | Name | Date | Reward | Physics | Env steps | Status | Outcome |
 |---|---|---|---|---|---|---|---|
+| v8 | blind clamp, shaken hold | 2026-12-02 | new_point, new_object, lift, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 51.4 M | running | Running (4 H100, 4096 worlds each, 954 iterations = 500 M env steps). |
 | v7 | structured blind, touch + lift | 2026-12-01 | new_point, new_object, lift | contacts stiff; arm force limit 40.0 N; staggered starts yes | 1000.3 M | done | Finished at 1.0 B env steps. Lift success 78 % of episodes at the end (v6 84 %); gentler contact (6 % of pad readings above 50 N, v6 8 %); the belief error only fell from 0.31 to 0.22, the gate stayed near 59 % grasp / 28 % search / 14 % lift; the thumb pad pinch is never used. |
 | v6 | blind, touch + lift | 2026-12-01 | new_point, new_object, lift | contacts stiff; arm force limit 40.0 N; staggered starts yes | 1000.3 M | done | Finished at 1.0 B env steps. Blind lift success about 84 % of episodes over the last 20 iterations and still rising, 40 of 40 objects lifted; about 21 % of pad readings above 30 N; the thumb pad pinch is never used. |
 | v5 | privileged teacher, touch + lift | 2026-11-30 | new_point, new_object, lift | contacts stiff; arm force limit 40.0 N; staggered starts yes | 1000.3 M | done | Finished at 1.0 B env steps (extended from 500 M by pause and resume at 118 M). Lift success 99.6 % of episodes at the end, 40 of 40 objects lifted; 15 % of pad readings above 30 N. |

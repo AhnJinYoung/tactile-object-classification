@@ -92,3 +92,17 @@
   outcome: Finished at 1.0 B env steps. Lift success 78 % of episodes at the end (v6 84 %); gentler contact (6 % of pad readings above 50 N, v6 8 %); the belief error only fell from 0.31 to 0.22, the gate stayed near 59 % grasp / 28 % search / 14 % lift; the thumb pad pinch is never used.
   hf: napalna/tactile-v7-structured-touch-lift
 
+- version: v8
+  name: blind clamp, shaken hold
+  date: 2026-12-02
+  run: 20261202-010441_v8_blind_clamp_lift
+  status: running
+  model: hulls and rendering fixed; hard presses can still push the hand ~1 cm into small objects
+  changes: v6's plain blind network started from v6's final weights (action noise reset to log std -1.0). The lift
+    pays fully only for a fingertip-pad clamp (two pads with opposing normals >= 120 deg, one the thumb), else 0.15
+    of it; 0.3 per step for a pad clamp still on the table (at most 1 s per episode); success needs the clamp at
+    >= 10 cm for 2 s while force pulses of 0.5-1.5 x the object's weight hit the carried object every 0.2 s; -0.02 per
+    N above 30 N per pad and above 50 N on other hand links; observed pad force clipped at 30 N. Commit 371915b.
+  outcome: Running (4 H100, 4096 worlds each, 954 iterations = 500 M env steps).
+  hf: napalna/tactile-v8-blind-clamp-lift
+
