@@ -80,6 +80,14 @@ class Trainer:
         self.clouds = env.clouds[env.lib_ids]
         self.lib_pos = torch.full((len(env.clouds),), -1, dtype=torch.long, device=self.dev)
         self.lib_pos[env.lib_ids] = torch.arange(len(env.lib_ids), device=self.dev)
+        pg = getattr(cfg.env.start, "pregrasp", None)
+        if pg is not None and pg.enabled:  # reverse curriculum: pregrasp start states (envs/pregrasp.py)
+            from tacfind.envs.pregrasp import PregraspBank
+            stats = PregraspBank(env, pg).build()
+            print(f"pregrasp bank (worker {self.rank}): " + str({k: v for k, v in stats.items() if k != "per_object"}),
+                  flush=True)
+            if logger:
+                logger.write_summary(pregrasp_bank=stats)
         self.buf = Rollout(self.N, self.T, self.H, len(env.clouds), self.dev)
         self.structured = hasattr(self.model.policy, "env_action")  # policy=structured: aux losses, mapped actions
         self.teacher = None
@@ -145,6 +153,9 @@ class Trainer:
                                  cfg.viz_steps)
             t0 = time.time()
             self.progress = it / stage.iters
+            if self.env.pregrasp is not None:  # p_start -> p_end linearly until `anneal` of the stage
+                pg = self.cfg.env.start.pregrasp
+                self.env.pregrasp.p = pg.p_start + (pg.p_end - pg.p_start) * min(1.0, self.progress / pg.anneal)
             roll = self.collect(stage, it)
             t1 = time.time()
             upd = self.update(stage, opt, params)

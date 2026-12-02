@@ -39,7 +39,7 @@ value, like the time-out), so ending an episode early by succeeding never costs 
 
 import torch
 
-from tacfind.envs.clamp import Shake, pad_clamp
+from tacfind.envs.clamp import Shake, pad_clamp, relaxed_clamp, tip_contacts
 from tacfind.envs.grab import Grab
 from tacfind.envs.novelty import Novelty
 
@@ -125,8 +125,7 @@ class CollectTask:
         if getattr(c, "lift_mode", "held") == "carried":
             up = (self.grab.count["carried"] >= c.carried_steps) & (h > c.carried_clearance) & env.slot_valid
         cl = self.clamp
-        clamp = pad_clamp(touch, r.get("normal_base", torch.zeros(*touch.shape[:2], 3, device=h.device)), cl.angle if cl else 120.0, cl.thumb if cl else True) & \
-            env.slot_valid  # (N, K), logged in every run
+        strict, clamp = self._clamps(r, touch, h)  # (N, K) each; `clamp` is the configured level
         q = torch.where(clamp, 1.0, cl.q_low) if cl else torch.ones_like(h)  # lift quality of each object
         hold_prev = self.hold
         self.hold = torch.where(up & (h >= c.lift_height) & (clamp if cl and cl.success else True), self.hold + 1, 0)
@@ -174,7 +173,7 @@ class CollectTask:
         episode = {"ep/coverage_frac": nov["coverage"] * done, "ep/objects_touched": nov["objects"].float() * done}
         if self.carry_cap:
             episode["ep/carry_budget_used"] = self.paid["carry"].float() / self.carry_cap * done
-        counts_extra = {"c/wedge_end": wedge_end.float()}
+        counts_extra = {"c/wedge_end": wedge_end.float(), "c/lift_clamped_strict": (up & strict).any(1).float()}
         flags = {"terminal": terminal, "sense": sense, "grab": held.any(1), "success": success, "lifted": lifted}
         metrics |= {f"m/held_{m}_frac": v.any(1).float() for m, v in modes.items()}  # every mode, for comparison
         metrics["m/lifted_frac"] = up.any(1).float()
@@ -229,6 +228,19 @@ class CollectTask:
                 .float(), "c/lift_steps": up.any(1).float(), "c/lift_clamped": (up & clamp).any(1).float(),
                 "c/hold_start": ((hold_prev == 0) & (self.hold == 1)).sum(1).float(),
                 "c/hold_done": done_k.any(1).float(), "c/hold_drop": broken.sum(1).float()}
+
+    def _clamps(self, r: dict, touch: torch.Tensor, h: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        """Strict pad clamp (tactile pads, `clamp.angle`, thumb) and the clamp of the configured `clamp.level`
+        (strict | relaxed: distal segments, `clamp.relaxed_angle`), both (N, K) bool on valid slots."""
+        cl, env = self.clamp, self.env
+        normal = r.get("normal_base", torch.zeros(*touch.shape[:2], 3, device=h.device))
+        strict = pad_clamp(touch, normal, cl.angle if cl else 120.0, cl.thumb if cl else True) & env.slot_valid
+        if not (cl and getattr(cl, "level", "strict") == "relaxed"):
+            return strict, strict
+        t = env.tactile
+        relaxed = relaxed_clamp(*tip_contacts(env.sim.contacts(), t.tip_of_geom, t.pad_geom, t.obj_of_geom,
+                                              env.obj_slot, env.k), cl.relaxed_angle) & env.slot_valid
+        return strict, relaxed
 
     def _lift(self, h: torch.Tensor, up: torch.Tensor, clamp: torch.Tensor, q: torch.Tensor) -> torch.Tensor:
         """Lift reward (N,): w_lift x shape(min(h / lift_height, 1)) x q of the best carried object; with a clamp

@@ -4,8 +4,8 @@ to the joint targets, so a v9-format policy (28 outputs) stays loadable.
     jaw      each finger flexion joint type (MCP flexion, PIP, DIP) of index, middle, ring and pinky receives the mean
              of the four fingers' commands, and their targets are re-synchronised to their mean after every update
              (and at reset), so no drift can open a scissor between adjacent fingers
-    pinned   finger abduction (MCP_AA of the four fingers) and the pinky's palm joint (CMC) keep their neutral target
-             (`neutral`, rad); their commands are ignored
+    pinned   finger abduction (MCP_AA of the four fingers, target 0) and the pinky's palm joint (CMC, target
+             `hand.pinky_cmc`) keep fixed targets; their commands are ignored
     thumb    all five thumb joints keep their own commands
 Indices are in the env's action / target order (6 arm joints, then the 22 hand joints).
 """
@@ -19,11 +19,11 @@ _FLEX = torch.tensor(FLEX) + ARM
 _PINNED = torch.tensor(PINNED) + ARM
 
 
-def couple(x: torch.Tensor, pinned_value: float | None = None) -> torch.Tensor:
+def couple(x: torch.Tensor, pinned: torch.Tensor | float | None = None) -> torch.Tensor:
     """Claw coupling of (N, 28) commands or targets: the four fingers' flexion joints of each type set to their mean;
-    the pinned joints set to `pinned_value` (None: their entries zeroed, for increments). Returns a new tensor."""
+    the pinned joints set to `pinned` ((5,) per `PINNED` joint, or one value; None: zero, for increments)."""
     flex, pin = _FLEX.to(x.device), _PINNED.to(x.device)
     out = x.clone()
     out[:, flex] = x[:, flex].mean(-1, keepdim=True).expand(-1, -1, flex.shape[1])
-    out[:, pin] = 0.0 if pinned_value is None else pinned_value
+    out[:, pin] = 0.0 if pinned is None else torch.as_tensor(pinned, dtype=x.dtype, device=x.device)
     return out

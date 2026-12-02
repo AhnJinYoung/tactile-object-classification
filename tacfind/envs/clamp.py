@@ -1,12 +1,15 @@
 """Tight-grasp terms of the collect task (`collect.py`, `collect.clamp` / `collect.shake`): the fingertip-pad clamp and
 the shake test of a carried object.
 
-Clamp: an object is clamped when two fingertip PADS push on it from opposing sides: their outward object normals
+Clamp (`clamp.level: strict`): an object is clamped when two fingertip PADS push on it from opposing sides: their outward object normals
 (tactile readings, `Tactile.read` "normal_base": pad-only contacts, the sensing elastomer, not the phalanx sides)
 are at least `angle` deg apart, and (with `thumb`) one of the two is the thumb pad. Pads of adjacent fingers face
 the same way, so a wedge between the sides of index and middle is never a clamp; the claw needs the thumb. Why not
 `grab.py`'s opposed mode: it counts every contact of a distal phalanx (nail and side hull included), so the
 finger-side wedge would pass as opposed.
+Relaxed clamp (`clamp.level: relaxed`): the thumb's distal segment and another finger's distal segment (pad or
+fingertip hull) on the same object, at least one of them on its pad, object normals at least `relaxed_angle` deg
+apart: thin objects are held by the fingertip edges, so the pad-only rule excludes them by construction.
 Shake: while an object is carried at least `min_height` above the table, a force pulse of random direction and
 magnitude uniform in `scale` x the object's weight acts on its body for one control step every `period` s
 (`xfrc_applied`, per world, on the env device); nothing acts on objects that are not carried that high.
@@ -31,6 +34,44 @@ def pad_clamp(touch: torch.Tensor, normal: torch.Tensor, angle_deg: float, thumb
         apart = apart & (torch.arange(5, device=u.device) == 0)[:, None]  # pairs (thumb, other pad) only
     both = touch[:, :, None, :] & touch[:, None, :, :]  # (N, 5, 5, K): both pads on object k
     return (both & apart[..., None]).flatten(1, 2).any(1)
+
+
+def tip_contacts(c: dict, tip_of_geom: torch.Tensor, pad_geom: torch.Tensor, obj_of_geom: torch.Tensor,
+                 obj_slot: torch.Tensor, k: int) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    """Fingertip (distal segment: pad or phalanx hull) contacts with slot objects from a contact list.
+
+    Args:
+        c: `sim.contacts()`. tip_of_geom: (G,) finger index of distal-segment geoms, else -1. pad_geom: (5,) elastomer
+            geom ids. obj_of_geom: (G,) object body index or -1. obj_slot: (N, n_bodies) slot of each body. k: K.
+    Returns:
+        touch (N, 5, K) bool, on_pad (N, 5, K) bool (some of that contact is on the elastomer), normal (N, 5, K, 3)
+        force-weighted outward object normal (from the object towards the finger), unnormalised.
+    """
+    n, g, w, valid = obj_slot.shape[0], c["geom"], c["world"], c["valid"]
+    fn = c["force"][:, 0].clamp(min=0)
+    touch = torch.zeros(n * 5 * k, device=w.device)
+    pad = torch.zeros_like(touch)
+    normal = torch.zeros(n * 5 * k, 3, device=w.device)
+    is_pad = torch.zeros(tip_of_geom.shape[0], dtype=torch.bool, device=w.device)
+    is_pad[pad_geom] = True
+    for a, b, sign in ((0, 1, -1.0), (1, 0, 1.0)):  # finger on side a, object on side b; frame normal: geom0 -> geom1
+        tip, obj = tip_of_geom[g[:, a]], obj_of_geom[g[:, b]]
+        slot = torch.where(obj >= 0, obj_slot[w, obj.clamp(min=0)], -1)
+        hit = valid & (tip >= 0) & (slot >= 0) & (fn > 0)
+        idx = (w * 5 + tip.clamp(min=0)) * k + slot.clamp(min=0)
+        touch.index_add_(0, idx, hit.float())
+        pad.index_add_(0, idx, (hit & is_pad[g[:, a]]).float())
+        normal.index_add_(0, idx, (sign * fn * hit)[:, None] * c["frame"][:, 0])
+    return touch.view(n, 5, k) > 0, pad.view(n, 5, k) > 0, normal.view(n, 5, k, 3)
+
+
+def relaxed_clamp(touch: torch.Tensor, on_pad: torch.Tensor, normal: torch.Tensor, angle_deg: float) -> torch.Tensor:
+    """(N, K) bool: the thumb's distal segment and another finger's distal segment on object k, at least one of the
+    two on its pad, their object normals at least `angle_deg` apart (`tip_contacts` outputs)."""
+    u = torch.nn.functional.normalize(normal, dim=-1)  # (N, 5, K, 3)
+    apart = torch.einsum("nki,nfki->nfk", u[:, 0], u[:, 1:]) <= math.cos(math.radians(angle_deg))  # (N, 4, K)
+    pads = on_pad[:, :1] | on_pad[:, 1:]
+    return (touch[:, :1] & touch[:, 1:] & pads & apart).any(1)
 
 
 class Shake:

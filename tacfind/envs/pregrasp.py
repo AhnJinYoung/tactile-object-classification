@@ -1,0 +1,104 @@
+"""Pregrasp start states (reverse curriculum, `env.start.pregrasp`): episodes that begin with the tilted pre-pinch
+hand already around an object, so "close, clamp, lift, hold" can be learnt before the search has to find it.
+
+Built once at start-up on the env device by running the scripted explorer (`explorer.py`) with every cycle a pull
+(the tilted thumb-index/middle pinch that the feasibility check clamps reliably): the state just BEFORE it closes
+(hand at the planned pinch height around the aimed object, pre-pinch posture) is kept when the hand presses into
+neither the table (`max_table_depth`) nor an object (`max_object_depth`) and every object still rests on the table.
+A state stores the robot joints, the slot objects' poses and which slots are filled; it belongs to its world's object
+set (the slot bodies hold that set's objects). `BinEnv._reset` starts a world from a random state of its own set with
+probability `p` (set by the trainer from the schedule), with Gaussian joint noise `noise` rad. The policy stays blind:
+this only chooses start states.
+"""
+
+import time
+
+import torch
+
+
+class PregraspBank:
+    """States (S, ...) on the env device sorted by object set, with per-set start / count."""
+
+    def __init__(self, env, cfg):
+        self.env, self.cfg, self.p = env, cfg, float(cfg.p_start)
+
+    def build(self) -> dict:
+        """Collect the states (`cfg.steps` explorer steps on all worlds) and attach the bank to the env
+        (`env.pregrasp`). Returns statistics for the run summary."""
+        from tacfind.envs.explorer import CLOSE, Explorer  # explorer imports bin_env: import here
+        env, cfg, t0 = self.env, self.cfg, time.time()
+        ex_cfg = env.cfg.explorer
+        saved = ex_cfg.p_pull, ex_cfg.pull_target
+        ex_cfg.p_pull, ex_cfg.pull_target = 1.0, 0.0  # every cycle the tilted pinch, on any object
+        ex = Explorer(env, seed=1)
+        ex_cfg.p_pull, ex_cfg.pull_target = saved
+        keep, stats = [], {"candidates": 0, "table": 0, "object": 0, "moved": 0}
+        env.pregrasp = None  # normal starts while collecting; the bank is attached at the end
+        obs = env.reset()
+        for _ in range(cfg.steps):
+            action = ex.act(obs)
+            cand = (ex.phase == CLOSE) & (ex.timer == 0) & ex.pull  # this action starts closing: now is pre-close
+            if bool(cand.any()):
+                ok = self._check(cand, stats)
+                if bool(ok.any()):
+                    keep.append(self._state(ok, ex.aim))
+            obs, *_ = env.step(action)
+        if env.task:
+            env.task.take_counts()  # the build's episodes are not training episodes
+        env.pregrasp = self
+        cat = {k: torch.cat([s[k] for s in keep]) for k in keep[0]} if keep else {}
+        n_sets = len(env.object_sets)
+        if not cat:
+            self.count = torch.zeros(n_sets, dtype=torch.long, device=env.device)
+            return stats | {"kept": 0, "seconds": time.time() - t0}
+        order = cat["set"].argsort(stable=True)
+        self.state = {k: v[order] for k, v in cat.items()}
+        self.count = torch.bincount(self.state["set"], minlength=n_sets)
+        self.start = self.count.cumsum(0) - self.count
+        per_obj = torch.bincount(self.state["aim_lib"], minlength=len(env.clouds))
+        names = {i: env.split_objects[j].family for j, i in enumerate(env.lib_ids.tolist())}
+        return stats | {"kept": len(order), "seconds": round(time.time() - t0, 1),
+                        "per_object": {names[i]: int(per_obj[i]) for i in names}}
+
+    def _check(self, cand: torch.Tensor, stats: dict) -> torch.Tensor:
+        """(N,) bool: candidates whose hand presses into neither table nor object and whose objects rest."""
+        env, cfg = self.env, self.cfg
+        c = env.sim.contacts()
+        g, w = c["geom"], c["world"]
+        hand = env.hand_geom[g[:, 0]] ^ env.hand_geom[g[:, 1]]
+        table = env.mjm.geom("table").id
+        depth = (-c["dist"]).clamp(min=0) * c["valid"] * hand
+        on_table = (g == table).any(1)
+        deepest = lambda sel: torch.zeros(env.n, device=env.device).scatter_reduce(  # noqa: E731
+            0, w, depth * sel, "amax")
+        bad_table = deepest(on_table) > cfg.max_table_depth
+        bad_obj = deepest(~on_table) > cfg.max_object_depth
+        lifted = ((env._extent_z() > 0.01) & env.slot_valid).any(1)  # every object still resting on the table
+        stats["candidates"] += int(cand.sum())
+        stats["table"] += int((cand & bad_table).sum())
+        stats["object"] += int((cand & ~bad_table & bad_obj).sum())
+        stats["moved"] += int((cand & ~bad_table & ~bad_obj & lifted).sum())
+        return cand & ~bad_table & ~bad_obj & ~lifted
+
+    def _state(self, ok: torch.Tensor, aim: torch.Tensor) -> dict:
+        env = self.env
+        q = env.sim.qpos[:, env.qadr]
+        return {"arm": q[ok, :6], "hand": q[ok, 6:], "pose": env._obj_rows(env.sim.qpos, env.obj_qadr, 7)[ok],
+                "active": env.active[ok], "valid": env.slot_valid[ok], "set": env.world_set[ok],
+                "aim_lib": env.lib_of(aim)[ok]}
+
+    def pick(self, mask: torch.Tensor) -> tuple[torch.Tensor, dict]:
+        """Worlds (N,) bool that start from a pregrasp state (masked, drawn with probability `p`, their set has
+        states), and the state of every world (N, ...) (meaningful where chosen), joints with noise."""
+        env, gen = self.env, self.env.gen
+        count = self.count[env.world_set]
+        use = mask & (torch.rand(env.n, generator=gen, device=env.device) < self.p) & (count > 0)
+        if not hasattr(self, "state"):
+            return use, {}
+        u = torch.rand(env.n, generator=gen, device=env.device)
+        idx = self.start[env.world_set] + torch.minimum((u * count).long(), (count - 1).clamp(min=0))
+        idx = idx.clamp(max=len(self.state["set"]) - 1)  # worlds of a set without states: unused (`use` False)
+        st = {k: v[idx] for k, v in self.state.items()}
+        noise = self.cfg.noise * torch.randn(env.n, 28, generator=gen, device=env.device)
+        st["arm"], st["hand"] = st["arm"] + noise[:, :6], st["hand"] + noise[:, 6:]
+        return use, st

@@ -37,6 +37,16 @@ start:                         # hand start pose per episode, drawn per world at
                                # `clearance` above the tallest object of the scene (above home when that object
                                # is taller, up to the lattice top), home orientation (IK lattice)
   clearance: 0.03              # m between the hand's lowest point (bounding spheres, conservative) and that object
+  tilt_prob: 0.0               # share of random starts with the wrist tilted as the pinch needs (explorer.grasp_tilt)
+  pregrasp:                    # reverse curriculum (envs/pregrasp.py): start some episodes around an object
+    enabled: false
+    steps: 200                 # explorer steps (all worlds, every cycle a tilted pinch) that collect the states
+    p_start: 0.7               # share of episodes starting from a pregrasp state at the start of the run ...
+    p_end: 0.15                # ... down to this,
+    anneal: 0.6                # ... linearly until this fraction of the run
+    noise: 0.02                # rad, Gaussian joint noise on a pregrasp state
+    max_table_depth: 0.002     # m: reject states whose hand presses deeper into the table
+    max_object_depth: 0.005    # m: ... or into an object
   hand_posture: open           # hand at reset: open (all hand joints at 0) | claw (below) | pinch (explorer.grasp_pre
                                # x explorer.close: the posture of the explorer's tilted pinch)
   claw:                        # pre-grasp claw: thumb rotated into opposition, its pad facing the index / middle pads
@@ -53,6 +63,7 @@ hand:
   coupling: none               # none | claw: the four fingers flex as one jaw (each flexion joint type gets the mean
                                # command, targets kept equal), finger abduction and the pinky's palm joint pinned at 0
                                # (control/coupling.py); the thumb keeps its own joints
+  pinky_cmc: 0.0               # rad: the pinned target of the pinky's palm joint under coupling
 arm_step: 0.03                 # max arm joint-target change per control step, rad (0.6 rad/s)
 hand_step: 0.041667            # max hand joint-target change per control step, rad (1/24, as in Sharpa's RL code)
 max_lead: [0.15, 0.4]          # max |target - measured| for [arm, hand] joints, rad
@@ -188,7 +199,10 @@ collect:                       # task collect: per-step weights, sense < lift < 
   carried_clearance: 0.003     # m: lowest point above the table (above the ~0.5 mm resting noise)
   clamp:                       # tight grasp (envs/clamp.py): fingertip pads from opposing sides
     enabled: false             # off: the lift and the success ignore how the object is held
+    level: strict              # strict: two pads (one the thumb's), normals >= angle | relaxed: thumb and another
+                               # finger's distal segments (pad or hull), one on its pad, normals >= relaxed_angle
     angle: 120.0               # deg: least angle between the two pads' outward object normals
+    relaxed_angle: 100.0       # deg: the same for the relaxed level
     thumb: true                # one of the two pads is the thumb's (adjacent fingers' pads face the same way)
     q_low: 0.15                # lift reward factor of a carried object that is not pad-clamped (1.0 when clamped)
     w_step: 0.0                # per step while an object is pad-clamped but not carried (on the table) ...

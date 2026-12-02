@@ -1,0 +1,41 @@
+# @package _global_
+# v10: learn the tilted thumb-index/middle pinch (the grasp the scripted feasibility check clamps and holds through
+# the shake: Rubik's cube and tuna can 5/5, mug 3/5, banana 2/5; the top-down claw of v9 almost never clamps).
+# Reverse curriculum: 70 % of episodes start from a pregrasp state (the explorer's tilted pre-pinch around an object,
+# envs/pregrasp.py), annealed to 15 % at 60 % of the run; the other starts use the pre-pinch hand, half of them with
+# the tilted wrist. The four fingers move as one jaw (coupling). The relaxed clamp (thumb + another fingertip, one on
+# its pad, >= 100 deg) pays the full lift and the success; the strict pad clamp is logged. Carries without a clamp pay
+# for at most 1 s and end the episode after 2 s. Blind policy from v9's weights.
+defaults:
+  - override /policy: blind
+  - override /train: collector
+name: blind_pinch_lift
+version: v10
+description: v10 blind pinch - pregrasp reverse curriculum, tilted pre-pinch starts, coupled fingers, relaxed clamp.
+init_from: runs/20261202-014104_v9_blind_claw_lift/ckpt/last.pt   # v9's newest weights (last.pt or latest.pt)
+policy: {init_log_std: -1.0, reset_log_std: -1.0}   # a fresh, small action noise
+env:
+  task: collect
+  start:
+    random: true
+    hand_posture: pinch
+    tilt_prob: 0.5
+    pregrasp: {enabled: true, steps: 200, p_start: 0.7, p_end: 0.15, anneal: 0.6, noise: 0.02}
+  hand: {coupling: claw, pinky_cmc: 0.0}
+  contact: stiff
+  arm_force_limit: 40.0
+  stagger_start: true
+  pad_force_clip: 30.0
+  render: {field: {enabled: false}}
+  collect: {sense_mode: novel, w_new_point: 0.03, w_new_object: 0.2, w_new_cell: 0.0, w_grab: 0.0, w_lift: 5.0,
+            lift_mode: carried, lift_shape: sqrt, carried_steps: 2, carried_clearance: 0.003, lift_height: 0.10,
+            hold_time: 2.0, w_success: 0.0, w_reach: 0.0, w_overforce: -0.02, pad_force_limit: 30.0,
+            link_force_limit: 50.0,
+            clamp: {enabled: true, level: relaxed, angle: 120.0, relaxed_angle: 100.0, thumb: true, q_low: 0.15,
+                    w_step: 0.6, budget: 1.0, success: true, carry_budget: 1.0, wedge_timeout: 2.0},
+            thumb: {w_touch: 0.1, touch_budget: 1.0, w_pinch: 0.3, pinch_budget: 1.0, w_oppose: 0.0, gap0: 0.12},
+            thumb_point_scale: 3.0,
+            shake: {enabled: true, scale: [0.5, 1.5], period: 0.2, min_height: 0.05}}
+viz_every: 24
+ckpt_every: 96
+ckpt_latest_every: 10

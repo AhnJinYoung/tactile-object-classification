@@ -168,6 +168,11 @@ def rates(s: dict) -> dict:
                 "rollout/clamp_frac": s["c/lift_clamped"] / s["c/lift_steps"],
                 "rollout/hold_survived": s["c/hold_done"] / s["c/hold_start"],
                 "rollout/drop_rate": s["c/hold_drop"] / s["c/hold_start"]}
+    if "c/lift_clamped_strict" in s:  # the strict pad clamp's share of lifted steps, whatever level pays
+        out["rollout/clamp_strict_frac"] = s["c/lift_clamped_strict"] / s["c/lift_steps"]
+    if "c/ep_pregrasp" in s:  # reverse curriculum: success by start kind (env pregrasp bank)
+        out |= {"rollout/success_pregrasp": s["c/succ_pregrasp"] / s["c/ep_pregrasp"],
+                "rollout/success_search": s["c/succ_search"] / s["c/ep_search"]}
     if "c/wedge_end" in s:
         out["rollout/wedge_end_rate"] = s["c/wedge_end"] / n  # episodes ended by a carry without a clamp
     return out

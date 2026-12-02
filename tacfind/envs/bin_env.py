@@ -123,6 +123,8 @@ class BinEnv:
         if self.memory:
             self.spec = replace(self.spec, mem_k=mem.k, mem_dim=MEM_DIM, grid_shape=self.memory.shape)
         self.task = CollectTask(self) if cfg.task == "collect" else None  # None: target search (`reward`)
+        self.pregrasp = None  # pregrasp start bank (pregrasp.py), built by the trainer when `start.pregrasp` is on
+        self.from_pregrasp = torch.zeros(n_envs, dtype=torch.bool, device=dev)  # this episode started from it
         self._build_bank(cfg.bank_size)
         self.last, self._mjm_textured = {}, None
 
@@ -184,6 +186,12 @@ class BinEnv:
         if cfg.start.random:  # tcp lattice over the zone with the home orientation (shared with the explorer)
             axes, q = solve_lattice(self, 0.0)
             self.start_axes, self.start_q = [t(a) for a in axes], t(q)[None]
+            self.tilt_prob = getattr(cfg.start, "tilt_prob", 0.0)
+            if self.tilt_prob:  # some starts with the wrist tilted as the pinch needs (explorer's tilted lattice)
+                _, q_tilt = solve_lattice(self, cfg.explorer.grasp_tilt)
+                self.start_q = torch.stack([self.start_q[0], t(q_tilt)])
+                mid = [len(a) // 2 for a in axes]
+                self.below_tilt = self._below_tcp(q_tilt[tuple(mid)], self._start_hand_one())
 
     # ---------------------------------------------------------------------------------------------- public API --
     def reset(self) -> dict:
@@ -219,7 +227,7 @@ class BinEnv:
         target = torch.clamp(self.q_target + step, self.q_lo, self.q_hi)
         self.q_target = torch.clamp(target, q - self.lead, q + self.lead)
         if claw:  # the four fingers stay one jaw: re-synchronised targets, abduction pinned (control/coupling.py)
-            self.q_target = couple(self.q_target, 0.0)
+            self.q_target = couple(self.q_target, self._pinned())
         if getattr(self.cfg, "arm_force_limit", None):  # compliance: under a large contact force the arm cannot push
             over = (self.hand_contact_force().norm(dim=1) > self.cfg.arm_force_limit)[:, None]  # harder (`comply_lead`)
             lead = torch.where(over, self.comply_lead, self.lead[:N_ARM])
@@ -255,6 +263,11 @@ class BinEnv:
         reward, done = torch.where(bad, 0.0, reward), done | bad
         info |= {"bad": bad, "trunc": info["trunc"] & ~bad}
         self.prev_action = action
+        if self.pregrasp is not None:  # success of pregrasp-start vs search-start episodes (logger: success_*)
+            pg, ok = self.from_pregrasp, info["success"] & ~bad
+            info |= {"c/ep_pregrasp": (done & pg).float(), "c/succ_pregrasp": (ok & pg).float(),
+                     "c/ep_search": (done & ~pg).float(), "c/succ_search": (ok & ~pg).float(),
+                     "m/p_pregrasp": torch.full_like(reward, self.pregrasp.p)}
         self._reset(done)  # masked: no host sync; the extra forward also refreshes the reset worlds' readings
         fresh = self.tactile.read(self.sim, self.obj_slot, self.k, self.randomizer.threshold, self._noise(), self.gen)
         # finished worlds take the new episode's reading; the others keep the one their labels came from
@@ -379,7 +392,7 @@ class BinEnv:
         if hand_q is not None:
             start[:, N_ARM:] = hand_q
         if self._coupled():
-            start = couple(start, 0.0)
+            start = couple(start, self._pinned())
         if hand_q is not None or self._coupled():
             qpos[:, self.qadr[N_ARM:]] = start[:, N_ARM:]
         self.sim.set_state(mask, qpos, torch.zeros(self.n, self.mjm.nv, device=self.device))
@@ -408,16 +421,44 @@ class BinEnv:
         u = torch.rand(self.n, 3, generator=self.gen, device=self.device)
         size, center = torch.tensor(self.cfg.zone.size, device=self.device), torch.tensor(self.cfg.zone.center,
                                                                                           device=self.device)
-        low = (self.table_z + self.bank_top[pick] + self.cfg.start.clearance + self.hand_below_tcp)
+        tilted = torch.rand(self.n, generator=self.gen, device=self.device) < self.tilt_prob if self.tilt_prob \
+            else None
+        below = self.hand_below_tcp if tilted is None else torch.where(tilted, max(self.below_tilt,
+                                                                                  self.hand_below_tcp),
+                                                                       self.hand_below_tcp)
+        low = (self.table_z + self.bank_top[pick] + self.cfg.start.clearance + below)
         low = low.clamp(max=float(self.start_axes[2][-1]))
         high = torch.maximum(low, self.tcp_home[2])
         p = torch.cat([center + (u[:, :2] - 0.5) * size, (low + u[:, 2] * (high - low))[:, None]], 1)
-        return lattice_q(self.start_axes, self.start_q, p)
+        return lattice_q(self.start_axes, self.start_q, p, None if tilted is None else tilted.long())
+
+    def _below_tcp(self, arm_q, hand_q) -> float:
+        """Height of the tcp above the hand's lowest point (collision bounding spheres) at these joints, m."""
+        m, d = self.mjm, mujoco.MjData(self.mjm)
+        d.qpos[:] = self.qpos0.cpu().numpy()
+        d.qpos[self.qadr[:N_ARM].cpu().numpy()] = arm_q
+        if hand_q is not None:
+            d.qpos[self.qadr[N_ARM:].cpu().numpy()] = hand_q
+        mujoco.mj_kinematics(m, d)
+        hand = [g for g in range(m.ngeom) if m.geom_contype[g] and m.body(m.geom_bodyid[g]).name.startswith(HAND)]
+        return float(d.site_xpos[self.tcp_site, 2] - min(d.geom_xpos[g, 2] - m.geom_rbound[g] for g in hand))
+
+    def _start_hand_one(self):
+        """The start hand posture (22,) numpy when it is fixed (pinch), else None (open / claw: the open hand bounds
+        the start height)."""
+        if getattr(self.cfg.start, "hand_posture", "open") != "pinch":
+            return None
+        ex = self.cfg.explorer
+        return ex.grasp_pre * np.asarray(ex.close)
 
     def _coupled(self) -> bool:
         """The four fingers move as one claw jaw (`hand.coupling: claw`)."""
         hand = getattr(self.cfg, "hand", None)
         return hand is not None and hand.coupling == "claw"
+
+    def _pinned(self) -> torch.Tensor:
+        """(5,) fixed targets of the coupling's pinned joints: finger abduction 0, pinky CMC `hand.pinky_cmc`."""
+        return torch.tensor([0.0, 0.0, 0.0, getattr(self.cfg.hand, "pinky_cmc", 0.0), 0.0], device=self.device)
 
     def _start_hand(self) -> torch.Tensor | None:
         """Hand joint angles (N, 22) at reset (`start.hand_posture`): the claw with a random aperture per world, the
@@ -479,8 +520,19 @@ class BinEnv:
         current = self._obj_rows(self.sim.qpos, self.obj_qadr, 7)
         self.active = torch.where(mask[:, None], self.bank_active[pick], self.active)
         self.slot_valid = torch.where(mask[:, None], self.bank_valid[pick], self.slot_valid)
-        self._set(mask, torch.where(mask[:, None, None], self.bank_pose[pick], current), self._start_q(pick),
-                  self._start_hand())
+        pose, arm, hand = torch.where(mask[:, None, None], self.bank_pose[pick], current), self._start_q(pick), \
+            self._start_hand()
+        if self.pregrasp is not None:  # reverse curriculum: some episodes start around an object (pregrasp.py)
+            use, st = self.pregrasp.pick(mask)
+            if st:
+                u3 = use[:, None]
+                self.active = torch.where(u3, st["active"], self.active)
+                self.slot_valid = torch.where(u3, st["valid"], self.slot_valid)
+                pose = torch.where(u3[..., None], st["pose"], pose)
+                arm = torch.where(u3, st["arm"], self.q_home[:N_ARM] if arm is None else arm)
+                hand = torch.where(u3, st["hand"], self.q_home[N_ARM:] if hand is None else hand)
+            self.from_pregrasp = torch.where(mask, use, self.from_pregrasp)
+        self._set(mask, pose, arm, hand)
         n_act = self.slot_valid.sum(1)
         tgt = (torch.rand(self.n, generator=self.gen, device=self.device) * n_act).long().clamp(max=self.k - 1)
         self.target = torch.where(mask, tgt, self.target)
