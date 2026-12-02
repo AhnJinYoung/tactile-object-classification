@@ -154,3 +154,12 @@
   outcome: ""
   hf: "napalna/tactile-v11-blind-grab-lift"
 
+- version: v12
+  name: "blind pinch, continued"
+  date: 2026-12-02
+  run: 20261202-055627_v12_blind_pinch_lift_b
+  status: running
+  model: "hulls and rendering fixed; stiff contacts"
+  changes: "Continuation of v10 from its final weights (each run is capped at 500 M steps). Same network, reward and physics as v10; pregrasp starts reduced to 15 % of episodes at the start and 5 % at 60 % of the run; action noise reset to std 0.37 (v10 ended at 0.50). Commit 6286354."
+  outcome: "Running (4 H100, 4096 worlds each, 954 iterations = 500 M env steps)."
+  hf: napalna/tactile-v12-blind-pinch-lift-b
