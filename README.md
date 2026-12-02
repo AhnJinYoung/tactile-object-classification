@@ -15,38 +15,36 @@ _Updated after every change or finished experiment. Last update: 2026-12-01._
 
 ### Previous work done
 
-- **What:** v9 built (not launched): `+experiment=blind_claw_lift` = v8 plus ways to lead the thumb into opposition,
-  each a config switch with older presets unchanged. `env.start.hand_posture: claw`: every episode starts in a
-  pre-grasp claw (thumb pad facing the index / middle pads, pad normals 130-141 deg apart, pad gap 6-9 cm with a
-  random aperture per world, thumb within 1.5 cm of the finger pads' height, fingers slightly flexed; found by a
-  search over the hand's joints, image `runs/dev/v9/claw_posture.png`). `collect.thumb`: posture penalty
-  `w_oppose` x max(0, d - `gap0`) (d = thumb pad to index-middle pad centroid) and a budgeted ladder (highest rung
-  only, objects not carried) thumb touch < thumb + another pad on one object < pad clamp (`clamp.w_step`);
-  `collect.thumb_point_scale`: new surface points first felt by the thumb pad count more. New metrics:
-  `rollout/thumb_touch_frac`, `pinch_frac`, `idle_frac` (tcp > 15 cm above the table, no pad reading).
-  `init_from` also reads a full-state `latest.pt`.
-- **Why:** v8 at 51 M steps never found the thumb clamp (clamp_frac 0.00001-0.00005, thumb splayed, objects wedged
-  between straight fingers): the reward is right but exploration never brings the thumb to an object.
-- **Results** (measured): CPU tests pass (`tests/test_claw.py`: posture geometry along the whole aperture range,
-  reset with variation and no contact, the penalty 0 in the claw and -0.05 per step with the open hand, ladder rungs
-  and budgets, thumb points x3, init_from of latest.pt).
+- **What:** v10 built (not launched): `+experiment=blind_claw2_lift` = v9 plus (1) the claw coupling
+  `env.hand.coupling: claw` (`tacfind/control/coupling.py`, applied to the 28 joint increments, so v9's weights
+  load): the four fingers flex as one jaw (each flexion joint type gets the mean command, targets kept equal),
+  finger abduction and the pinky's palm joint pinned at 0, the thumb free; (2) `collect.clamp.carry_budget` 1 s: a
+  carry without a pad clamp pays its q_low lift for at most 1 s per episode; (3) `collect.clamp.wedge_timeout` 2 s:
+  such a carry then ends the episode as a failure (`rollout/wedge_end_rate`, `rollout/carry_budget_used`); (4) a
+  wider claw (12 / 6 cm pad gap) as the env default (v9's preset keeps its 9 cm claw) and `hand_posture: pinch`
+  (the explorer's pre-pinch) as an option. New diagnostic `python -m tacfind.diagnostics.claw_check <objects>`:
+  scripted grasps with the 2 s shake.
+- **Why:** v9 left the claw at once and wedged objects between straight fingers; the wedge carry paid 0.75 per step
+  for the rest of every episode.
+- **Results** (measured, scripted, CPU, 5 trials per object, shake on): the top-down claw rarely clamps (Rubik's
+  cube 1/5, tuna can, dice, marker, mug, banana, bleach bottle 0/5, also with a straight-line close); the explorer's
+  tilted thumb-index/middle pinch clamps and survives the 2 s shake on the Rubik's cube 5/5, tuna can 5/5, mug 3/5,
+  banana 2/5 (pad forces 4-12 N), and fails on the dice and marker (2 cm) and the 1.1 kg bleach bottle (0/5). So the
+  clamp is physically achievable, but through the tilted pinch, not the top-down claw. Coupling test: under random
+  actions the finger targets stay equal and the measured finger joints within 0.05 rad.
 
 ### Ongoing
 
-- **What:** v8 is running on 4 H100 (GPUs 0-3, 4096 worlds each, 954 iterations = 500 M env steps), run
-  `20261202-010441_v8_blind_clamp_lift`. Dry runs before it (measured): with v6's weights and the OLD success rule
-  (carried at 10 cm for 0.5 s, no clamp, no shake) lift success 0.42 / 0.60 / 0.62 in iterations 1-3 (the load
-  works); clamp share of lifted steps at start 0.0001; with the v8 rules success 0 in 10 iterations, lifted share
-  0.31, lift reward 0.21 and overforce -0.22 per step, pad readings above 50 N 33 % -> 5 %, no bad worlds, no NaN.
-- **Why:** Does paying for the thumb clamp turn v6's finger-side wedge into a claw grasp that survives a shake?
-- **Predicted outcomes (predictions):** clamp share rises from about 0 within the first 100 M steps; success under
-  the v8 rule stays near 0 until clamps are common; the force penalty keeps pad forces mostly below 50 N.
+- **What:** v9 is running (see "Runs"); v10 is ready to launch when v9 is stopped.
+- **Why:** v9 is a negative result kept for its metrics; v10 removes the wedge.
+- **Predicted outcomes (predictions):** with the claw start v10 may still not find the clamp (the scripted
+  top-down claw rarely clamps); `env.start.hand_posture=pinch` with a tilted start would match the grasp that works.
 
 ### Future works
 
 | Step | What | Waits for |
 |---|---|---|
-| v9 | Launch `+experiment=blind_claw_lift` from v8's newest checkpoint | stopping v8 |
+| v10 | Launch `+experiment=blind_claw2_lift` from v9's newest checkpoint | stopping v9 |
 | v8 milestones | `python scripts/milestone.py v8 --ssh /mnt/c/Windows/System32/OpenSSH/ssh.exe --scp /mnt/c/Windows/System32/OpenSSH/scp.exe` | the run |
 | v7 milestones | `python scripts/milestone.py v7 --ssh /mnt/c/Windows/System32/OpenSSH/ssh.exe --scp /mnt/c/Windows/System32/OpenSSH/scp.exe` | the run |
 | v7 ablations | One switch off per run (`policy.<switch>=false`) | v7's result |
@@ -63,7 +61,8 @@ page's Reports tab.
 <!-- runs:begin (generated from docs/report/runs.yaml) -->
 | Version | Name | Date | Reward | Physics | Env steps | Status | Outcome |
 |---|---|---|---|---|---|---|---|
-| v8 | blind clamp, shaken hold | 2026-12-02 | new_point, new_object, lift, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 51.4 M | running | Running (4 H100, 4096 worlds each, 954 iterations = 500 M env steps). |
+| v9 | blind claw, thumb ladder | 2026-12-02 | new_point, new_object, lift, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 53.5 M | running | Running (4 H100, 4096 worlds each, 954 iterations = 500 M env steps), initialised from the v8 weights at 101 M steps. |
+| v8 | blind clamp, shaken hold | 2026-12-02 | new_point, new_object, lift, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 51.4 M | stopped | Stopped at 101 M env steps. The thumb-against-finger clamp was never discovered (clamp share of lifted steps 0.00003, success 0); the wedge grasp between straight fingers persisted. Gains kept for v9 are first touch within 5 s in 84 % of episodes, and pad readings above 50 N down to 1.2 %. |
 | v7 | structured blind, touch + lift | 2026-12-01 | new_point, new_object, lift | contacts stiff; arm force limit 40.0 N; staggered starts yes | 1000.3 M | done | Finished at 1.0 B env steps. Lift success 78 % of episodes at the end (v6 84 %); gentler contact (6 % of pad readings above 50 N, v6 8 %); the belief error only fell from 0.31 to 0.22, the gate stayed near 59 % grasp / 28 % search / 14 % lift; the thumb pad pinch is never used. |
 | v6 | blind, touch + lift | 2026-12-01 | new_point, new_object, lift | contacts stiff; arm force limit 40.0 N; staggered starts yes | 1000.3 M | done | Finished at 1.0 B env steps. Blind lift success about 84 % of episodes over the last 20 iterations and still rising, 40 of 40 objects lifted; about 21 % of pad readings above 30 N; the thumb pad pinch is never used. |
 | v5 | privileged teacher, touch + lift | 2026-11-30 | new_point, new_object, lift | contacts stiff; arm force limit 40.0 N; staggered starts yes | 1000.3 M | done | Finished at 1.0 B env steps (extended from 500 M by pause and resume at 118 M). Lift success 99.6 % of episodes at the end, 40 of 40 objects lifted; 15 % of pad readings above 30 N. |

@@ -17,6 +17,7 @@ import numpy as np
 import torch
 
 from tacfind.control.arm import ArmJacobian, dls_inverse
+from tacfind.control.coupling import couple
 from tacfind.envs.collect import CollectTask
 from tacfind.envs.ik import lattice_q, solve_lattice
 from tacfind.envs.memory import MEM_DIM, TouchMemory
@@ -213,8 +214,12 @@ class BinEnv:
         """
         action = torch.where(self.override_mask[:, None], self.override_action, action.to(self.device)).clamp(-1, 1)
         q = self.sim.qpos[:, self.qadr]
-        target = torch.clamp(self.q_target + action * self.step_size, self.q_lo, self.q_hi)
+        claw = self._coupled()
+        step = (couple(action) if claw else action) * self.step_size
+        target = torch.clamp(self.q_target + step, self.q_lo, self.q_hi)
         self.q_target = torch.clamp(target, q - self.lead, q + self.lead)
+        if claw:  # the four fingers stay one jaw: re-synchronised targets, abduction pinned (control/coupling.py)
+            self.q_target = couple(self.q_target, 0.0)
         if getattr(self.cfg, "arm_force_limit", None):  # compliance: under a large contact force the arm cannot push
             over = (self.hand_contact_force().norm(dim=1) > self.cfg.arm_force_limit)[:, None]  # harder (`comply_lead`)
             lead = torch.where(over, self.comply_lead, self.lead[:N_ARM])
@@ -373,7 +378,10 @@ class BinEnv:
             qpos[:, self.qadr[:N_ARM]] = arm_q
         if hand_q is not None:
             start[:, N_ARM:] = hand_q
-            qpos[:, self.qadr[N_ARM:]] = hand_q
+        if self._coupled():
+            start = couple(start, 0.0)
+        if hand_q is not None or self._coupled():
+            qpos[:, self.qadr[N_ARM:]] = start[:, N_ARM:]
         self.sim.set_state(mask, qpos, torch.zeros(self.n, self.mjm.nv, device=self.device))
         self.q_target = torch.where(mask[:, None], start, self.q_target)
         self.sim.set_ctrl(self.q_target)
@@ -406,11 +414,19 @@ class BinEnv:
         p = torch.cat([center + (u[:, :2] - 0.5) * size, (low + u[:, 2] * (high - low))[:, None]], 1)
         return lattice_q(self.start_axes, self.start_q, p)
 
+    def _coupled(self) -> bool:
+        """The four fingers move as one claw jaw (`hand.coupling: claw`)."""
+        hand = getattr(self.cfg, "hand", None)
+        return hand is not None and hand.coupling == "claw"
+
     def _start_hand(self) -> torch.Tensor | None:
-        """Hand joint angles (N, 22) at reset: the claw with a random aperture per world (`start.hand_posture`), or
-        None (open hand)."""
-        start = self.cfg.start
-        if getattr(start, "hand_posture", "open") != "claw":
+        """Hand joint angles (N, 22) at reset (`start.hand_posture`): the claw with a random aperture per world, the
+        explorer's pre-pinch, or None (open hand)."""
+        start, posture = self.cfg.start, getattr(self.cfg.start, "hand_posture", "open")
+        if posture == "pinch":  # the explorer's pre-pinch (grasp_pre x close): the posture of its tilted pinch
+            ex = self.cfg.explorer
+            return (ex.grasp_pre * torch.tensor(ex.close, device=self.device)).expand(self.n, -1).clone()
+        if posture != "claw":
             return None
         wide, narrow = (torch.tensor(q, device=self.device) for q in (start.claw.wide, start.claw.narrow))
         lo, hi = start.claw.aperture

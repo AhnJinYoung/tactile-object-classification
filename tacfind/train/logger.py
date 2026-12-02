@@ -168,6 +168,8 @@ def rates(s: dict) -> dict:
                 "rollout/clamp_frac": s["c/lift_clamped"] / s["c/lift_steps"],
                 "rollout/hold_survived": s["c/hold_done"] / s["c/hold_start"],
                 "rollout/drop_rate": s["c/hold_drop"] / s["c/hold_start"]}
+    if "c/wedge_end" in s:
+        out["rollout/wedge_end_rate"] = s["c/wedge_end"] / n  # episodes ended by a carry without a clamp
     return out
 
 

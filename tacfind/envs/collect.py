@@ -63,10 +63,13 @@ class CollectTask:
         steps = lambda sec: None if sec is None else max(1, round(sec / dt))  # noqa: E731
         self.sense_cap = steps(getattr(c, "sense_budget", None))
         self.ladder_cap = steps(getattr(c, "ladder_budget", None))
-        self.paid = {k: z(env.n) for k in ("sense", "multi", "oppose", "clamp", "thumb", "pinch")}  # paid steps
+        self.paid = {k: z(env.n) for k in ("sense", "multi", "oppose", "clamp", "thumb", "pinch", "carry")}
         cl, sh = getattr(c, "clamp", None), getattr(c, "shake", None)
         self.clamp = cl if cl is not None and cl.enabled else None  # tight grasp (clamp.py); off: old behaviour
         self.clamp_cap = steps(cl.budget) if self.clamp else None
+        self.carry_cap = steps(getattr(cl, "carry_budget", None)) if self.clamp else None  # non-clamp lift budget
+        self.wedge_cap = steps(getattr(cl, "wedge_timeout", None)) if self.clamp else None  # hopeless carry: end
+        self.wedge = z(env.n)  # consecutive steps carrying without a clamp
         self.shake = Shake(env, sh) if sh is not None and sh.enabled else None
         self.thumb = getattr(c, "thumb", None)  # thumb ladder and posture regulariser (all weights 0: off)
         th = self.thumb
@@ -87,6 +90,7 @@ class CollectTask:
         """Clear the counters of the worlds in `mask` (N,) at their episode start."""
         self.grab.reset(mask)
         self.touched &= ~mask
+        self.wedge = torch.where(mask, 0, self.wedge)
         if self.shake:
             self.env.xfrc_shake.mul_((~mask)[:, None, None])
         self.hold = torch.where(mask[:, None], 0, self.hold)
@@ -133,7 +137,7 @@ class CollectTask:
         per_step = 0.0 if self.novel else c.w_sense  # novel mode: pay new points / objects instead (below)
         terms = {"r/sense": per_step * self._budget("sense", sense, self.sense_cap).float(),
                  "r/grab": c.w_grab * held.any(1).float(),
-                 "r/lift": c.w_lift * (self._shape((h / c.lift_height).clamp(0, 1)) * up * q).amax(1),
+                 "r/lift": self._lift(h, up, clamp, q),
                  "r/action_rate": self.w_rate * (action - prev_action).square().mean(1)}
         if getattr(c, "w_multi", 0.0) or getattr(c, "w_oppose", 0.0):  # the ladder: higher rung only, never with grab
             oppose = (touch[:, 0] & touch[:, 1:].any(1) & env.slot_valid).any(1) & ~held.any(1)
@@ -160,18 +164,23 @@ class CollectTask:
             terms["r/overforce"] = c.w_overforce * excess
         done = success | info["timeout"]
         terminal = (raw > c.pad_force_max).any(1) if getattr(c, "pad_force_max", None) else torch.zeros_like(done)
+        wedge_end = self._wedge(up, clamp)
+        terminal = terminal | wedge_end  # a failure: no bootstrap
         done = done | terminal
         lib_active = env.lib_of(env.active)
         lifted = torch.where(success, lib_active.gather(1, done_k.float().argmax(1, keepdim=True))[:, 0], -1)
         self.count(done, lib_active, lifted)
         reward = sum(terms.values())
         episode = {"ep/coverage_frac": nov["coverage"] * done, "ep/objects_touched": nov["objects"].float() * done}
+        if self.carry_cap:
+            episode["ep/carry_budget_used"] = self.paid["carry"].float() / self.carry_cap * done
+        counts_extra = {"c/wedge_end": wedge_end.float()}
         flags = {"terminal": terminal, "sense": sense, "grab": held.any(1), "success": success, "lifted": lifted}
         metrics |= {f"m/held_{m}_frac": v.any(1).float() for m, v in modes.items()}  # every mode, for comparison
         metrics["m/lifted_frac"] = up.any(1).float()
         metrics |= self._thumb_metrics(r, touch)
         shake = self.shake(up, h) if self.shake else torch.zeros_like(reward)
-        counts = self._counts(sense, up, clamp, hold_prev, done_k)
+        counts = self._counts(sense, up, clamp, hold_prev, done_k) | counts_extra
         show = {"q": (q * up).amax(1), "clamp": clamp.any(1), "hold_s": self.hold.amax(1) * self.dt, "shake_n": shake}
         return reward, done, terms | episode | metrics | reach | flags | counts | show
 
@@ -220,6 +229,25 @@ class CollectTask:
                 .float(), "c/lift_steps": up.any(1).float(), "c/lift_clamped": (up & clamp).any(1).float(),
                 "c/hold_start": ((hold_prev == 0) & (self.hold == 1)).sum(1).float(),
                 "c/hold_done": done_k.any(1).float(), "c/hold_drop": broken.sum(1).float()}
+
+    def _lift(self, h: torch.Tensor, up: torch.Tensor, clamp: torch.Tensor, q: torch.Tensor) -> torch.Tensor:
+        """Lift reward (N,): w_lift x shape(min(h / lift_height, 1)) x q of the best carried object; with a clamp
+        config's `carry_budget`, a carry without a pad clamp (q_low) pays for at most that many s per episode."""
+        c = self.c
+        pay = self._shape((h / c.lift_height).clamp(0, 1)) * up  # (N, K)
+        if not self.carry_cap:
+            return c.w_lift * (pay * q).amax(1)
+        full, low = (pay * clamp).amax(1), (pay * ~clamp).amax(1) * self.clamp.q_low
+        low = low * self._budget("carry", (full == 0) & (low > 0), self.carry_cap)
+        return c.w_lift * torch.where(full > 0, full, low)
+
+    def _wedge(self, up: torch.Tensor, clamp: torch.Tensor) -> torch.Tensor:
+        """(N,) bool: an object has been carried without any pad clamp for `wedge_timeout` s (ends the episode)."""
+        if not self.wedge_cap:
+            return torch.zeros(up.shape[0], dtype=torch.bool, device=up.device)
+        wedged = (up & ~clamp).any(1) & ~(up & clamp).any(1)
+        self.wedge = torch.where(wedged, self.wedge + 1, 0)
+        return self.wedge >= self.wedge_cap
 
     def _shape(self, frac: torch.Tensor) -> torch.Tensor:
         """Lift reward shape of the height fraction in [0, 1] (`lift_shape`: linear | sqrt)."""

@@ -120,3 +120,17 @@
   outcome: Running (4 H100, 4096 worlds each, 954 iterations = 500 M env steps), initialised from the v8 weights at 101 M steps.
   hf: napalna/tactile-v9-blind-claw-lift
 
+- version: v10
+  name: blind claw jaw, wedge capped
+  date: 2026-12-02
+  run: "*_v10_blind_claw2_lift"
+  status: planned
+  model: hulls and rendering fixed; hard presses can still push the hand ~1 cm into small objects
+  changes: v9 initialised from v9's newest weights (log std reset to -1.0), plus the four fingers coupled into one jaw
+    (each flexion joint type gets the four fingers' mean command, targets kept equal; finger abduction and the
+    pinky's palm joint pinned at 0; the thumb free), a carry without a pad clamp pays its 0.15 lift for at most 1 s
+    per episode and ends the episode as a failure after 2 s, and a wider claw start (12 / 6 cm pad gap, normals
+    152-130 deg apart) with the thumb posture penalty -4.0 per m beyond 12 cm.
+  outcome: ""
+  hf: napalna/tactile-v10-blind-claw2-lift
+

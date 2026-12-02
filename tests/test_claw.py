@@ -45,7 +45,7 @@ def test_claw_geometry(claw_env):
     wide, narrow = np.array(c.wide), np.array(c.narrow)
     for a in np.linspace(0, 1, 5):
         angle, gap, dz, selfc = pad_geometry(claw_env, wide + a * (narrow - wide))
-        assert angle >= 125 and 0.059 <= gap <= 0.091 and abs(dz) <= 0.016 and selfc == 0, (a, angle, gap, dz)
+        assert angle >= 125 and 0.059 <= gap <= 0.121 and abs(dz) <= 0.016 and selfc == 0, (a, angle, gap, dz)
     open_angle, open_gap, *_ = pad_geometry(claw_env, np.zeros(22))
     assert open_gap > 0.13  # the flat open hand: thumb splayed far from the finger pads
 
@@ -70,7 +70,7 @@ def test_reset_applies_the_claw_with_variation_and_no_collision(claw_env):
 def test_thumb_regulariser(claw_env):
     env = claw_env
     env.cfg.collect.thumb = SimpleNamespace(w_touch=0.0, touch_budget=1.0, w_pinch=0.0, pinch_budget=1.0,
-                                            w_oppose=-1.0, gap0=0.09)
+                                            w_oppose=-1.0, gap0=0.12)
     from tacfind.envs.collect import CollectTask
     task = CollectTask(env)
     touch, up, clamp = torch.zeros(env.n, 5, env.k, dtype=torch.bool), torch.zeros(env.n, env.k, dtype=torch.bool), \
@@ -80,7 +80,7 @@ def test_thumb_regulariser(claw_env):
     env.cfg.start.hand_posture = "open"
     env.reset()
     splayed = task._ladder(touch, up, clamp)["r/thumb_pose"]
-    assert (splayed < -0.04).all() and (splayed > -0.07).all()  # about 0.05 per step
+    assert (splayed < -0.01).all() and (splayed > -0.02).all()  # 1.3 cm beyond 12 cm at -1 per m
 
 
 def ladder_env():
@@ -150,3 +150,60 @@ def test_init_from_a_latest_checkpoint(tmp_path):
     assert torch.equal(tr.model.policy.actor[0].weight, source.model.policy.actor[0].weight)
     assert (tr.model.policy.log_std == -1.0).all() and tr.env_steps == 0  # weights only: a new run
     tr.env.sim.pool.shutdown()
+
+
+def test_couple_makes_one_jaw():
+    from tacfind.control.coupling import FLEX, PINNED, couple
+    x = torch.randn(3, 28)
+    y = couple(x, 0.0)
+    for group in FLEX:
+        cols = [6 + j for j in group]
+        assert torch.allclose(y[:, cols], x[:, cols].mean(1, keepdim=True).expand(-1, 4))
+    assert (y[:, [6 + j for j in PINNED]] == 0).all()
+    assert torch.equal(y[:, :6], x[:, :6]) and torch.equal(y[:, 6:11], x[:, 6:11])  # arm and thumb untouched
+
+
+def test_coupled_fingers_never_scissor(cfg):
+    """Random action sequences with coupling on: the four fingers' targets stay equal per flexion joint type and the
+    abduction targets stay pinned; the measured joints follow within a small tolerance."""
+    from tacfind.control.coupling import FLEX, PINNED
+    cfg.task, cfg.start.random, cfg.start.hand_posture, cfg.hand.coupling = "collect", True, "claw", "claw"
+    env = BinEnv(cfg, 4, history=10, device="cpu", seed=1)
+    env.reset()
+    g = torch.Generator().manual_seed(0)
+    worst = 0.0
+    for _ in range(40):
+        a = torch.rand(4, 28, generator=g) * 2 - 1
+        a[:, :6] = 0.0  # the arm stays up: no contact bends one finger against another
+        env.step(a)
+        q = env.sim.qpos[:, env.qadr]
+        for group in FLEX:
+            cols = [6 + j for j in group]
+            assert (env.q_target[:, cols] == env.q_target[:, cols[:1]]).all()
+            worst = max(worst, float((q[:, cols] - q[:, cols].mean(1, keepdim=True)).abs().max()))
+        assert (env.q_target[:, [6 + j for j in PINNED]] == 0).all()
+    assert worst < 0.05, worst
+    env.sim.pool.shutdown()
+
+
+def test_carry_budget_and_wedge_end():
+    env, task = clamp_env(carry_budget=0.1, wedge_timeout=0.15)
+    task2 = __import__("test_collect").make(env)
+    task2.grab = task.grab  # world 0 carries slot 0
+    wedge, clamp = reading({1: (0, X), 2: (0, NEG)}), reading({0: (0, X), 1: (0, NEG)})
+    outs = [step(task2, wedge, 0.1) for _ in range(3)]
+    assert [round(float(o["r/lift"][0]), 3) for o in outs] == [0.75, 0.75, 0.0]  # 2 paid steps, then nothing
+    assert [bool(o["terminal"][0]) for o in outs] == [False, False, True] and outs[2]["c/wedge_end"][0] == 1
+    task2.reset(torch.tensor([True, False]))
+    outs = [step(task2, clamp, 0.1) for _ in range(4)]
+    assert all(abs(float(o["r/lift"][0]) - 5.0) < 1e-5 for o in outs[:1]) and not any(o["terminal"][0] for o in outs)
+
+
+def test_pinch_start_posture(cfg):
+    cfg.start.hand_posture = "pinch"
+    env = BinEnv(cfg, 2, history=10, device="cpu", seed=0)
+    env.reset()
+    want = cfg.explorer.grasp_pre * torch.tensor(list(cfg.explorer.close))
+    assert torch.allclose(env.sim.qpos[:, env.qadr[6:]], want.expand(2, -1).clamp(env.q_lo[6:], env.q_hi[6:]),
+                          atol=1e-6)
+    env.sim.pool.shutdown()

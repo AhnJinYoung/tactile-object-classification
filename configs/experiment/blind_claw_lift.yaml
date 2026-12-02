@@ -14,7 +14,12 @@ init_from: runs/20261202-010441_v8_blind_clamp_lift/ckpt/latest.pt   # v8's newe
 policy: {init_log_std: -1.0, reset_log_std: -1.0}   # a fresh, small action noise
 env:
   task: collect
-  start: {random: true, hand_posture: claw}
+  start:
+    random: true
+    hand_posture: claw
+    claw:  # v9's claw (9 / 6 cm pad gap), kept here: the env default became the 12 / 6 cm claw in v10
+      wide: [0.54, 0.347, -0.524, 0.085, 0.0, 0.672, 0.0, 0.789, 0.4, 0.672, 0.0, 0.789, 0.4, 0.672, 0.0, 0.789, 0.4,
+             0.0, 0.672, 0.0, 0.789, 0.4]
   contact: stiff
   arm_force_limit: 40.0
   stagger_start: true
