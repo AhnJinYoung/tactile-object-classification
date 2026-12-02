@@ -8,7 +8,7 @@ one worker per GPU, gradients averaged).
 ![Architecture at training time: target encoder, touch encoder, point transformer and actor](docs/figures/architecture.png)
 
 Report page (results and interactive architecture): https://claude.ai/artifact/EpoKr3C6nwHUPQXc3pWKA3
-Built by `python scripts/report.py` into `docs/report/build/`; a build prints its file count and refuses more than 480
+Built by `python scripts/report.py` into `docs/report/build/`; a build prints its file count and refuses more than 505
 files, because the published artifact holds at most 512.
 
 ## Current state
@@ -75,7 +75,9 @@ page's Reports tab.
 <!-- runs:begin (generated from docs/report/runs.yaml) -->
 | Version | Name | Date | Reward | Physics | Env steps | Status | Outcome |
 |---|---|---|---|---|---|---|---|
-| v12 | blind pinch, continued | 2026-12-02 | new_point, new_object, lift, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 805.8 M | running | Running towards 1 B env steps (4 H100, 4096 worlds each). At 500 M steps: success 95 % (same from normal starts), first touch within 5 s 95 %, holds surviving the shake 75 %, pad readings above 50 N 0.5 %. |
+| v14 | perception, latent touch | 2026-12-02 | new_point, new_object, lift, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 57.7 M | running | Running (2 H100, 4096 worlds each). Pilot, 7.9 M steps: top-1 among the scene's objects 0.51 -> 0.82 on training objects, 0.43 -> 0.81 held-out (chance about 0.33). |
+| v13 | perception, contact points | 2026-12-02 | new_point, new_object, lift, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 50.9 M | running | Running (2 H100, 4096 worlds each). Pilot, 7.9 M steps: top-1 among the scene's objects 0.42 -> 0.73 on training objects, 0.44 -> 0.74 held-out (chance about 0.33). |
+| v12 | blind pinch, continued | 2026-12-02 | new_point, new_object, lift, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 1000.3 M | done | Finished 1 B env steps (4 H100, 4096 worlds each). Success 95 % from about 500 M steps on (same from normal starts), first touch within 5 s 95 %, holds surviving the shake 75 % at 500 M and 80 % from 600 M on, pad readings above 50 N 0.5 %. Showcase at 500 M: 98.5 % / 99 % in standard scenes (train / held-out), 76 % / 75 % with one object alone. |
 | v11 | blind grab primitive | 2026-12-02 |  |  | n/a | planned |  |
 | v10 | blind pinch, pregrasp curriculum | 2026-12-02 | new_point, new_object, lift, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 500.2 M | done | Finished at 500 M env steps. Success (pad clamp held 2 s at 10 cm under shake) 77 % of episodes at the end, 75 % from normal starts and 87 % from pregrasp starts, still rising; 95 % of lifted steps are thumb-against-finger clamps; 70 % of holds survive the shake; first touch within 5 s in 87 % of episodes; 1.1 % of pad readings above 50 N; all 40 objects held at least once (dice, wrench, marker, pitcher base lowest). |
 | v9 | blind claw, thumb ladder | 2026-12-02 | new_point, new_object, lift, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 53.5 M | stopped | Stopped at 101 M env steps. The claw start and the thumb ladder did not change the wedge grasp - the hand left the claw at once and wedged objects between straight fingers; thumb contact 0.03 % of steps, clamp share 0, success 0. A scripted check then showed the top-down claw almost never clamps, while the tilted pinch does. |

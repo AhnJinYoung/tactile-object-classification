@@ -19,7 +19,7 @@ SCRIPTS = ("symbols.js", "compose.js", "charts.js", "diagram.js", "scene.js", "r
 ROBOT_FRAME = "table_sanity_150.png"  # a rendered frame of our scene: arm, hand and objects on the table
 ENV_VIDEO = "table_sanity.mp4"  # scripted explorer, no learning (environment check)
 YCB_FILE = REPO / "tacfind" / "envs" / "ycb.py"
-MAX_FILES = 480  # files a build may hold in all: the published artifact takes at most 512
+MAX_FILES = 505  # files a build may hold in all: the published artifact takes at most 512
 GALLERY = "objects"  # runs/dev/objects/: written by tacfind/report/gallery.py (scripts/report.py --objects)
 
 
