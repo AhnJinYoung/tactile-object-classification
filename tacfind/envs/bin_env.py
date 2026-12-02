@@ -391,10 +391,9 @@ class BinEnv:
             qpos[:, self.qadr[:N_ARM]] = arm_q
         if hand_q is not None:
             start[:, N_ARM:] = hand_q
-        if self._coupled():
+            qpos[:, self.qadr[N_ARM:]] = hand_q  # the joints as given (a pregrasp's fingers may rest unequally on
+        if self._coupled():                     # an object); only the targets are coupled
             start = couple(start, self._pinned())
-        if hand_q is not None or self._coupled():
-            qpos[:, self.qadr[N_ARM:]] = start[:, N_ARM:]
         self.sim.set_state(mask, qpos, torch.zeros(self.n, self.mjm.nv, device=self.device))
         self.q_target = torch.where(mask[:, None], start, self.q_target)
         self.sim.set_ctrl(self.q_target)

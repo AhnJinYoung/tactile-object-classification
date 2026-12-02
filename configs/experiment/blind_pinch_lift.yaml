@@ -20,7 +20,7 @@ env:
     random: true
     hand_posture: pinch
     tilt_prob: 0.5
-    pregrasp: {enabled: true, steps: 200, p_start: 0.7, p_end: 0.15, anneal: 0.6, noise: 0.02}
+    pregrasp: {enabled: true, steps: 300, capture: touch, p_start: 0.7, p_end: 0.15, anneal: 0.6, noise: 0.02}
   hand: {coupling: claw, pinky_cmc: 0.0}
   contact: stiff
   arm_force_limit: 40.0

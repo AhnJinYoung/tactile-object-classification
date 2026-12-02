@@ -45,7 +45,7 @@ def pinch_env(cfg):
     from omegaconf import OmegaConf
     cfg.task, cfg.start.random, cfg.start.hand_posture, cfg.start.tilt_prob = "collect", True, "pinch", 1.0
     cfg.hand.coupling = "claw"
-    cfg.start.pregrasp = OmegaConf.create(dict(enabled=True, steps=200, p_start=1.0, p_end=0.15, anneal=0.6,
+    cfg.start.pregrasp = OmegaConf.create(dict(enabled=True, steps=300, capture="pre", p_start=1.0, p_end=0.15, anneal=0.6,
                                                noise=0.0, max_table_depth=0.002, max_object_depth=0.005))
     env = BinEnv(cfg, 8, history=10, device="cpu", seed=0)
     yield env
@@ -63,8 +63,10 @@ def test_tilted_pinch_starts_touch_nothing(pinch_env):
     assert not (env.hand_geom[g[:, 0]] | env.hand_geom[g[:, 1]]).any()
 
 
-def test_pregrasp_bank_build_and_reset(pinch_env):
+@pytest.mark.parametrize("capture", ["pre", "touch"])
+def test_pregrasp_bank_build_and_reset(pinch_env, capture):
     env = pinch_env
+    env.cfg.start.pregrasp.capture = capture
     stats = PregraspBank(env, env.cfg.start.pregrasp).build()
     assert stats["kept"] > 0 and stats["kept"] + stats["table"] + stats["object"] + stats["moved"] == \
         stats["candidates"] and sum(stats["per_object"].values()) == stats["kept"]
@@ -74,7 +76,7 @@ def test_pregrasp_bank_build_and_reset(pinch_env):
     st = bank.state
     hand = env.sim.qpos[:, env.qadr[6:]]
     near = (hand[:, None] - st["hand"][None]).abs().amax(-1).amin(1)  # each world equals some stored state
-    assert (near[env.from_pregrasp] < 5e-3).all()  # the coupling re-synchronises the fingers (mm-rad level)
+    assert (near[env.from_pregrasp] < 1e-5).all()  # the stored joints (only the targets are coupled)
     bank.p = 0.0
     env.reset()
     assert not env.from_pregrasp.any()

@@ -41,6 +41,8 @@ start:                         # hand start pose per episode, drawn per world at
   pregrasp:                    # reverse curriculum (envs/pregrasp.py): start some episodes around an object
     enabled: false
     steps: 200                 # explorer steps (all worlds, every cycle a tilted pinch) that collect the states
+    capture: pre               # pre: just before the explorer closes | touch: its first close step with the thumb
+                               # pad and another pad on the aimed object
     p_start: 0.7               # share of episodes starting from a pregrasp state at the start of the run ...
     p_end: 0.15                # ... down to this,
     anneal: 0.6                # ... linearly until this fraction of the run

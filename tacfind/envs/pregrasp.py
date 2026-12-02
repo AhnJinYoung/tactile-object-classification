@@ -2,8 +2,10 @@
 hand already around an object, so "close, clamp, lift, hold" can be learnt before the search has to find it.
 
 Built once at start-up on the env device by running the scripted explorer (`explorer.py`) with every cycle a pull
-(the tilted thumb-index/middle pinch that the feasibility check clamps reliably): the state just BEFORE it closes
-(hand at the planned pinch height around the aimed object, pre-pinch posture) is kept when the hand presses into
+(the tilted thumb-index/middle pinch that the feasibility check clamps reliably). `capture: pre`: the state just
+BEFORE it closes (hand at the planned pinch height around the aimed object, pre-pinch posture); `capture: touch`: the
+first state of its close in which the thumb pad and another pad touch the aimed object (barely: the squeeze, the lift
+and the hold are left to the policy). A state is kept when the hand presses into
 neither the table (`max_table_depth`) nor an object (`max_object_depth`) and every object still rests on the table.
 A state stores the robot joints, the slot objects' poses and which slots are filled; it belongs to its world's object
 set (the slot bodies hold that set's objects). `BinEnv._reset` starts a world from a random state of its own set with
@@ -35,9 +37,19 @@ class PregraspBank:
         keep, stats = [], {"candidates": 0, "table": 0, "object": 0, "moved": 0}
         env.pregrasp = None  # normal starts while collecting; the bank is attached at the end
         obs = env.reset()
+        taken = torch.zeros(env.n, dtype=torch.bool, device=env.device)  # this cycle's state already taken
         for _ in range(cfg.steps):
             action = ex.act(obs)
-            cand = (ex.phase == CLOSE) & (ex.timer == 0) & ex.pull  # this action starts closing: now is pre-close
+            closing = (ex.phase == CLOSE) & ex.pull
+            taken &= ~((ex.phase == CLOSE) & (ex.timer == 0))
+            if getattr(cfg, "capture", "pre") == "touch":  # first step of the close with thumb pad + another pad on it
+                rows = torch.arange(env.n, device=env.device)
+                slot = env.obj_slot[rows, ex.aim].clamp(min=0)
+                on = env.reading["slot_force"][rows, :, slot] > 0  # (N, 5)
+                cand = closing & ~taken & on[:, 0] & on[:, 1:].any(1)
+            else:  # this action starts closing: now is pre-close, the pads still open around the object
+                cand = closing & (ex.timer == 0)
+            taken |= cand
             if bool(cand.any()):
                 ok = self._check(cand, stats)
                 if bool(ok.any()):
