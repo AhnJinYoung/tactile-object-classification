@@ -126,7 +126,7 @@
   name: blind pinch, pregrasp curriculum
   date: 2026-12-02
   run: 20261202-025111_v10_blind_pinch_lift
-  status: running
+  status: done
   model: hulls and rendering fixed; hard presses can still push the hand ~1 cm into small objects
   changes: "Blind policy from v9's weights (log std reset to -1.0), now aimed at the tilted thumb-index/middle pinch
     (the grasp a scripted check clamps and holds through the shake). Reverse curriculum - 70 % of episodes start from
@@ -135,7 +135,7 @@
     wrist. The four fingers move as one jaw (coupling). The relaxed clamp (thumb and another fingertip segment, one on
     its pad, normals at least 100 deg apart) pays the full lift and the success; carries without a clamp pay at most
     1 s and end the episode after 2 s; the thumb ladder stays, the thumb posture penalty is off. Commit c34dc3a."
-  outcome: "Running (4 H100, 4096 worlds each, 954 iterations = 500 M env steps)."
+  outcome: "Finished at 500 M env steps. Success (pad clamp held 2 s at 10 cm under shake) 77 % of episodes at the end, 75 % from normal starts and 87 % from pregrasp starts, still rising; 95 % of lifted steps are thumb-against-finger clamps; 70 % of holds survive the shake; first touch within 5 s in 87 % of episodes; 1.1 % of pad readings above 50 N; all 40 objects held at least once (dice, wrench, marker, pitcher base lowest)."
   hf: napalna/tactile-v10-blind-pinch-lift
 
 - version: v11
