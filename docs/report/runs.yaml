@@ -96,27 +96,27 @@
   name: blind clamp, shaken hold
   date: 2026-12-02
   run: 20261202-010441_v8_blind_clamp_lift
-  status: running
+  status: stopped
   model: hulls and rendering fixed; hard presses can still push the hand ~1 cm into small objects
   changes: v6's plain blind network started from v6's final weights (action noise reset to log std -1.0). The lift
     pays fully only for a fingertip-pad clamp (two pads with opposing normals >= 120 deg, one the thumb), else 0.15
     of it; 0.3 per step for a pad clamp still on the table (at most 1 s per episode); success needs the clamp at
     >= 10 cm for 2 s while force pulses of 0.5-1.5 x the object's weight hit the carried object every 0.2 s; -0.02 per
     N above 30 N per pad and above 50 N on other hand links; observed pad force clipped at 30 N. Commit 371915b.
-  outcome: Running (4 H100, 4096 worlds each, 954 iterations = 500 M env steps).
+  outcome: Stopped at 101 M env steps. The thumb-against-finger clamp was never discovered (clamp share of lifted steps 0.00003, success 0); the wedge grasp between straight fingers persisted. Gains kept for v9: first touch within 5 s in 84 % of episodes, pad readings above 50 N down to 1.2 %.
   hf: napalna/tactile-v8-blind-clamp-lift
 
 - version: v9
   name: blind claw, thumb ladder
   date: 2026-12-02
-  run: "*_v9_blind_claw_lift"
-  status: planned
+  run: 20261202-014104_v9_blind_claw_lift
+  status: running
   model: hulls and rendering fixed; hard presses can still push the hand ~1 cm into small objects
   changes: v8 (pad clamp with the thumb, lift x quality, 2 s shaken hold, force penalty) initialised from v8's newest
     weights (log std reset to -1.0), plus a claw start posture (thumb pad facing the index / middle pads 6-9 cm apart,
     pad normals 130-141 deg apart, random aperture per episode), a thumb posture penalty -1.0 per m beyond a 9 cm
     gap, a budgeted ladder thumb touch 0.1 < thumb + another pad on one object 0.3 < pad clamp on the table 0.6 (1 s
     each per episode), and new surface points felt by the thumb pad count triple.
-  outcome: ""
+  outcome: Running (4 H100, 4096 worlds each, 954 iterations = 500 M env steps), initialised from the v8 weights at 101 M steps.
   hf: napalna/tactile-v9-blind-claw-lift
 
