@@ -163,3 +163,21 @@
   changes: "Continuation of v10 from its final weights. Planned for 500 M steps, then extended to 1 B at the request of the user (resumed in the same run directory, pregrasp starts kept at 5 %; the 500 M weights are kept as ckpt/step_500M.pt). Same network, reward and physics as v10; pregrasp starts reduced to 15 % of episodes at the start and 5 % at 60 % of the run; action noise reset to std 0.37 (v10 ended at 0.50). Commit 6286354."
   outcome: "Finished 1 B env steps (4 H100, 4096 worlds each). Success 95 % from about 500 M steps on (same from normal starts), first touch within 5 s 95 %, holds surviving the shake 75 % at 500 M and 80 % from 600 M on, pad readings above 50 N 0.5 %. Showcase at 500 M: 98.5 % / 99 % in standard scenes (train / held-out), 76 % / 75 % with one object alone."
   hf: napalna/tactile-v12-blind-pinch-lift-b
+- version: v13
+  name: "perception, contact points"
+  date: 2026-12-02
+  run: 20261202-175255_v13_perception_points
+  hf: napalna/tactile-v13-perception-points
+  status: running
+  model: "hulls and rendering fixed; stiff contacts"
+  changes: "Stage 1 of the perception training: the frozen v12 policy (1 B steps) drives the hand; the target encoder and the touch side of the point transformer learn with the contrastive and uniformity losses (100 M env steps), then the confidence block learns against the coverage label (50 M). Touch side: the contact point cloud. Held-out objects are probed every 10 iterations. Commit 7bf3a93."
+  outcome: "Running (2 H100, 4096 worlds each). Pilot, 7.9 M steps: top-1 among the scene's objects 0.42 -> 0.73 on training objects, 0.44 -> 0.74 held-out (chance about 0.33)."
+- version: v14
+  name: "perception, latent touch"
+  date: 2026-12-02
+  run: 20261202-175255_v14_perception_latent
+  hf: napalna/tactile-v14-perception-latent
+  status: running
+  model: "hulls and rendering fixed; stiff contacts"
+  changes: "As v13, but the touch side of the point transformer reads the frozen v12 touch embedding z_touch split into tokens (the variant drawn in the architecture figure). Commit 7bf3a93."
+  outcome: "Running (2 H100, 4096 worlds each). Pilot, 7.9 M steps: top-1 among the scene's objects 0.51 -> 0.82 on training objects, 0.43 -> 0.81 held-out (chance about 0.33)."
