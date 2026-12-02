@@ -13,6 +13,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 from tacfind.envs.bin_env import BinEnv
+from tacfind.envs.scene import FINGERS, HAND
 
 TARGET_RGBA = (0.2, 0.9, 0.3, 0.25)
 
@@ -23,15 +24,22 @@ class WorldRenderer:
 
     Args:
         env: the environment.
-        views: names of `render.views` tiled left to right (each `render.view_size`); None = the single config
-            `render.camera` at the full buffer size.
+        views: names of the views in the config node `render.<group>` tiled left to right (each `render.view_size`);
+            None = the single config `render.camera` at the full buffer size. A view may `track` the tcp or the pinch
+            point (midway between the thumb pad and the index / middle pads) and, with `face: arm`, take its azimuth
+            relative to looking at the hand towards the forearm, so the arm stays behind the hand.
+        group: the render node holding the views ("views": training videos; "showcase_views").
     """
 
-    def __init__(self, env: BinEnv, views: list[str] | None = None):
+    def __init__(self, env: BinEnv, views: list[str] | None = None, group: str = "views"):
         rc = env.cfg.render
         self.env, self.model = env, env.textured_model()
         self.data = mujoco.MjData(self.model)
-        self.views = [(name, getattr(rc.views, name)) for name in views] if views else [("", rc.camera)]
+        node = getattr(rc, group)
+        self.views = [(name, getattr(node, name)) for name in views] if views else [("", rc.camera)]
+        m = self.model
+        self.pads = [m.geom(f"{HAND}right_{f}_elastomer").id for f in FINGERS]
+        self.elbow = next(b for b in range(m.nbody) if m.body(b).name.endswith("forearm_link"))
         w, h = rc.view_size if views else (rc.width, rc.height)
         self.renderer = mujoco.Renderer(self.model, h, w)
         self.cam = mujoco.MjvCamera()
@@ -45,10 +53,14 @@ class WorldRenderer:
         d.qpos[:] = st["qpos"]
         mujoco.mj_forward(m, d)
         tiles = []
+        pads = d.geom_xpos[self.pads]  # (5, 3) thumb .. pinky
+        anchor = {"tcp": st["tcp"], "pinch": (pads[0] + pads[1:3].mean(0)) / 2}
+        to_arm = d.xpos[self.elbow, :2] - anchor["tcp"][:2]  # camera on the far side: the forearm behind the hand
+        facing = np.degrees(np.arctan2(to_arm[1], to_arm[0]))
         for name, v in self.views:
-            track = getattr(v, "track", None)
-            self.cam.lookat[:] = np.asarray(v.lookat) + (st["tcp"] if track == "tcp" else 0.0)
-            self.cam.distance, self.cam.azimuth, self.cam.elevation = v.distance, v.azimuth, v.elevation
+            self.cam.lookat[:] = np.asarray(v.lookat) + anchor.get(getattr(v, "track", None), 0.0)
+            self.cam.distance, self.cam.elevation = v.distance, v.elevation
+            self.cam.azimuth = v.azimuth + (facing if getattr(v, "face", None) == "arm" else 0.0)
             self.renderer.update_scene(d, self.cam)
             self._marks(d, st)
             img = Image.fromarray(self.renderer.render())

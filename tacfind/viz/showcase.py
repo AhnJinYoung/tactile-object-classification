@@ -1,11 +1,13 @@
 """Showcase of a trained collect-task policy (`scripts/evaluate.py --showcase`): every object of a split alone on the
-table for a number of attempts, plus a few cluttered scenes; a per-object outcome table, one three-view clip per
-object and per cluttered scene, and a contact sheet of the hand view at the lift.
+table for a number of attempts, plus a few cluttered scenes; a per-object outcome table, one multi-view clip per
+object and per cluttered scene (`render.showcase_views`: overview, side, a hand camera that keeps the forearm behind
+the hand, a close grasp camera), and a contact sheet of the grasp view as the hold starts.
 
 Not part of training. The policy acts through `Trainer.collect` in the env built from the run's own config; a
 `Recorder` wraps `BinEnv.step` and keeps each world's episode outcomes and, every `stride` steps, its display state
 (one host copy per step: fine on the CPU backend this runs on). Clips are rendered afterwards from the stored states,
-only for the attempts shown.
+only for the attempts shown. Clamp, hold and shake fields exist only with `collect.clamp` / `collect.shake` (v8 on);
+older runs show them as zero.
 """
 
 import json
@@ -16,13 +18,15 @@ import imageio
 import numpy as np
 import torch
 from omegaconf import OmegaConf
-from PIL import Image, ImageDraw
 
 from tacfind.envs.render import WorldRenderer, caption
 from tacfind.train.stages import Stage
 from tacfind.train.trainer import Trainer
+from tacfind.viz.showcase_table import contact_sheet, row, table_md
 
-SHOWN = ("qpos", "tcp", "pts", "pts_valid", "lift", "carried", "force", "height", "objs")
+REPO = Path(__file__).resolve().parents[2]
+CRF = 30  # x264 quality: four 480 x 360 views stay well under 1 MB per 10 s clip
+ACC = ("force", "depth", "height", "hold", "strict", "drops", "hold_h", "travel", "off")  # per-episode accumulators
 
 
 class Recorder:
@@ -36,7 +40,9 @@ class Recorder:
     def __init__(self, env, keep: int, stride: int):
         self.env, self.step, self.keep, self.stride = env, env.step, keep, stride
         z = lambda: torch.zeros(env.n, device=env.device)  # noqa: E731
-        self.ep, self.len, self.force, self.depth, self.height = z().long(), z().long(), z(), z(), z()
+        self.ep, self.len, self.touch_at = z().long(), z().long(), z().long() - 1
+        self.acc = {k: z() for k in ACC}
+        self.hold_xy = torch.full((env.n, 2), torch.nan, device=env.device)  # tcp where the hold started, m
         self.results = [[] for _ in range(env.n)]  # per world: one dict per finished episode
         self.frames = []  # dicts of (N, ...) CPU tensors + "ep" (N,), "t" (N,), "on" (N,) stored for that world
         env.step = self
@@ -47,39 +53,67 @@ class Recorder:
 
     def __call__(self, action: torch.Tensor):
         obs, reward, done, info = self.step(action)
-        env, r, task = self.env, self.env.reading, self.env.task
-        force = (r.get("force_raw", r["force"]) * r["valid"]).amax(1)  # (N,) peak pad force this step, N
-        c = env.sim.contacts()
-        g = c["geom"]
-        pair = c["valid"] & ((task.hand[g[:, 0]] & task.obj[g[:, 1]]) | (task.hand[g[:, 1]] & task.obj[g[:, 0]]))
-        depth = torch.zeros(env.n, device=env.device).scatter_reduce(0, c["world"], (-c["dist"]).clamp(min=0) * pair,
-                                                                     "amax")  # (N,) deepest hand-object contact, m
+        env, r, a = self.env, self.env.reading, self.acc
+        get = lambda k: info.get(k, torch.zeros_like(reward)).float()  # noqa: E731
+        force = r.get("force_raw", r["force"]) * r["valid"]  # (N, 5) unclipped pad force; new episode where done
         self.len += 1
-        self.height = torch.maximum(self.height, info["height"].amax(1))
+        self.touch_at = torch.where((self.touch_at < 0) & info["sense"], self.len, self.touch_at)
+        hold, h = get("hold_s") > 0, info["height"].amax(1)
+        tcp_xy = env.sim.site_xpos[:, env.tcp_site, :2]
+        self.hold_xy = torch.where((hold & self.hold_xy.isnan().any(1))[:, None], tcp_xy, self.hold_xy)
+        travel = torch.nan_to_num((tcp_xy - self.hold_xy).norm(dim=1)) * ~done
+        old = {"height": h, "hold": hold.float(), "strict": (hold & (get("c/lift_clamped_strict") > 0)).float(),
+               "drops": get("c/hold_drop"), "hold_h": h * hold, "travel": travel, "off": info["dropped"].float()}
+        for k, v in old.items():
+            a[k] = a[k] + v if k in ("hold", "strict", "drops", "off") else torch.maximum(a[k], v)
         for w in done.nonzero()[:, 0].tolist():  # readings of a finished world already show its next episode
-            self.results[w].append({"success": bool(info["success"][w]), "steps": int(self.len[w]),
-                                    "lifted": int(info["lifted"][w]), "peak_force": float(self.force[w]),
-                                    "max_depth": float(self.depth[w]), "max_height": float(self.height[w])})
-        self.ep, self.len, self.height = self.ep + done, self.len * ~done, self.height * ~done
-        self.force = torch.where(done, force, torch.maximum(self.force, force))
-        self.depth = torch.where(done, depth, torch.maximum(self.depth, depth))
+            self.results[w].append(self._result(w, info))
+        new = {"force": force.amax(1), "depth": self._depth()}
+        for k in ACC:
+            a[k] = torch.where(done, new.get(k, 0.0), torch.maximum(a[k], new[k]) if k in new else a[k])
+        self.ep, self.len, self.touch_at = self.ep + done, self.len * ~done, torch.where(done, -1, self.touch_at)
+        self.hold_xy[done] = torch.nan
         on = (env.t % self.stride == 0) & (self.ep < self.keep)
         if on.any():
+            keep = ~done  # info fields of a finished world belong to its last episode
             st = {"qpos": env.sim.qpos, "tcp": env.sim.site_xpos[:, env.tcp_site], "pts": r["point_base"],
-                  "pts_valid": r["valid"], "lift": info["r/lift"] * ~done, "carried": (info["m/lifted_frac"] > 0) & ~done,
-                  "force": r.get("force_raw", r["force"]) * r["valid"], "height": info["height"].amax(1) * ~done,
+                  "pts_valid": r["valid"], "force": force, "lift": info["r/lift"] * keep,
+                  "carried": (info["m/lifted_frac"] > 0) & keep, "height": h * keep,
+                  "clamp": (get("clamp") > 0) & keep, "strict": (get("c/lift_clamped_strict") > 0) & keep,
+                  "hold": get("hold_s") * keep, "shake": get("shake_n") * keep,
                   "objs": torch.where(env.slot_valid, env.lib_of(env.active), -1)}
             self.frames.append({k: v.detach().cpu().clone() for k, v in st.items()}
                                | {"ep": self.ep.cpu().clone(), "t": env.t.cpu().clone(), "on": on.cpu()})
         return obs, reward, done, info
 
+    def _depth(self) -> torch.Tensor:
+        """(N,) deepest hand-object contact of the current state, m."""
+        env, task = self.env, self.env.task
+        c = env.sim.contacts()
+        g = c["geom"]
+        pair = c["valid"] & ((task.hand[g[:, 0]] & task.obj[g[:, 1]]) | (task.hand[g[:, 1]] & task.obj[g[:, 0]]))
+        return torch.zeros(env.n, device=env.device).scatter_reduce(0, c["world"], (-c["dist"]).clamp(min=0) * pair,
+                                                                    "amax")
+
+    def _result(self, w: int, info: dict) -> dict:
+        """Outcome of world w's episode that ended this step."""
+        a, dt = {k: float(v[w]) for k, v in self.acc.items()}, self.env.cfg.timestep * self.env.cfg.substeps
+        touch = int(self.touch_at[w])
+        return {"success": bool(info["success"][w]), "steps": int(self.len[w]), "lifted": int(info["lifted"][w]),
+                "first_touch_s": touch * dt if touch >= 0 else None, "peak_force": a["force"], "max_depth": a["depth"],
+                "max_height": a["height"], "hold_s": a["hold"] * dt, "strict_hold_s": a["strict"] * dt,
+                "hold_drops": int(a["drops"]), "hold_height": a["hold_h"], "hold_travel": a["travel"],
+                "pushed_off": int(a["off"])}
+
 
 def build(cfg, split: str, n_envs: int, overrides: dict) -> Trainer:
     """Trainer (no run directory) on `split` with the run config + `overrides` (dotted keys); every world starts its
-    first episode at t = 0."""
+    first episode at t = 0. A run config without `render.showcase_views` gets the current default ones."""
     cfg = cfg.copy()
     for k, v in overrides.items():
         OmegaConf.update(cfg, k, v, merge=False)
+    if "showcase_views" not in cfg.env.render:
+        cfg.env.render.showcase_views = OmegaConf.load(REPO / "configs/env/bin.yaml").render.showcase_views
     cfg.n_envs, cfg.env.stagger_start, cfg.live_port, cfg.gpus, cfg.resume = n_envs, False, None, None, None
     tr = Trainer(cfg, None, split)
     tr.model.set_trainable([])
@@ -98,30 +132,55 @@ def play(tr: Trainer, rec: Recorder, deterministic: bool, episodes: int | None =
             break
 
 
-def text(frame: dict, w: int, dt: float, head: str, names: dict[int, str]) -> list[str]:
+def text(f: dict, w: int, dt: float, head: str, names: dict[int, str], hold_time: float) -> list[str]:
     """Caption lines of world w in a stored frame."""
-    f = frame["force"][w].tolist()
-    objs = [names[int(o)] for o in frame["objs"][w] if o >= 0]
-    return [f"{head}  t {int(frame['t'][w]) * dt:5.2f} s  objects: {', '.join(objs)}",
-            f"lift reward {float(frame['lift'][w]):.2f}  carried {bool(frame['carried'][w])}  height "
-            f"{float(frame['height'][w]) * 100:5.1f} cm  pad force N " + " ".join(f"{p} {v:4.1f}" for p, v in
-                                                                              zip("TIMRP", f))]
+    objs = [names[int(o)] for o in f["objs"][w] if o >= 0]
+    yes = lambda b: "YES" if bool(b) else "no"  # noqa: E731
+    return [f"{head}  t {int(f['t'][w]) * dt:5.2f} s  objects: {', '.join(objs)}",
+            f"clamp {yes(f['clamp'][w])} (strict pad clamp {yes(f['strict'][w])})  hold {float(f['hold'][w]):3.1f}"
+            f" / {hold_time:.1f} s  shake {float(f['shake'][w]):5.1f} N  carried {yes(f['carried'][w])}  height "
+            f"{float(f['height'][w]) * 100:5.1f} cm  lift reward {float(f['lift'][w]):.2f}",
+            "pad force N (unclipped)  " + "  ".join(f"{p} {v:5.1f}" for p, v in zip("TIMRP", f["force"][w].tolist()))]
 
 
-def render(tr: Trainer, ren: WorldRenderer, frames: list[dict], w: int, ep_range: range, head, path: Path,
-           fps: float) -> tuple[list[np.ndarray], list[float]]:
-    """Write the clip of world w over episodes `ep_range` (`head(ep)`: first caption words); returns its frames and
-    in each the highest object's height (m), negative while nothing is carried."""
-    dt, out, height = tr.env.cfg.timestep * tr.env.cfg.substeps, [], []
-    names = {int(i): o.family for i, o in zip(tr.env.lib_ids.tolist(), tr.env.split_objects)}
-    for f in frames:
-        if f["on"][w] and int(f["ep"][w]) in ep_range:
-            st = {k: f[k][w].numpy() for k in ("qpos", "tcp", "pts", "pts_valid")}
-            out.append(caption(ren(w, st), text(f, w, dt, head(int(f["ep"][w])), names)))
-            height.append(float(f["height"][w]) if f["carried"][w] else -1.0)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    imageio.mimwrite(path, out, fps=fps, macro_block_size=1, quality=6)
-    return out, height
+class Clips:
+    """Renders clips of stored frames with the showcase views (or the training views of an older config)."""
+
+    def __init__(self, tr: Trainer, stride: int):
+        rc, self.tr, self.dt = tr.env.cfg.render, tr, tr.env.cfg.timestep * tr.env.cfg.substeps
+        group = "showcase_views" if hasattr(rc, "showcase_views") else "views"
+        self.views = list(vars(getattr(rc, group)))
+        self.ren, self.fps = WorldRenderer(tr.env, self.views, group), 1 / (self.dt * stride)
+        self.names = {int(i): o.family for i, o in zip(tr.env.lib_ids.tolist(), tr.env.split_objects)}
+        self.hold_time = tr.env.cfg.collect.hold_time
+
+    def __call__(self, frames: list[dict], w: int, ep_range: range, head, path: Path) -> tuple[list, list[dict]]:
+        """Write the clip of world w over episodes `ep_range` (`head(ep)`: first caption words); returns its images
+        and their stored frames' fields of world w."""
+        out, meta = [], []
+        for f in frames:
+            if f["on"][w] and int(f["ep"][w]) in ep_range:
+                st = {k: f[k][w].numpy() for k in ("qpos", "tcp", "pts", "pts_valid")}
+                out.append(caption(self.ren(w, st), text(f, w, self.dt, head(int(f["ep"][w])), self.names,
+                                                         self.hold_time)))
+                meta.append({k: float(f[k][w].float().max()) for k in ("hold", "clamp", "height", "carried")})
+        path.parent.mkdir(parents=True, exist_ok=True)
+        imageio.mimwrite(path, out, fps=self.fps, macro_block_size=1, codec="libx264", quality=None,
+                         ffmpeg_params=["-crf", str(CRF), "-preset", "slow"])
+        return out, meta
+
+    def tile(self, images: list, meta: list[dict]) -> np.ndarray:
+        """The grasp (else hand) view of the frame where the hold starts (else the first clamp, else the highest
+        carried moment)."""
+        k = next((i for i, m in enumerate(meta) if m["hold"] > 0), None)
+        k = k if k is not None else next((i for i, m in enumerate(meta) if m["clamp"]), None)
+        if k is None:
+            k = int(np.argmax([m["height"] * m["carried"] for m in meta]))
+        v, w = self.views.index("grasp" if "grasp" in self.views else "hand"), self.ren.renderer.width
+        return images[k][:, v * w:(v + 1) * w]
+
+    def close(self) -> None:
+        self.ren.close()
 
 
 def attempts_of(rec: Recorder, o: int, n_sets: int, attempts: int) -> list[tuple[int, int, dict]]:
@@ -135,91 +194,48 @@ def score_split(cfg, out: Path, split: str, names: list[str], attempts: int, kee
     """All objects of `names` alone on the table, `attempts` each with the mean action (clips) and with sampled
     actions (rates only). Returns the table rows and the contact-sheet tiles."""
     copies = max(1, cfg.n_envs // len(names))
-    per_world = math.ceil(attempts / copies)
     tr = build(cfg, split, copies * len(names), {"env.objects.sets": [[n] for n in names], "env.n_active": [1, 1]})
     recs = {}
     for det in (False, True):  # sampled first: the mean-action recorder keeps its frames for the clips
         recs[det] = Recorder(tr.env, keep if det else 0, stride)
-        play(tr, recs[det], det, episodes=per_world)
+        play(tr, recs[det], det, episodes=math.ceil(attempts / copies))
         recs[det].close()
-    ren, dt = WorldRenderer(tr.env, list(vars(tr.env.cfg.render.views))), tr.env.cfg.timestep * tr.env.cfg.substeps
-    hand = list(vars(tr.env.cfg.render.views)).index("hand")
-    rows, tiles = [], []
+    clips, rows, tiles = Clips(tr, stride), [], []
     for o, name in enumerate(names):
         runs = attempts_of(recs[True], o, len(names), attempts)
-        ok = [r for _, _, r in runs if r["success"]]
-        shown = [(w, e, r) for w, e, r in runs if e < keep]
-        w, e, r = next((a for a in shown if a[2]["success"]), None) or max(shown, key=lambda a: a[2]["max_height"])
-        tag = "SUCCESS" if r["success"] else "no lift"
+        shown = [a for a in runs if a[1] < keep]
+        w, e, r = next((a for a in shown if a[2]["success"]), None) or max(
+            shown, key=lambda a: (a[2]["hold_s"], a[2]["max_height"]))
+        tag = "SUCCESS" if r["success"] else "no success"
         clip = out / split / f"{name}.mp4"
-        frames, height = render(tr, ren, recs[True].frames, w, range(e, e + 1),
-                        lambda _: f"{label}  {name} ({split})  attempt {runs.index((w, e, r)) + 1}: {tag}", clip,
-                        1 / (dt * stride))
-        # the lift as it starts (first carried frame 3 cm up: later the forearm hides the hand camera), or the highest
-        pick = frames[next((k for k, h in enumerate(height) if h >= 0.03), int(np.argmax(height)))]
-        tiles.append((name, tag, pick[:, hand * ren.renderer.width:(hand + 1) * ren.renderer.width]))
-        sampled = attempts_of(recs[False], o, len(names), attempts)
-        rows.append({"object": name, "split": split, "attempts": len(runs), "successes": len(ok),
-                     "successes_sampled": sum(r["success"] for *_, r in sampled), "attempts_sampled": len(sampled),
-                     "median_time_to_lift_s": float(np.median([r["steps"] for r in ok])) * dt if ok else None,
-                     "peak_pad_force_n": max(r["peak_force"] for *_, r in runs),
-                     "median_peak_pad_force_n": float(np.median([r["peak_force"] for *_, r in runs])),
-                     "max_penetration_mm": max(r["max_depth"] for *_, r in runs) * 1e3,
-                     "clip": str(clip.relative_to(out)), "clip_outcome": tag})
-    ren.close()
+        images, meta = clips(recs[True].frames, w, range(e, e + 1),
+                             lambda _: f"{label}  {name} ({split})  attempt {runs.index((w, e, r)) + 1}: {tag}", clip)
+        tiles.append((name, tag, clips.tile(images, meta)))
+        rows.append(row(name, split, [x[2] for x in runs], [x[2] for x in attempts_of(recs[False], o, len(names),
+                                                                                         attempts)], tr.env, clip, out,
+                        tag))
+    clips.close()
     tr.close()
     return rows, tiles
 
 
 def clutter(cfg, out: Path, split: str, scenes: int, seconds: float, stride: int, label: str, n_active) -> list:
-    """`scenes` worlds with n_active objects for `seconds`, episodes resetting after each lift; one clip each."""
+    """`scenes` worlds with n_active objects for `seconds`, episodes resetting after each success; one clip each."""
     tr = build(cfg, split, scenes, {"env.objects.sets": None, "env.n_active": list(n_active)})
     rec = Recorder(tr.env, 10**6, stride)
-    dt = tr.env.cfg.timestep * tr.env.cfg.substeps
-    play(tr, rec, True, steps=round(seconds / dt))
+    play(tr, rec, True, steps=round(seconds / (tr.env.cfg.timestep * tr.env.cfg.substeps)))
     rec.close()
-    ren, info = WorldRenderer(tr.env, list(vars(tr.env.cfg.render.views))), []
+    clips, info = Clips(tr, stride), []
     for w in range(scenes):
         res = rec.results[w]
-        head = lambda e: f"{label}  clutter {w + 1} ({split})  episode {e + 1}  lifts so far " + str(  # noqa: E731
+        head = lambda e: f"{label}  clutter {w + 1} ({split})  episode {e + 1}  successes so far " + str(  # noqa: E731
             sum(r["success"] for r in res[:e]))
-        render(tr, ren, rec.frames, w, range(10**6), head, out / "clutter" / f"clutter_{split}_{w + 1}.mp4",
-               1 / (dt * stride))
+        clips(rec.frames, w, range(10**6), head, out / "clutter" / f"clutter_{split}_{w + 1}.mp4")
         info.append({"scene": w + 1, "split": split, "episodes_finished": len(res),
                      "lifts": sum(r["success"] for r in res)})
-    ren.close()
+    clips.close()
     tr.close()
     return info
-
-
-def contact_sheet(tiles: list, path: Path, cols: int = 8, scale: float = 0.5) -> None:
-    """Grid image of the hand-view tiles (name, outcome, (H, W, 3)), each labelled."""
-    h, w = (int(s * scale) for s in tiles[0][2].shape[:2])
-    sheet = Image.new("RGB", (cols * w, math.ceil(len(tiles) / cols) * (h + 16)), (0, 0, 0))
-    draw = ImageDraw.Draw(sheet)
-    for k, (name, tag, img) in enumerate(tiles):
-        x, y = k % cols * w, k // cols * (h + 16)
-        sheet.paste(Image.fromarray(img).resize((w, h)), (x, y + 16))
-        draw.text((x + 4, y + 2), f"{name}: {tag}", fill=(120, 230, 120) if tag == "SUCCESS" else (255, 120, 90))
-    sheet.save(path)
-
-
-def table_md(rows: list[dict]) -> str:
-    """Markdown table of the rows, worst objects first within each split, with per-split totals."""
-    lines = ["| object | split | attempts | lifts (mean action) | lifts (sampled) | median time to lift s | "
-             "peak pad force N (max / median) | max penetration mm |", "|" + "---|" * 8]
-    fmt = lambda v: "-" if v is None else f"{v:.2f}"  # noqa: E731
-    for split in dict.fromkeys(r["split"] for r in rows):
-        part = sorted((r for r in rows if r["split"] == split), key=lambda r: (r["successes"] / r["attempts"],
-                                                                              r["object"]))
-        for r in part:
-            lines.append(f"| {r['object']} | {split} | {r['attempts']} | {r['successes']} | {r['successes_sampled']}"
-                         f"/{r['attempts_sampled']} | {fmt(r['median_time_to_lift_s'])} | {r['peak_pad_force_n']:.1f}"
-                         f" / {r['median_peak_pad_force_n']:.1f} | {r['max_penetration_mm']:.1f} |")
-        n, s = sum(r["attempts"] for r in part), sum(r["successes"] for r in part)
-        ns, ss = sum(r["attempts_sampled"] for r in part), sum(r["successes_sampled"] for r in part)
-        lines.append(f"| **all {split}** | {split} | {n} | {s} ({s / n:.1%}) | {ss}/{ns} ({ss / ns:.1%}) | | | |")
-    return "\n".join(lines) + "\n"
 
 
 def showcase(cfg, out: Path, split: str, names: list[str] | None, attempts: int, keep: int, scenes: int,
@@ -228,7 +244,7 @@ def showcase(cfg, out: Path, split: str, names: list[str] | None, attempts: int,
     clutter/*.mp4, contact_sheet_<split>.png, results_<split>.json and results.md (every split scored in `out`)."""
     if names is None:
         from tacfind.envs.objects import build_library, split_indices
-        lib = build_library(cfg.env.objects, (Path(__file__).resolve().parents[2] / cfg.env.assets).resolve())
+        lib = build_library(cfg.env.objects, (REPO / cfg.env.assets).resolve())
         names = [lib[i].family for i in split_indices(cfg.env.objects, split)]
     out.mkdir(parents=True, exist_ok=True)
     rows, tiles = score_split(cfg, out, split, names, attempts, keep, stride, label)
