@@ -17,22 +17,28 @@ _Updated after every change or finished experiment. Last update: 2026-12-02._
 
 ### Previous work done
 
-- **What:** Report build under the artifact's 512-file limit. A showcase's clip posters are now one WebP sprite per
-  gallery group (cluttered scenes, training, held-out, failures; 400-px cells, 8 per row) shown with CSS
-  `background-position`, instead of one poster file per clip; the cluttered scenes joined the click-to-play gallery
-  (one shared player, `preload="none"`). v10's failed-attempt clips (`failures/<split>_<object>.mp4`) are a
-  "Failures" group, labelled as failed attempts. Every build prints its file count and refuses, before writing,
-  more than 480 files (`tacfind/report/page.py`, `MAX_FILES`).
-- **Why:** Publishing the page with the v10 showcase failed: "manifest exceeds 512 entries".
-- **Results** (measured): a showcase is 65-72 files instead of 122-128; the build is 408 files (53 MB) with the v5
-  and v10 showcases; sprites 12-119 kB. The v10 showcase results themselves (43.9 % / 42.8 % single-object lifts,
-  train / held-out) are in its Reports-tab block.
+- **What:** Showcase of v12 at 500 M steps (frozen `ckpt/step_500M.pt`, evaluated with `--ckpt step_500M`; the run
+  continues towards 1 B): every object alone on the table, normal starts (`env.start.pregrasp.enabled=false`), shake
+  on, 20 attempts per object with the mean action plus 20 sampled, four-view clips, contact sheets, cluttered scenes,
+  failure clips (objects below 50 % and failed episodes of the standard 3-8-object scenes), the standard evaluation on
+  both splits, and v10 on held-out for comparison. New: the failure type of every failed attempt
+  (`tacfind/viz/showcase_table.py`) and `--clutter-fail`. Outputs in `runs/dev/v12/showcase/`, in the Reports tab.
+- **Why:** the user asked for grab and lift of all objects after 500 M steps, and for the failure cases.
+- **Results** (measured, mean action / sampled; v10 in brackets): single object, training objects 606/800 = 75.8 % /
+  64.9 % (43.9 / 37.6); held-out 241/320 = 75.3 % / 69.1 % (42.8 / 37.5). Standard 3-8-object scenes: training
+  98.5 % / 95.1 % (90.0 / 84.5), held-out 99.1 % / 93.5 % (87.2 / 82.3). Single-object failures are mostly search:
+  never touched 135 of 194 failed training attempts and 43 of 79 held-out; then clamped but the hold never started
+  (24 / 15), hold dropped (21 / 8), touched but never clamped (11 / 13), timeout mid-hold (3 / 0). Worst: dice 4/20,
+  pitcher base 6/20, cracker box 6/20 (held-out; pushed off the table in 12 of 20 attempts). The grasp is a
+  thumb-pad against finger-pads clamp; the hold is carried less high than v10 (median 50-70 cm above the table
+  instead of 85-95 cm).
 
 ### Ongoing
 
-- **What:** v12 (continuation of v10 from its final weights, fewer pregrasp starts) is running on 4 H100.
-- **Why:** more normal-start practice after v10.
-- **Predicted outcomes (predictions):** see the Runs table entry.
+- **What:** v12 continues towards 1 B env steps on 4 H100.
+- **Why:** success was still rising at 500 M.
+- **Predicted outcomes (predictions):** single-object search improves slowly; the dice and other small objects stay
+  the weakest.
 
 ### Future works
 
@@ -55,7 +61,7 @@ page's Reports tab.
 <!-- runs:begin (generated from docs/report/runs.yaml) -->
 | Version | Name | Date | Reward | Physics | Env steps | Status | Outcome |
 |---|---|---|---|---|---|---|---|
-| v12 | blind pinch, continued | 2026-12-02 | new_point, new_object, lift, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 501.2 M | running | Running towards 1 B env steps (4 H100, 4096 worlds each). At 500 M steps: success 95 % (same from normal starts), first touch within 5 s 95 %, holds surviving the shake 75 %, pad readings above 50 N 0.5 %. |
+| v12 | blind pinch, continued | 2026-12-02 | new_point, new_object, lift, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 605.0 M | running | Running towards 1 B env steps (4 H100, 4096 worlds each). At 500 M steps: success 95 % (same from normal starts), first touch within 5 s 95 %, holds surviving the shake 75 %, pad readings above 50 N 0.5 %. |
 | v11 | blind grab primitive | 2026-12-02 |  |  | n/a | planned |  |
 | v10 | blind pinch, pregrasp curriculum | 2026-12-02 | new_point, new_object, lift, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 500.2 M | done | Finished at 500 M env steps. Success (pad clamp held 2 s at 10 cm under shake) 77 % of episodes at the end, 75 % from normal starts and 87 % from pregrasp starts, still rising; 95 % of lifted steps are thumb-against-finger clamps; 70 % of holds survive the shake; first touch within 5 s in 87 % of episodes; 1.1 % of pad readings above 50 N; all 40 objects held at least once (dice, wrench, marker, pitcher base lowest). |
 | v9 | blind claw, thumb ladder | 2026-12-02 | new_point, new_object, lift, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 53.5 M | stopped | Stopped at 101 M env steps. The claw start and the thumb ladder did not change the wedge grasp - the hand left the claw at once and wedged objects between straight fingers; thumb contact 0.03 % of steps, clamp share 0, success 0. A scripted check then showed the top-down claw almost never clamps, while the tilted pinch does. |
