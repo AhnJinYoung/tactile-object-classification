@@ -61,6 +61,7 @@
       h('tbody', {}, v.defines.map(([k, val]) => h('tr', {}, h('th', { scope: 'row' }, k), h('td', {}, val)))))));
     box.append(h('h4', {}, 'Status at the last log (measured)'), h('ul', {}, v.lines.map((l) => h('li', {}, l))));
     const f = v.figures;
+    if (v.perception) box.append(...root.TF.perception.detail(v, h, plot));
     if (f.return) box.append(h('h4', {}, 'Average return'), plot(f.return, 'Average episode return', RETURN_NOTE));
     if (f.rewards) box.append(h('h4', {}, 'Reward terms paid'), plot(f.rewards, 'Reward terms paid',
       'Per-step mean of each reward term this version pays (or that was logged non-zero); same smoothing.'));
@@ -117,6 +118,11 @@
         + 'pad on an object (smoothed), and the number of training objects lifted at least once so far.'));
     }
     parts.push(compareTable(tab.versions));
+    if (tab.perception && tab.perception.length) {
+      parts.push(h('h3', {}, 'Perception versions'), h('p', { class: 'muted' }, 'Recognition with a frozen actor; '
+        + 'not in the ranking or the return figures above (their return is the frozen actor\'s). Training: mean of the '
+        + 'last 10 logs; held-out: last probe on objects never seen in training.'), root.TF.perception.table(tab.perception, h));
+    }
     const sel = h('select', { id: 'report-version' }, tab.versions.map((v) =>
       h('option', { value: v.version }, `${v.title} (${v.status})`)));
     sel.addEventListener('change', () => { root.location.hash = `reports/${encodeURIComponent(sel.value)}`; });

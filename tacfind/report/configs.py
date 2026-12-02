@@ -69,13 +69,23 @@ def config_sources(configs: Path = CONFIGS) -> dict:
         groups[folder.name] = {"global": mixed,     # sets env keys): the others are nested under the group name
                                "options": {f.stem: load_yaml(f) if is_global(f) or not mixed else
                                            {folder.name: load_yaml(f)} for f in files}}
-    presets = {}
-    for path in sorted((configs / "experiment").glob("*.yaml")):
-        content = load_yaml(path)
-        _, chosen = parse_defaults(content.pop("defaults", []))
-        presets[path.stem] = {"name": content.pop("name", path.stem), "description": content.pop("description", ""),
-                              "groups": chosen, "values": flatten(content)}
+    presets = {path.stem: load_preset(path) for path in sorted((configs / "experiment").glob("*.yaml"))}
     return {"root": root, "defaults": defaults, "groups": groups, "presets": presets}
+
+
+def load_preset(path: Path) -> dict:
+    """One experiment preset: {name, description, groups, values}, with the presets it lists in its defaults (e.g.
+    `- blind_pinch_lift`) merged in first, as Hydra does with `_self_` last."""
+    content = load_yaml(path)
+    entries = content.pop("defaults", []) or []
+    groups, values = {}, {}
+    for entry in entries:
+        if isinstance(entry, str) and entry != "_self_":
+            base = load_preset(path.parent / f"{entry}.yaml")
+            groups, values = groups | base["groups"], values | base["values"]
+    _, chosen = parse_defaults(entries)
+    return {"name": content.pop("name", path.stem), "description": content.pop("description", ""),
+            "groups": groups | chosen, "values": values | flatten(content)}
 
 
 def compose_preset(preset: str | None, configs: Path = CONFIGS, overrides: list[str] | None = None) -> tuple:

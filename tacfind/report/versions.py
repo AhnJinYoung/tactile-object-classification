@@ -14,6 +14,7 @@ from pathlib import Path
 import yaml
 
 from tacfind.report.configs import REPO
+from tacfind.report.perception_figs import is_perception, perception_figures, perception_summary
 from tacfind.report.progress import object_rates, status
 from tacfind.report.ranking import TOP_N, best, hold_key, rank
 from tacfind.report.showcase import showcase_data
@@ -129,11 +130,13 @@ def version_data(entry: dict, run: dict | None, figs: dict[str, str]) -> dict:
 
 def collect_versions(path: Path = VERSIONS, store: Path = STORE, top_n: int = TOP_N) -> tuple[dict, dict[str, Path]]:
     """Render every fetched version's figures into `store/<version>/figures/` and the all-versions figures of the
-    `top_n` best-ranked versions (`tacfind.report.ranking`) into `store/compare_*.webp`.
+    `top_n` best-ranked versions (`tacfind.report.ranking`) into `store/compare_*.webp`. Perception versions
+    (`perception_figs`: a frozen actor) get recognition figures instead and stay out of the ranking and comparison.
 
     Returns:
         (tab data {"versions": [newest first, each with its "rank" and whether it is "plotted"],
-                   "compare": {"top": top_n, "figures": {key: published path}} | None},
+                   "compare": {"top": top_n, "figures": {key: published path}} | None,
+                   "perception": [latest recognition values of the perception versions, newest first]},
          {published path: source file} of the side files).
     """
     versions, files, runs = [], {}, {}
@@ -142,12 +145,17 @@ def collect_versions(path: Path = VERSIONS, store: Path = STORE, top_n: int = TO
         figs = {}
         if run is not None:
             label = f"{v} {entry.get('name', '')}"
-            keys = reward_keys(run["cfg"], run["rows"])
-            for key, name in version_figures(run["rows"], keys, label, store / v / "figures").items():
+            perception = is_perception(run["rows"])  # frozen actor: its return says nothing about this run
+            names = perception_figures(run["rows"], store / v / "figures") if perception else \
+                version_figures(run["rows"], reward_keys(run["cfg"], run["rows"]), label, store / v / "figures")
+            for key, name in names.items():
                 figs[key] = f"reports/{v}/{name}"
                 files[figs[key]] = store / v / "figures" / name
-            runs[v] = (run["rows"], entry.get("status") == "invalid")
+            if not perception:
+                runs[v] = (run["rows"], entry.get("status") == "invalid")
         data = version_data(entry, run, figs)
+        if run is not None and is_perception(run["rows"]):
+            data["perception"] = perception_summary(run["rows"])
         if (store / v / "latest.mp4").is_file() and run is not None:
             data["video"] = f"reports/{v}/latest.mp4"
             files[data["video"]] = store / v / "latest.mp4"
@@ -167,7 +175,9 @@ def collect_versions(path: Path = VERSIONS, store: Path = STORE, top_n: int = TO
         names = compare_figures(shown, store)
         compare = {"top": top_n, "figures": {k: f"reports/{n}" for k, n in names.items()}}
         files |= {f"reports/{n}": store / n for n in names.values()}
-    return {"versions": versions, "compare": compare}, files
+    return {"versions": versions, "compare": compare,
+            "perception": [{"version": d["version"], "title": d["title"], "steps": d["steps"], **d["perception"]}
+                           for d in versions if d.get("perception")]}, files
 
 
 def readme_table(tab: dict) -> str:

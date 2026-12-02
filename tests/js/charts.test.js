@@ -50,3 +50,14 @@ test('showcase: a tile picture is its cell of the group sprite', () => {
   assert.match(showcase.thumbStyle(sp, 9), /background-size:800% 300%;background-position:14\.28\d*% 50%;aspect-ratio:240 \/ 66/);
   assert.match(showcase.thumbStyle({ ...sp, cols: 1, rows: 1 }, 0), /background-position:0% 0%/);
 });
+
+test('perception: a version report shows its summary and only the figures it has, health left to reports.js', () => {
+  const perception = require(path.join(SRC, 'perception.js'));
+  const h = (tag, attrs, ...kids) => ({ tag, kids: kids.flat() });
+  const plot = (src) => ({ tag: 'figure', src });
+  const nodes = perception.detail({ perception: { line: 'Latest: x.' }, figures: { recognition: 'r.webp', health: 'h.webp' } }, h, plot);
+  assert.equal(nodes[0].kids[0], 'Latest: x.');
+  assert.deepStrictEqual(nodes.filter((n) => n.tag === 'figure').map((n) => n.src), ['r.webp']);
+  assert.equal(perception.num(0.123), '0.12');
+  assert.equal(perception.num(null), 'n/a');
+});

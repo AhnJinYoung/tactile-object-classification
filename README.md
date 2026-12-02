@@ -8,8 +8,8 @@ one worker per GPU, gradients averaged).
 ![Architecture at training time: target encoder, touch encoder, point transformer and actor](docs/figures/architecture.png)
 
 Report page (results and interactive architecture): https://claude.ai/artifact/EpoKr3C6nwHUPQXc3pWKA3
-Built by `python scripts/report.py` into `docs/report/build/`; a build prints its file count and refuses more than 505
-files, because the published artifact holds at most 512.
+Built by `python scripts/report.py` into `docs/report/build/`; a build prints its file count and refuses more than 480
+files, because the published artifact holds at most 512 (the Objects tab's hold images are inlined in the page).
 
 ## Current state
 
@@ -17,34 +17,20 @@ _Updated after every change or finished experiment. Last update: 2026-12-03._
 
 ### Previous work done
 
-- **What:** Stage 1 perception with the frozen v12 collector as the actor (`+experiment=perception_points`, v13;
-  `+experiment=perception_latent`, v14; `train=perception`): v12's policy and touch encoder load from its final
-  weights (`init_only`, own action noise kept) and act with sampled actions in v12's 3-8-object scenes and physics,
-  normal starts; stage `contrastive` trains the target encoder + `matcher.embed`, stage `confidence` trains
-  `matcher.confidence` against the coverage label. New logged metrics (`tacfind/train/metrics.py`): top-1 retrieval of
-  the touched object among the scene's objects and the library, the scene's chance level, confidence AUROC target vs.
-  distractor touches, both by contact time, touch points / tokens per window, share of touched windows per object
-  (`figures/data_per_object.png`); held-out worlds (16 objects) scored every 10 iterations (`tacfind/train/probe.py`,
-  `heldout/*`); the video caption shows b_hat vs. b and the touched vs. top-1 object. Contact-only stages now run
-  data-parallel. Server smoke tests (both variants, both stages, resume, a 2-GPU run) and two contrastive pilots.
-- **Why:** the user started stage 1 (target encoder and matcher) on touch data of the trained blind collector.
-- **Results** (measured; pilots: contrastive stage only, 60 iterations = 7.9 M env steps, 4096 worlds on one H100
-  each; first 3 -> last 5 iterations, held-out at iteration 0 -> 59):
-
-  | | v13 points | v14 latent | chance |
-  |---|---|---|---|
-  | contrastive loss (train) | 3.65 -> 2.74 | 3.43 -> 2.21 | ln 40 = 3.69 |
-  | top-1 library, train (40 objects) | 0.04 -> 0.21 | 0.06 -> 0.33 | 0.025 |
-  | top-1 scene, train | 0.42 -> 0.73 | 0.51 -> 0.82 | 0.33 |
-  | top-1 library, held-out (16 objects) | 0.10 -> 0.32 | 0.13 -> 0.34 | 0.0625 |
-  | top-1 scene, held-out | 0.44 -> 0.74 | 0.43 -> 0.81 | 0.31-0.36 |
-
-  Speed: 9.2-10.4 k env steps/s during the rollout, 15.6-16.9 s per iteration with the probe (2 GPUs: +3 %);
-  GPU memory 9.0 GB (points) / 3.0 GB (latent). Coverage: the hand touches an object in 50 % of the steps, 63 % of
-  the windows hold a touch, 59 valid touch points per touched window (24 of 32 tokens); least-touched training objects
-  dice 0.5 %, strawberry 1.2 %, a_cups 1.4 %, golf ball 1.4 %, lemon 1.6 % of touched windows (uniform 2.5 %; marbles
-  2.0 %, marker 2.0 %, pitcher base 1.9 %); cracker box takes 14-15 % of held-out touches. Retrieval rises with
-  contact time (v14 library top-1 0.26 in the first second of contact, 0.40 after 5 s).
+- **What:** Perception versions in the Reports tab. A version whose metrics log recognition (`acc/top1_scene`: v13,
+  v14) gets perception figures instead of the rollout ones of its frozen actor (`tacfind/report/perception_figs.py`,
+  `docs/report/src/perception.js`): recognition (top-1 among the scene's objects and the library, training vs the
+  held-out probe, chance lines, stage boundary), confidence (AUROC target vs distractor, predicted vs label mean),
+  recognition by contact time, touch data per object (rarest first; per-object accuracy is not logged), losses,
+  health; a one-line summary of the latest values on top, and a "Perception versions" table under the all-versions
+  table. Perception versions stay out of the ranking and the normalised-return figures. The Objects tab's 201 hold
+  images are now inlined in the page (same bytes), so the build fell from 490 to 291 files; guard back at 480. Fixed
+  on the way: the page's config composition missed presets that include another preset (`- blind_pinch_lift`).
+- **Why:** The rollout figures of v13 / v14 showed only the frozen v12 actor; the build was near the 512-file limit.
+- **Results** (measured, training = mean of the last 10 logs / held-out = last probe): v13 (points, 50.9 M steps)
+  scene top-1 0.84 / 0.75 (chance 0.34), library top-1 0.40 / 0.36 (chance 0.025 / 0.0625), AUROC 0.55 / 0.54;
+  v14 (latent, 57.7 M steps) 0.89 / 0.81, 0.52 / 0.43, AUROC 0.51 / 0.50. Report tests 40 passed, JS tests 21
+  passed.
 
 ### Ongoing
 

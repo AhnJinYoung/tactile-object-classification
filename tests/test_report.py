@@ -15,7 +15,7 @@ from omegaconf import OmegaConf
 
 from tacfind.networks.model import TacFind
 from tacfind.report.configs import CONFIGS, compose_preset, config_sources
-from tacfind.report.page import build, gallery_files, object_gallery
+from tacfind.report.page import build, object_gallery
 from tacfind.report.runs import downsample, parse_overrides
 from tacfind.report.specs import active_modules, expand_steps, load_specs, shape_numbers, symbol_values
 from tacfind.report.versions import README_BEGIN, README_END, update_readme
@@ -178,7 +178,7 @@ def test_parse_overrides():
                                                                     {"train.stages.joint.lr": 1e-4})
 
 
-def test_object_gallery_inlines_the_views_and_lists_the_hold_images(tmp_path):
+def test_object_gallery_inlines_the_views_and_the_hold_images(tmp_path):
     cache = tmp_path / "dev" / "objects"
     cache.mkdir(parents=True)
     objects = [{"name": "plum", "split": "heldout", "grasp": {"views": ["grasp_side", "grasp_wide"]}},
@@ -186,12 +186,10 @@ def test_object_gallery_inlines_the_views_and_lists_the_hold_images(tmp_path):
     (cache / "objects.json").write_text(json.dumps({"views": ["top", "hand"], "objects": objects}))
     (cache / "plum_top.webp").write_bytes(b"RIFF")
     (cache / "plum_grasp_side.webp").write_bytes(b"RIFF")  # grasp_wide is missing: not listed
-    data = {"gallery": object_gallery(cache)}
-    plum, lemon = data["gallery"]["objects"]
+    plum, lemon = object_gallery(cache)["objects"]
     assert plum["images"] == {"top": "data:image/webp;base64,UklGRg=="} and lemon["images"] == {}
-    assert plum["grasp"]["images"] == {"grasp_side": "objects/plum_grasp_side.webp"}
-    assert gallery_files(data, tmp_path) == {"objects/plum_grasp_side.webp": cache / "plum_grasp_side.webp"}
-    assert object_gallery(tmp_path / "missing") is None and gallery_files({"gallery": None}, tmp_path) == {}
+    assert plum["grasp"]["images"] == {"grasp_side": "data:image/webp;base64,UklGRg=="}  # inlined, no side file
+    assert object_gallery(tmp_path / "missing") is None
 
 
 def test_selection_rule_reasons():
@@ -361,3 +359,54 @@ def test_build_refuses_too_many_files(tmp_path):
     with pytest.raises(SystemExit, match="more than 1"):
         build(tmp_path / "runs", tmp_path / "build", tmp_path / "notes.yaml", max_files=1)
     assert not (tmp_path / "build").exists()
+
+
+def perception_rows(n: int = 30) -> list[dict]:
+    """Metrics of a fake perception run: training every iteration, the held-out probe every 10."""
+    rows = []
+    for i in range(n):
+        r = {"step": 1024 * (i + 1), "iter": i, "stage": "contrastive" if i < 20 else "confidence",
+             "acc/top1_scene": 0.5 + 0.01 * i, "acc/top1_library": 0.1 + 0.01 * i, "acc/chance_scene": 0.25,
+             "conf/auroc_target": 0.6, "conf/pred_mean": 0.4, "conf/gt_mean": 0.2, "loss/contrastive": 3.0 - 0.05 * i,
+             "loss/uniform": -3.0, "rollout/return": 5.0, "perf/env_steps_per_s": 1e4,
+             **{f"ctime/top1_library_{b}": 0.3 for b in ("0-1s", "1-3s", "3-5s", "5s+")},
+             **{f"data_obj/o{k}": 0.25 for k in range(4)}}
+        if i >= 20:
+            r["loss/confidence"] = 0.7
+        if i % 10 == 9:
+            r |= {"heldout/acc_top1_scene": 0.4, "heldout/acc_top1_library": 0.2, "heldout/conf_auroc_target": 0.55,
+                  "heldout_obj/h0": 0.5, "heldout_obj/h1": 0.5}
+        rows.append(r)
+    return rows
+
+
+def test_perception_summary_and_figures(tmp_path):
+    from tacfind.report.perception_figs import is_perception, perception_figures, perception_summary
+
+    rows = perception_rows()
+    assert is_perception(rows) and not is_perception([{"step": 1, "rollout/return": 1.0}])
+    s = perception_summary(rows)
+    assert (s["nTrain"], s["nHeld"], s["sceneHeld"], s["libraryHeld"]) == (4, 2, 0.4, 0.2)
+    assert np.isclose(s["scene"], 0.5 + 0.01 * np.mean(range(20, 30)))
+    assert "top-1 in the scene 0.74 / 0.40 (chance 0.25)" in s["line"] and "(chance 0.250 / 0.500)" in s["line"]
+    files = perception_figures(rows, tmp_path)
+    assert set(files) == {"recognition", "losses", "confidence", "touches", "ctime", "health"}
+    assert all((tmp_path / f).stat().st_size > 1000 for f in files.values())
+
+
+def test_perception_versions_stay_out_of_the_ranking(tmp_path):
+    runs = tmp_path / "runs"
+    write_version(runs / "reports", "v1", 12, 1.0)
+    store = runs / "reports" / "v2"
+    write_version(runs / "reports", "v2", 8, 1.0)
+    (store / "metrics.jsonl").write_text("\n".join(json.dumps(r) for r in perception_rows()) + "\n")
+    versions = tmp_path / "runs.yaml"
+    versions.write_text(yaml.safe_dump([{"version": "v1", "name": "rl", "date": "2026-11-01", "run": "a"},
+                                        {"version": "v2", "name": "perception", "date": "2026-11-02", "run": "b"}]))
+    _, data, copied = build(runs, tmp_path / "build", tmp_path / "notes.yaml", versions=versions)
+    tab = data["reports"]
+    v2, v1 = tab["versions"]
+    assert v2["rank"] is None and not v2["plotted"] and v1["rank"] == 1
+    assert set(v2["figures"]) == {"recognition", "losses", "confidence", "touches", "ctime", "health"}
+    assert [p["version"] for p in tab["perception"]] == ["v2"] and tab["perception"][0]["sceneHeld"] == 0.4
+    assert "reports/v2/recognition.webp" in copied and "reports/v2/return.webp" not in copied
