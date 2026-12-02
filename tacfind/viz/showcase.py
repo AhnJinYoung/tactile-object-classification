@@ -250,18 +250,24 @@ def clutter(cfg, out: Path, split: str, scenes: int, seconds: float, stride: int
 
 
 def clutter_failures(cfg, out: Path, split: str, n: int, stride: int, label: str) -> list:
-    """Failed episodes of the run's own 3-8-object scenes (normal starts): 4 n worlds play one episode each; the
-    first n failures are filmed (failures/clutter_<split>_<k>.mp4). Returns their outcomes with the failure type."""
-    tr = build(cfg, split, max(8, 4 * n), {"env.objects.sets": None})
-    rec = Recorder(tr.env, 1, stride)
-    play(tr, rec, True, episodes=1)
+    """Failed episodes of the run's own 3-8-object scenes (normal starts): `n_envs` worlds play two episodes each;
+    the first n failures are filmed (failures/clutter_<split>_<k>.mp4). Returns the episode and failure counts and
+    the filmed failures' outcomes with their failure type."""
+    tr = build(cfg, split, cfg.n_envs, {"env.objects.sets": None})
+    rec = Recorder(tr.env, 2, stride)
+    play(tr, rec, True, episodes=2)
     rec.close()
+    runs = [(w, e, r) for e in range(2) for w in range(tr.env.n) for r in rec.results[w][e:e + 1]]
+    failed = [a for a in runs if not a[2]["success"]]
     clips, info = Clips(tr, stride), []
-    for w in [w for w in range(tr.env.n) if not rec.results[w][0]["success"]][:n]:
-        r, k = rec.results[w][0], len(info) + 1
-        clips(rec.frames, w, range(1), lambda _: f"{label}  standard scene ({split})  episode {k}: FAILURE",
+    for w, e, r in failed[:n]:
+        k = len(info) + 1
+        clips(rec.frames, w, range(e, e + 1), lambda _: f"{label}  standard scene ({split})  episode {k}: FAILURE",
               out / "failures" / f"clutter_{split}_{k}.mp4")
         info.append({"clip": f"failures/clutter_{split}_{k}.mp4", "type": failure_type(r)} | r)
+    types = {t: sum(failure_type(r) == t for *_, r in failed) for t in dict.fromkeys(map(failure_type,
+                                                                                         (r for *_, r in failed)))}
+    info = [{"episodes": len(runs), "failures": len(failed), "types": types}] + info
     clips.close()
     tr.close()
     return info
@@ -272,7 +278,13 @@ def showcase(cfg, out: Path, split: str, names: list[str] | None, attempts: int,
              clutter_fail: int = 0) -> None:
     """Score and film every object of `split` (or `names`) and `scenes` cluttered scenes into `out`: <split>/*.mp4,
     clutter/*.mp4, contact_sheet_<split>.png, results_<split>.json and results.md (every split scored in `out`);
-    `clutter_fail` failed episodes of the standard scenes (`clutter_failures`)."""
+    `clutter_fail` failed episodes of the standard scenes (`clutter_failures`; attempts 0: only those, into
+    clutter_failures_<split>.json)."""
+    out.mkdir(parents=True, exist_ok=True)
+    if not attempts:  # only the standard-scene failures
+        fails = clutter_failures(cfg, out, split, clutter_fail, stride, label)
+        (out / f"clutter_failures_{split}.json").write_text(json.dumps(fails, indent=1))
+        return
     if names is None:
         from tacfind.envs.objects import build_library, split_indices
         lib = build_library(cfg.env.objects, (REPO / cfg.env.assets).resolve())
