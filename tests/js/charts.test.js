@@ -43,3 +43,10 @@ test('showcase: pad forces over the limit carry a text marker, not only a colour
   assert.equal(showcase.forceText(12.34, 50), '12.3');
   assert.equal(showcase.forceText(null, 50), 'n/a');
 });
+
+test('showcase: a tile picture is its cell of the group sprite', () => {
+  const showcase = require(path.join(SRC, 'showcase.js'));
+  const sp = { src: 's.webp', cols: 8, rows: 3, w: 240, h: 66 };
+  assert.match(showcase.thumbStyle(sp, 9), /background-size:800% 300%;background-position:14\.28\d*% 50%;aspect-ratio:240 \/ 66/);
+  assert.match(showcase.thumbStyle({ ...sp, cols: 1, rows: 1 }, 0), /background-position:0% 0%/);
+});

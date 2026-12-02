@@ -8,6 +8,8 @@ one worker per GPU, gradients averaged).
 ![Architecture at training time: target encoder, touch encoder, point transformer and actor](docs/figures/architecture.png)
 
 Report page (results and interactive architecture): https://claude.ai/artifact/EpoKr3C6nwHUPQXc3pWKA3
+Built by `python scripts/report.py` into `docs/report/build/`; a build prints its file count and refuses more than 480
+files, because the published artifact holds at most 512.
 
 ## Current state
 
@@ -15,21 +17,16 @@ _Updated after every change or finished experiment. Last update: 2026-12-02._
 
 ### Previous work done
 
-- **What:** Showcase of the final v10 policy (`ckpt/last.pt`, 500 M steps, blind, claw coupling, pinch starts,
-  relaxed clamp held 2 s at >= 10 cm under shake) on every object alone on the table, normal starts only
-  (`env.start.pregrasp.enabled=false`), 20 attempts per object with the mean action plus 20 sampled, clips, contact
-  sheets and cluttered scenes; plus the standard evaluation in 3-8-object scenes. New showcase cameras
-  (`render.showcase_views`): a hand camera and a close grasp camera that turn per frame so no arm link hides the hand,
-  and a wide side view. `--fail-clips-below` films failed attempts. Outputs in `runs/dev/v10/showcase/`, in the
-  Reports tab (v10 Showcase block).
-- **Why:** the user asked whether v10 grabs tightly and how it does on each object, including never-seen ones.
-- **Results** (measured): single object, mean action / sampled: training objects 351/800 = 43.9 % / 37.6 %,
-  held-out 137/320 = 42.8 % / 37.5 % (no generalisation gap). Only 62 % (train) and 61 % (held-out) of attempts ever
-  touch the lone object; once touched, 70 % / 71 % end in success. In 3-8-object scenes (normal starts) success is
-  90.0 % / 84.5 %: search for a lone, small object is the weak part. Worst: dice 0/20, fork 1/20, wrench 2/20,
-  master chef can 2/20, cracker box and spoon 3/20. The grasp is a thumb-pad against finger-pads clamp (strict pad
-  clamp in >= 92 % of hold steps for most objects); deepest hand-object contact 1-5 mm (marbles 9 mm); during every
-  hold the arm swings the hand ~0.8-1.0 m above the table, back over the robot base, palm up.
+- **What:** Report build under the artifact's 512-file limit. A showcase's clip posters are now one WebP sprite per
+  gallery group (cluttered scenes, training, held-out, failures; 400-px cells, 8 per row) shown with CSS
+  `background-position`, instead of one poster file per clip; the cluttered scenes joined the click-to-play gallery
+  (one shared player, `preload="none"`). v10's failed-attempt clips (`failures/<split>_<object>.mp4`) are a
+  "Failures" group, labelled as failed attempts. Every build prints its file count and refuses, before writing,
+  more than 480 files (`tacfind/report/page.py`, `MAX_FILES`).
+- **Why:** Publishing the page with the v10 showcase failed: "manifest exceeds 512 entries".
+- **Results** (measured): a showcase is 65-72 files instead of 122-128; the build is 408 files (53 MB) with the v5
+  and v10 showcases; sprites 12-119 kB. The v10 showcase results themselves (43.9 % / 42.8 % single-object lifts,
+  train / held-out) are in its Reports-tab block.
 
 ### Ongoing
 

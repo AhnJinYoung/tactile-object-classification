@@ -3,8 +3,9 @@ scenes and per-object clips written by `scripts/evaluate.py --showcase` (`tacfin
 
 The material is copied into the report store, `runs/reports/<version>/showcase/` (git-ignored), by
     python -m tacfind.report.showcase <version> <showcase dir>       (or scripts/milestone.py --showcase <dir>)
-and picked up by `tacfind.report.versions` whenever that folder exists. Clips are published as they are; a small WebP
-poster per clip (its middle frame, ffmpeg) and WebP contact sheets are made at build time into `showcase/derived/`.
+and picked up by `tacfind.report.versions` whenever that folder exists. Clips (also failures/<split>_<object>.mp4,
+failed attempts) are published as they are; one WebP sprite of posters (middle frames, ffmpeg) per gallery group and
+WebP contact sheets are made at build time into `showcase/derived/`.
 """
 
 import argparse
@@ -21,7 +22,7 @@ from tacfind.report.configs import REPO
 STORE = REPO / "runs" / "reports"
 SPLITS = {"train": "Training objects", "heldout": "Held-out objects (never seen in training)"}
 FORCE_LIMIT = 50.0  # N: the hand's maximum load; the real pad sensor reads up to 30 N
-POSTER_WIDTH = 480  # px
+SPRITE_WIDTH, SPRITE_COLS = 400, 8  # px per poster cell, cells per sprite row
 
 
 def import_showcase(src: Path, version: str, store: Path = STORE) -> Path:
@@ -35,23 +36,63 @@ def import_showcase(src: Path, version: str, store: Path = STORE) -> Path:
     return dest
 
 
-def frame(clip: Path, out: Path, width: int = POSTER_WIDTH) -> Path | None:
-    """WebP poster of `clip`: its middle frame scaled to `width` (kept when newer than the clip; None without
-    ffmpeg)."""
-    if out.is_file() and out.stat().st_mtime >= clip.stat().st_mtime:
-        return out
+def middle_frame(clip: Path, width: int) -> Image.Image | None:
+    """The middle frame of `clip` scaled to `width` px (None without ffmpeg or for an unreadable clip)."""
     if not shutil.which("ffmpeg"):
         return None
     probe = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(clip)],
                            capture_output=True, text=True)
-    mid = float(probe.stdout.strip() or 0) / 2
+    try:
+        mid = float(probe.stdout.strip()) / 2
+    except ValueError:
+        return None
     png = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{mid:.2f}", "-i", str(clip), "-frames:v", "1", "-vf",
                           f"scale={width}:-2", "-f", "image2pipe", "-vcodec", "png", "-"], capture_output=True)
-    if png.returncode or not png.stdout:
+    return Image.open(BytesIO(png.stdout)).convert("RGB") if png.returncode == 0 and png.stdout else None
+
+
+def sprite(clips: list[Path], out: Path, width: int = SPRITE_WIDTH, cols: int = SPRITE_COLS) -> dict | None:
+    """One WebP grid of the clips' middle frames, row-major, one `width`-px cell per clip (one file instead of a
+    poster per clip: the published artifact holds at most 512 files). Kept while newer than every clip and made
+    from the same clip list and cell size (`out`.json).
+
+    Returns:
+        {"cols", "rows", "w", "h"} of the grid (cell size in px), or None when no frame could be made.
+    """
+    meta, names = out.with_suffix(".json"), [c.name for c in clips]
+    if out.is_file() and meta.is_file() and out.stat().st_mtime >= max(c.stat().st_mtime for c in clips):
+        grid = json.loads(meta.read_text())
+        if grid.pop("clips") == names and grid["w"] == width and grid["cols"] == min(cols, len(clips)):
+            return grid
+    frames = [middle_frame(c, width) for c in clips]
+    if not any(frames):
         return None
+    h = max(f.height for f in frames if f)
+    grid = {"cols": min(cols, len(clips)), "rows": -(-len(clips) // cols), "w": width, "h": h}
+    sheet = Image.new("RGB", (grid["cols"] * width, grid["rows"] * h))
+    for i, f in enumerate(frames):
+        if f:
+            sheet.paste(f, ((i % grid["cols"]) * width, (i // grid["cols"]) * h))
     out.parent.mkdir(parents=True, exist_ok=True)
-    Image.open(BytesIO(png.stdout)).convert("RGB").save(out, "WEBP", quality=75)
-    return out
+    sheet.save(out, "WEBP", quality=72)
+    meta.write_text(json.dumps(grid | {"clips": names}))
+    return grid
+
+
+def gallery_group(title: str, key: str, items: list[tuple[str, str, str]], folder: Path, prefix: str,
+                  files: dict[str, Path]) -> dict | None:
+    """A gallery group of clips with one sprite of posters; `items` = [(clip path in `folder`, tile label, player
+    caption)], missing clips skipped; adds the published files to `files`. None when no clip exists."""
+    items = [i for i in items if i[0] and (folder / i[0]).is_file()]
+    if not items:
+        return None
+    files |= {f"{prefix}/{rel}": folder / rel for rel, _, _ in items}
+    out = folder / "derived" / f"sprite_{key}.webp"
+    grid = sprite([folder / rel for rel, _, _ in items], out)
+    if grid:
+        files[f"{prefix}/derived/{out.name}"] = out
+    return {"title": title, "sprite": {"src": f"{prefix}/derived/{out.name}", **grid} if grid else None,
+            "tiles": [{"clip": f"{prefix}/{rel}", "label": label, "caption": cap} for rel, label, cap in items]}
 
 
 def summary(objects: list[dict], label: str) -> list[str]:
@@ -72,7 +113,9 @@ def showcase_data(folder: Path, prefix: str) -> tuple[dict, dict[str, Path]] | N
     (e.g. reports/v5/showcase).
 
     Returns:
-        ({"summary", "forceLimit", "objects" (split order, worst first), "groups", "sheets", "clutter"},
+        ({"summary", "forceLimit", "objects" (split order, worst first), "sheets",
+          "groups": [{"title", "sprite" ({"src", "cols", "rows", "w", "h"} | None), "tiles": [{"clip", "label",
+          "caption"}]}] (cluttered scenes, training, held-out, failures)},
          {published path: source file}).
     """
     order = lambda p: (list(SPLITS) + [p.stem]).index(p.stem.removeprefix("results_"))  # noqa: E731 - train first
@@ -80,26 +123,12 @@ def showcase_data(folder: Path, prefix: str) -> tuple[dict, dict[str, Path]] | N
     if not results:
         return None
     files, derived = {}, folder / "derived"
-
-    def clip(rel: str | None) -> dict:
-        source = folder / (rel or "-")
-        if not rel or not source.is_file():
-            return {}
-        files[f"{prefix}/{rel}"] = source
-        poster = frame(source, derived / Path(rel).with_suffix(".webp"))
-        if poster:
-            files[f"{prefix}/derived/{Path(rel).with_suffix('.webp')}"] = poster
-        return {"clip": f"{prefix}/{rel}", "poster": f"{prefix}/derived/{Path(rel).with_suffix('.webp')}" if poster
-                else None}
-
     objects = [o for r in results for o in r["objects"]]
-    rows = []
-    for o in sorted(objects, key=lambda o: (list(SPLITS).index(o["split"]) if o["split"] in SPLITS else 9,
-                                            o["successes"] / max(o["attempts"], 1), o["object"])):
-        rows.append({"object": o["object"], "split": o["split"], "successes": o["successes"],
-                     "attempts": o["attempts"], "time": o.get("median_time_to_lift_s"),
-                     "force": o.get("peak_pad_force_n"), "depth": o.get("max_penetration_mm"),
-                     "outcome": o.get("clip_outcome"), **clip(o.get("clip", ""))})
+    rows = [{"object": o["object"], "split": o["split"], "successes": o["successes"], "attempts": o["attempts"],
+             "time": o.get("median_time_to_lift_s"), "force": o.get("peak_pad_force_n"),
+             "depth": o.get("max_penetration_mm"), "outcome": o.get("clip_outcome"), "clip": o.get("clip")}
+            for o in sorted(objects, key=lambda o: (list(SPLITS).index(o["split"]) if o["split"] in SPLITS else 9,
+                                                    o["successes"] / max(o["attempts"], 1), o["object"]))]
     sheets = []
     for split, title in SPLITS.items():
         png = folder / f"contact_sheet_{split}.png"
@@ -110,15 +139,27 @@ def showcase_data(folder: Path, prefix: str) -> tuple[dict, dict[str, Path]] | N
                 Image.open(png).convert("RGB").save(out, "WEBP", quality=80)
             files[f"{prefix}/derived/{out.name}"] = out
             sheets.append({"src": f"{prefix}/derived/{out.name}", "title": title})
-    clutter = [{"title": f"Cluttered scene {c['scene']} ({SPLITS.get(c['split'], c['split']).split(' (')[0].lower()}): {c['lifts']} lifts in "
-                         f"{c['episodes_finished']} finished episodes",
-                **clip(f"clutter/clutter_{c['split']}_{c['scene']}.mp4")}
-               for r in results for c in r.get("clutter", [])]
-    groups = [{"title": t, "objects": sorted((r for r in rows if r["split"] == s and r.get("clip")),
-                                             key=lambda r: r["object"])} for s, t in SPLITS.items()]
-    return {"summary": summary(objects, results[0].get("label", "")), "forceLimit": FORCE_LIMIT, "objects": rows,
-            "groups": [g for g in groups if g["objects"]], "sheets": sheets,
-            "clutter": [c for c in clutter if c.get("clip")]}, files
+    split_name = lambda s: SPLITS.get(s, s).split(" (")[0].lower()  # noqa: E731
+    name, lifts = (lambda o: o.replace("_", " ")), (lambda r: f"{r['successes']}/{r['attempts']}")  # noqa: E731
+    clutter = [(f"clutter/clutter_{c['split']}_{c['scene']}.mp4", f"scene {c['scene']} ({split_name(c['split'])})",
+                f"Cluttered scene {c['scene']} ({split_name(c['split'])}): {c['lifts']} lifts in "
+                f"{c['episodes_finished']} finished episodes.") for r in results for c in r.get("clutter", [])]
+    groups = [gallery_group("Cluttered scenes", "clutter", clutter, folder, prefix, files)]
+    for split, title in SPLITS.items():
+        items = [(r["clip"], f"{name(r['object'])} · {lifts(r)}", f"{name(r['object'])} ({split_name(split)}): "
+                  f"{lifts(r)} lifts; this clip: {(r['outcome'] or 'n/a').lower()}.")
+                 for r in sorted(rows, key=lambda r: r["object"]) if r["split"] == split]
+        groups.append(gallery_group(title, split, items, folder, prefix, files))
+    by_key = {f"{r['split']}_{r['object']}": r for r in rows}
+    fails = [(f"failures/{p.name}", f"{name(by_key[p.stem]['object'])} · {lifts(by_key[p.stem])}",
+              f"{name(by_key[p.stem]['object'])} ({split_name(by_key[p.stem]['split'])}): a failed attempt; "
+              f"{lifts(by_key[p.stem])} lifts overall.")
+             for p in sorted((folder / "failures").glob("*.mp4")) if p.stem in by_key]
+    groups.append(gallery_group("Failures (failed attempts of weak objects)", "failures", fails, folder, prefix,
+                                files))
+    return {"summary": summary(objects, results[0].get("label", "")), "forceLimit": FORCE_LIMIT,
+            "objects": [{k: v for k, v in r.items() if k != "clip"} for r in rows], "sheets": sheets,
+            "groups": [g for g in groups if g]}, files
 
 
 if __name__ == "__main__":

@@ -315,6 +315,8 @@ def test_showcase_summary_table_and_grouping(tmp_path):
     src = tmp_path / "showcase"
     (src / "train").mkdir(parents=True)
     (src / "train" / "apple.mp4").write_bytes(b"not a video")  # no poster can be made: the tile shows text only
+    (src / "failures").mkdir()
+    (src / "failures" / "train_plum.mp4").write_bytes(b"not a video")
     obj = lambda name, split, ok, clip: {"object": name, "split": split, "attempts": 20, "successes": ok,  # noqa: E731
                                          "median_time_to_lift_s": 1.5, "peak_pad_force_n": 60.0,
                                          "max_penetration_mm": 2.0, "clip": clip, "clip_outcome": "SUCCESS"}
@@ -327,7 +329,35 @@ def test_showcase_summary_table_and_grouping(tmp_path):
     assert data["summary"][0] == ("Lift success, fake (mean action): training objects 23/40 (57.5 %, 2 objects); "
                                   "held-out objects 20/20 (100.0 %, 1 objects).")
     assert [o["object"] for o in data["objects"]] == ["plum", "apple", "pear"]  # train first, worst first
-    assert [(g["title"], [o["object"] for o in g["objects"]]) for g in data["groups"]] == [
-        ("Training objects", ["apple"])]
-    assert files == {"reports/v9/showcase/train/apple.mp4": folder / "train" / "apple.mp4"}
+    assert [(g["title"], [t["label"] for t in g["tiles"]], g["sprite"]) for g in data["groups"]] == [
+        ("Training objects", ["apple · 18/20"], None),
+        ("Failures (failed attempts of weak objects)", ["plum · 5/20"], None)]
+    assert data["groups"][1]["tiles"][0]["caption"] == "plum (training objects): a failed attempt; 5/20 lifts overall."
+    assert files == {"reports/v9/showcase/train/apple.mp4": folder / "train" / "apple.mp4",
+                     "reports/v9/showcase/failures/train_plum.mp4": folder / "failures" / "train_plum.mp4"}
     assert showcase_data(tmp_path / "missing", "x") is None
+
+
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="ffmpeg not installed")
+def test_poster_sprite_has_one_cell_per_clip(tmp_path):
+    """Three tiny clips -> one sprite, 2 columns x 2 rows of 48-px cells, cached on the second call."""
+    from PIL import Image
+
+    from tacfind.report.showcase import sprite
+
+    clips = []
+    for i in range(3):
+        clips.append(tmp_path / f"c{i}.mp4")
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=c=red:s=96x32:d=1", "-y", str(clips[-1])],
+                       check=True)
+    grid = sprite(clips, tmp_path / "s.webp", width=48, cols=2)
+    assert grid == {"cols": 2, "rows": 2, "w": 48, "h": 16}
+    assert Image.open(tmp_path / "s.webp").size == (96, 32) and sprite(clips, tmp_path / "s.webp", 48, 2) == grid
+
+
+def test_build_refuses_too_many_files(tmp_path):
+    (tmp_path / "runs" / "dev").mkdir(parents=True)
+    (tmp_path / "runs" / "dev" / "table_sanity.mp4").write_bytes(b"video")
+    with pytest.raises(SystemExit, match="more than 1"):
+        build(tmp_path / "runs", tmp_path / "build", tmp_path / "notes.yaml", max_files=1)
+    assert not (tmp_path / "build").exists()

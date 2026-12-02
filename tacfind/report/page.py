@@ -19,6 +19,7 @@ SCRIPTS = ("symbols.js", "compose.js", "charts.js", "diagram.js", "scene.js", "r
 ROBOT_FRAME = "table_sanity_150.png"  # a rendered frame of our scene: arm, hand and objects on the table
 ENV_VIDEO = "table_sanity.mp4"  # scripted explorer, no learning (environment check)
 YCB_FILE = REPO / "tacfind" / "envs" / "ycb.py"
+MAX_FILES = 480  # files a build may hold in all: the published artifact takes at most 512
 GALLERY = "objects"  # runs/dev/objects/: written by tacfind/report/gallery.py (scripts/report.py --objects)
 
 
@@ -91,25 +92,32 @@ def render_html(data: dict, src: Path = SRC) -> str:
 
 
 def build(runs_dir: Path, out_dir: Path, notes_path: Path, configs: Path = CONFIGS,
-          versions: Path = VERSIONS) -> tuple[Path, dict, dict]:
+          versions: Path = VERSIONS, max_files: int = MAX_FILES) -> tuple[Path, dict, dict]:
     """Write out_dir/index.html and copy the side files next to it (videos/, objects/ hold images, reports/ figures
-    and videos of the run versions listed in `versions`, fetched into runs_dir/reports/).
+    and videos of the run versions listed in `versions`, fetched into runs_dir/reports/). Refuses, before writing
+    anything, a page with more than `max_files` files in all (the published artifact holds at most 512).
 
     Returns:
         (page path, page data, {published path: copied file}).
     """
     data = page_data(runs_dir, notes_path, configs)
     data["reports"], report_files = collect_versions(versions, runs_dir / "reports")
+    side = {rel: src for rel, src in {**videos_to_copy(data, runs_dir), **gallery_files(data, runs_dir),
+                                      **report_files}.items() if src.is_file()}
+    if len(side) + 1 > max_files:
+        raise SystemExit(f"report build refused: {len(side) + 1} files (page + side files) is more than {max_files}; "
+                         "the published artifact holds at most 512. Use fewer side files (e.g. sprites, fewer clips).")
     out_dir.mkdir(parents=True, exist_ok=True)
-    for side in ("videos", GALLERY, "reports"):
-        if (out_dir / side).is_dir():
-            shutil.rmtree(out_dir / side)
+    for folder in ("videos", GALLERY, "reports"):
+        if (out_dir / folder).is_dir():
+            shutil.rmtree(out_dir / folder)
     copied = {}
-    for rel, source in {**videos_to_copy(data, runs_dir), **gallery_files(data, runs_dir), **report_files}.items():
-        if source.is_file():
-            (out_dir / rel).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(source, out_dir / rel)
-            copied[rel] = out_dir / rel
+    for rel, source in side.items():
+        (out_dir / rel).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source, out_dir / rel)
+        copied[rel] = out_dir / rel
     page = out_dir / "index.html"
     page.write_text(render_html(data))
+    total = sum(1 for f in out_dir.rglob("*") if f.is_file())
+    print(f"report build: {total} files under {out_dir.name}/ (limit {max_files}; the artifact holds at most 512)")
     return page, data, copied

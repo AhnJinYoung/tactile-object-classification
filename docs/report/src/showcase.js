@@ -1,6 +1,7 @@
 // Showcase block of a version's report (Reports tab), from tacfind/report/showcase.py: summary, per-object outcome
-// table (worst first within each split), contact sheets, cluttered scenes, and the per-object clips. One shared player
-// loads a clip only when its tile is chosen, so the page stays light; tiles are buttons with a small poster image.
+// table (worst first within each split), contact sheets, and the clips (cluttered scenes, training, held-out, failed
+// attempts). One shared player loads a clip only when its tile is chosen, so the page stays light; tiles are buttons
+// whose picture is a cell of one poster sprite per group.
 (function (root) {
   'use strict';
   const doc = root.document;
@@ -38,24 +39,31 @@
     const video = h('video', { id: 'showcase-player', controls: '', loop: '', muted: '', playsinline: '', preload: 'none' });
     const caption = h('figcaption', { 'aria-live': 'polite' }, 'Choose an object below to load its clip.');
     const tiles = [];
-    const show = (o, play) => {
-      video.src = o.clip;
-      if (o.poster) video.poster = o.poster; else video.removeAttribute('poster');
-      caption.textContent = `${name(o.object)} (${o.split}): ${lifts(o)} lifts; this clip: ${(o.outcome || 'n/a').toLowerCase()}.`;
-      for (const t of tiles) t.setAttribute('aria-pressed', String(t.dataset.clip === o.clip));
+    const show = (t, play) => {
+      video.src = t.clip;
+      caption.textContent = t.caption;
+      for (const b of tiles) b.setAttribute('aria-pressed', String(b.dataset.clip === t.clip));
       if (play) video.play().catch(() => {});
     };
     const groups = sc.groups.map((g) => h('div', {}, h('h5', {}, g.title), h('div', { class: 'sc-tiles' },
-      g.objects.map((o) => {
-        const t = h('button', { type: 'button', class: 'sc-tile', 'data-clip': o.clip, 'aria-pressed': 'false',
-          onclick: () => show(o, true) }, o.poster ? h('img', { src: o.poster, alt: '', loading: 'lazy' }) : null,
-        h('span', {}, `${name(o.object)} · ${lifts(o)}`));
-        tiles.push(t);
-        return t;
+      g.tiles.map((t, i) => {
+        const pic = g.sprite ? h('span', { class: 'sc-thumb', style: thumbStyle(g.sprite, i) }) : null;
+        const b = h('button', { type: 'button', class: 'sc-tile', 'data-clip': t.clip, 'aria-pressed': 'false',
+          onclick: () => show(t, true) }, pic, h('span', {}, t.label));
+        tiles.push(b);
+        return b;
       }))));
-    const first = sc.groups[0] && sc.groups[0].objects[0];
+    const first = sc.groups[0] && sc.groups[0].tiles[0];
     if (first) show(first, false);  // preload="none": nothing is downloaded until play
     return [h('figure', { class: 'plot-video sc-player' }, video, caption), ...groups];
+  }
+
+  /** CSS of tile `i`'s picture: its cell of the group's poster sprite (one image per group, not one per clip). */
+  function thumbStyle(sp, i) {
+    const col = i % sp.cols, row = Math.floor(i / sp.cols);
+    const pos = (k, n) => (n > 1 ? (100 * k) / (n - 1) : 0);
+    return `background-image:url("${sp.src}");background-size:${sp.cols * 100}% ${sp.rows * 100}%;`
+      + `background-position:${pos(col, sp.cols)}% ${pos(row, sp.rows)}%;aspect-ratio:${sp.w} / ${sp.h}`;
   }
 
   function render(sc) {
@@ -66,16 +74,11 @@
       parts.push(h('h5', {}, `Contact sheet: ${s.title.toLowerCase()}`), h('figure', { class: 'plot' },
         h('img', { src: s.src, alt: `Contact sheet of the hand view at the lift, ${s.title.toLowerCase()}`, loading: 'lazy' })));
     }
-    if (sc.clutter.length) {
-      parts.push(h('h5', {}, 'Cluttered scenes'), h('div', { class: 'videos' }, sc.clutter.map((c) => h('figure', {},
-        h('video', { src: c.clip, poster: c.poster || '', controls: '', muted: '', playsinline: '', preload: 'none' }),
-        h('figcaption', {}, c.title)))));
-    }
-    if (sc.groups.length) parts.push(h('h5', {}, 'Per-object clips'), ...gallery(sc));
+    if (sc.groups.length) parts.push(h('h5', {}, 'Clips (choose one to play it)'), ...gallery(sc));
     return h('section', { class: 'showcase', 'aria-label': 'Showcase' }, parts);
   }
 
   root.TF = root.TF || {};
-  root.TF.showcase = { render, forceText };
+  root.TF.showcase = { render, forceText, thumbStyle };
   if (typeof module === 'object' && module.exports) module.exports = root.TF.showcase;
 })(typeof window !== 'undefined' ? window : globalThis);
