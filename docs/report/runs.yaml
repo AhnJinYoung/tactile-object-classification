@@ -168,16 +168,16 @@
   date: 2026-12-02
   run: 20261202-175255_v13_perception_points
   hf: napalna/tactile-v13-perception-points
-  status: running
+  status: done
   model: "hulls and rendering fixed; stiff contacts"
   changes: "Stage 1 of the perception training: the frozen v12 policy (1 B steps) drives the hand; the target encoder and the touch side of the point transformer learn with the contrastive and uniformity losses (100 M env steps), then the confidence block learns against the coverage label (50 M). Touch side: the contact point cloud. Held-out objects are probed every 10 iterations. Commit 7bf3a93."
-  outcome: "Running (2 H100, 4096 worlds each). Pilot, 7.9 M steps: top-1 among the scene's objects 0.42 -> 0.73 on training objects, 0.44 -> 0.74 held-out (chance about 0.33)."
+  outcome: "Finished 150 M env steps (2 H100). Top-1 among the scene's objects 0.86 on training objects, 0.78 held-out (chance about 0.33); among the library 0.49 of 40 / 0.39 of 16. Confidence AUROC target vs distractor 0.92 training, 0.85 held-out."
 - version: v14
   name: "perception, latent touch"
   date: 2026-12-02
   run: 20261202-175255_v14_perception_latent
   hf: napalna/tactile-v14-perception-latent
-  status: running
+  status: done
   model: "hulls and rendering fixed; stiff contacts"
   changes: "As v13, but the touch side of the point transformer reads the frozen v12 touch embedding z_touch split into tokens (the variant drawn in the architecture figure). Commit 7bf3a93."
-  outcome: "Running (2 H100, 4096 worlds each). Pilot, 7.9 M steps: top-1 among the scene's objects 0.51 -> 0.82 on training objects, 0.43 -> 0.81 held-out (chance about 0.33)."
+  outcome: "Finished 150 M env steps (2 H100). Top-1 among the scene's objects 0.90 on training objects, 0.80 held-out (chance about 0.33); among the library 0.55 of 40 / 0.41 of 16. Confidence AUROC target vs distractor 0.93 training, 0.86 held-out."
