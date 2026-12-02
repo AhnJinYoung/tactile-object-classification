@@ -16,6 +16,7 @@ from tacfind.envs.bin_env import BinEnv
 from tacfind.envs.scene import FINGERS, HAND
 
 TARGET_RGBA = (0.2, 0.9, 0.3, 0.25)
+TURNS = (0.0, 40.0, -40.0, 80.0, -80.0, 120.0, -120.0, 160.0, -160.0)  # deg, tried in order by `face: arm` views
 
 
 class WorldRenderer:
@@ -27,7 +28,9 @@ class WorldRenderer:
         views: names of the views in the config node `render.<group>` tiled left to right (each `render.view_size`);
             None = the single config `render.camera` at the full buffer size. A view may `track` the tcp or the pinch
             point (midway between the thumb pad and the index / middle pads) and, with `face: arm`, take its azimuth
-            relative to looking at the hand towards the forearm, so the arm stays behind the hand.
+            relative to looking at the hand towards the forearm, turned per frame by the first of `TURNS` whose lines
+            of sight are clear (rays from the camera to the tracked point, the five pads and, tracking the tcp, the palm meet no arm link); the
+            turn in use is kept while it stays clear, so the camera does not flicker.
         group: the render node holding the views ("views": training videos; "showcase_views").
     """
 
@@ -40,6 +43,11 @@ class WorldRenderer:
         m = self.model
         self.pads = [m.geom(f"{HAND}right_{f}_elastomer").id for f in FINGERS]
         self.elbow = next(b for b in range(m.nbody) if m.body(b).name.endswith("forearm_link"))
+        self.palm = m.body(f"{HAND}right_hand_C_MC").id
+        names = [m.body(int(b)).name for b in m.geom_bodyid]
+        self.arm_geom = np.array([b > 0 and not n.startswith(("obj", HAND, "table")) for b, n in
+                                  zip(m.geom_bodyid, names)])  # UR10e links (and the base mount)
+        self.turn, self.world = {}, None  # view name -> azimuth turn in use (deg), for the world rendered last
         w, h = rc.view_size if views else (rc.width, rc.height)
         self.renderer = mujoco.Renderer(self.model, h, w)
         self.cam = mujoco.MjvCamera()
@@ -57,16 +65,36 @@ class WorldRenderer:
         anchor = {"tcp": st["tcp"], "pinch": (pads[0] + pads[1:3].mean(0)) / 2}
         to_arm = d.xpos[self.elbow, :2] - anchor["tcp"][:2]  # camera on the far side: the forearm behind the hand
         facing = np.degrees(np.arctan2(to_arm[1], to_arm[0]))
+        if i != self.world:
+            self.turn, self.world = {}, i
         for name, v in self.views:
             self.cam.lookat[:] = np.asarray(v.lookat) + anchor.get(getattr(v, "track", None), 0.0)
-            self.cam.distance, self.cam.elevation = v.distance, v.elevation
-            self.cam.azimuth = v.azimuth + (facing if getattr(v, "face", None) == "arm" else 0.0)
+            self.cam.distance, self.cam.elevation, self.cam.azimuth = v.distance, v.elevation, v.azimuth
+            if getattr(v, "face", None) == "arm":
+                az = v.azimuth + facing
+                turns = ([self.turn[name]] if name in self.turn else []) + list(TURNS)
+                look = self.cam.lookat.copy()
+                points = [look, *pads] + [d.xpos[self.palm]] * (getattr(v, "track", None) == "tcp")
+                self.turn[name] = next((t for t in turns if self._clear(look, points, az + t, v)), 0.0)
+                self.cam.azimuth = az + self.turn[name]
             self.renderer.update_scene(d, self.cam)
             self._marks(d, st)
             img = Image.fromarray(self.renderer.render())
             ImageDraw.Draw(img).text((img.width - 8 - 6 * len(name), 6), name, fill=(255, 255, 255))
             tiles.append(np.asarray(img))
         return np.concatenate(tiles, 1)
+
+    def _clear(self, lookat: np.ndarray, points: list, azimuth: float, v) -> bool:
+        """No arm link between a camera of view `v` at `azimuth` (deg) around `lookat` and any of `points`."""
+        a, e = np.radians(azimuth), np.radians(v.elevation)
+        eye = lookat - v.distance * np.array([np.cos(e) * np.cos(a), np.cos(e) * np.sin(a), np.sin(e)])  # MuJoCo
+        geom = np.zeros(1, np.int32)
+        for p in points:
+            ray = p - eye
+            hit = mujoco.mj_ray(self.model, self.data, eye, ray / np.linalg.norm(ray), None, 1, -1, geom)
+            if 0 <= hit < np.linalg.norm(ray) and self.arm_geom[geom[0]]:
+                return False
+        return True
 
     def _marks(self, d: mujoco.MjData, st: dict) -> None:
         """Target sphere (find task) and contact dots, added to the scene of the current view."""
