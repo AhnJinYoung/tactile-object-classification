@@ -162,6 +162,12 @@ def rates(s: dict) -> dict:
         out |= {f"rollout/{k[3:]}": v / n for k, v in s.items() if k.startswith("ep/")}  # per finished episode
         out |= {f"rollout/{k[2:]}": v / steps for k, v in s.items() if k.startswith("m/")}  # physical validity
         out["rollout/grab_frac"] = s["grab"] / steps
+    if "c/first_touch" in s:  # event counts of the collect task (collect.py `_counts`)
+        out |= {"rollout/time_to_first_touch": s["c/first_touch_s"] / s["c/first_touch"],
+                "rollout/first_touch_within_5s": s["c/first_touch_5s"] / n,
+                "rollout/clamp_frac": s["c/lift_clamped"] / s["c/lift_steps"],
+                "rollout/hold_survived": s["c/hold_done"] / s["c/hold_start"],
+                "rollout/drop_rate": s["c/hold_drop"] / s["c/hold_start"]}
     return out
 
 

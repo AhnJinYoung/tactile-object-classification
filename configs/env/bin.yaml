@@ -170,6 +170,19 @@ collect:                       # task collect: per-step weights, sense < lift < 
   lift_shape: linear           # lift reward x min(h / lift_height, 1) (linear) or its square root (sqrt)
   carried_steps: 2             # control steps a carried object must stay carried (debounce of one-step bounces)
   carried_clearance: 0.003     # m: lowest point above the table (above the ~0.5 mm resting noise)
+  clamp:                       # tight grasp (envs/clamp.py): fingertip pads from opposing sides
+    enabled: false             # off: the lift and the success ignore how the object is held
+    angle: 120.0               # deg: least angle between the two pads' outward object normals
+    thumb: true                # one of the two pads is the thumb's (adjacent fingers' pads face the same way)
+    q_low: 0.15                # lift reward factor of a carried object that is not pad-clamped (1.0 when clamped)
+    w_step: 0.0                # per step while an object is pad-clamped but not carried (on the table) ...
+    budget: 1.0                # ... for at most this many s per episode
+    success: true              # the success hold also needs the clamp
+  shake:                       # force pulses on a carried object during the hold (envs/clamp.py)
+    enabled: false
+    scale: [0.5, 1.5]          # pulse magnitude, x the object's weight (uniform)
+    period: 0.2                # s between pulses; each pulse lasts one control step (0.05 s)
+    min_height: 0.05           # m: only objects carried at least this high are shaken
   # options (null / 0 = off: the terms above unchanged); see envs/collect.py
   sense_budget: null           # s of paid pad contact per episode
   w_multi: 0.0                 # >= 2 pads on one object (ladder, higher rung only, not with grab)

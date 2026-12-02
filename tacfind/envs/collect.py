@@ -39,6 +39,7 @@ value, like the time-out), so ending an episode early by succeeding never costs 
 
 import torch
 
+from tacfind.envs.clamp import Shake, pad_clamp
 from tacfind.envs.grab import Grab
 from tacfind.envs.novelty import Novelty
 
@@ -62,7 +63,12 @@ class CollectTask:
         steps = lambda sec: None if sec is None else max(1, round(sec / dt))  # noqa: E731
         self.sense_cap = steps(getattr(c, "sense_budget", None))
         self.ladder_cap = steps(getattr(c, "ladder_budget", None))
-        self.paid = {k: z(env.n) for k in ("sense", "multi", "oppose")}  # steps paid this episode (the budgets)
+        self.paid = {k: z(env.n) for k in ("sense", "multi", "oppose", "clamp")}  # steps paid this episode (budgets)
+        cl, sh = getattr(c, "clamp", None), getattr(c, "shake", None)
+        self.clamp = cl if cl is not None and cl.enabled else None  # tight grasp (clamp.py); off: old behaviour
+        self.clamp_cap = steps(cl.budget) if self.clamp else None
+        self.shake = Shake(env, sh) if sh is not None and sh.enabled else None
+        self.dt, self.touched = dt, torch.zeros(env.n, dtype=torch.bool, device=env.device)  # first-touch metric
         self.novel = getattr(c, "sense_mode", "per_step") == "novel"
         self.novelty = Novelty(env)
         self.obj_episodes, self.obj_success = z(len(env.clouds)), z(len(env.clouds))  # per library object, see `count`
@@ -77,6 +83,9 @@ class CollectTask:
     def reset(self, mask: torch.Tensor) -> None:
         """Clear the counters of the worlds in `mask` (N,) at their episode start."""
         self.grab.reset(mask)
+        self.touched &= ~mask
+        if self.shake:
+            self.env.xfrc_shake.mul_((~mask)[:, None, None])
         self.hold = torch.where(mask[:, None], 0, self.hold)
         for k, v in self.paid.items():
             self.paid[k] = torch.where(mask, 0, v)
@@ -108,7 +117,12 @@ class CollectTask:
         up = held  # (N, K) what the lift reward and the success count
         if getattr(c, "lift_mode", "held") == "carried":
             up = (self.grab.count["carried"] >= c.carried_steps) & (h > c.carried_clearance) & env.slot_valid
-        self.hold = torch.where(up & (h >= c.lift_height), self.hold + 1, 0)
+        cl = self.clamp
+        clamp = pad_clamp(touch, r.get("normal_base", torch.zeros(*touch.shape[:2], 3, device=h.device)), cl.angle if cl else 120.0, cl.thumb if cl else True) & \
+            env.slot_valid  # (N, K), logged in every run
+        q = torch.where(clamp, 1.0, cl.q_low) if cl else torch.ones_like(h)  # lift quality of each object
+        hold_prev = self.hold
+        self.hold = torch.where(up & (h >= c.lift_height) & (clamp if cl and cl.success else True), self.hold + 1, 0)
         done_k = self.hold >= self.hold_steps
         success = done_k.any(1)
         sense = touch.any(2).any(1)  # an object, not the table (pads may feel it: `tactile_table`)
@@ -116,7 +130,7 @@ class CollectTask:
         per_step = 0.0 if self.novel else c.w_sense  # novel mode: pay new points / objects instead (below)
         terms = {"r/sense": per_step * self._budget("sense", sense, self.sense_cap).float(),
                  "r/grab": c.w_grab * held.any(1).float(),
-                 "r/lift": c.w_lift * (self._shape((h / c.lift_height).clamp(0, 1)) * up).amax(1),
+                 "r/lift": c.w_lift * (self._shape((h / c.lift_height).clamp(0, 1)) * up * q).amax(1),
                  "r/action_rate": self.w_rate * (action - prev_action).square().mean(1)}
         if getattr(c, "w_multi", 0.0) or getattr(c, "w_oppose", 0.0):  # the ladder: higher rung only, never with grab
             oppose = (touch[:, 0] & touch[:, 1:].any(1) & env.slot_valid).any(1) & ~held.any(1)
@@ -128,6 +142,8 @@ class CollectTask:
             terms["r/new_object"] = c.w_new_object * nov["new_objects"].float()
         if getattr(c, "w_new_cell", 0.0):
             terms["r/new_cell"] = c.w_new_cell * nov["new_cells"].float()
+        if cl and cl.w_step:  # a reachable step toward the clamp: on the table, at most `budget` s per episode
+            terms["r/clamp"] = cl.w_step * self._budget("clamp", (clamp & ~up).any(1), self.clamp_cap).float()
         if getattr(c, "w_success", 0.0):
             terms["r/success"] = c.w_success * success.float()
         reach = {}
@@ -151,7 +167,23 @@ class CollectTask:
         flags = {"terminal": terminal, "sense": sense, "grab": held.any(1), "success": success, "lifted": lifted}
         metrics |= {f"m/held_{m}_frac": v.any(1).float() for m, v in modes.items()}  # every mode, for comparison
         metrics["m/lifted_frac"] = up.any(1).float()
-        return reward, done, terms | episode | metrics | reach | flags
+        shake = self.shake(up, h) if self.shake else torch.zeros_like(reward)
+        counts = self._counts(sense, up, clamp, hold_prev, done_k)
+        show = {"q": (q * up).amax(1), "clamp": clamp.any(1), "hold_s": self.hold.amax(1) * self.dt, "shake_n": shake}
+        return reward, done, terms | episode | metrics | reach | flags | counts | show
+
+    def _counts(self, sense: torch.Tensor, up: torch.Tensor, clamp: torch.Tensor, hold_prev: torch.Tensor,
+                done_k: torch.Tensor) -> dict:
+        """Event counts per world ("c/...", summed over the rollout; ratios in `logger.rates`): first touches and their
+        time (s), first touches within 5 s, lifted steps and those clamped, holds started, held to the end, lost."""
+        env, first = self.env, sense & ~self.touched
+        self.touched |= sense
+        t = env.t.float() * self.dt
+        broken = (hold_prev > 0) & (self.hold == 0) & ~done_k  # the hold condition broke before hold_time: a drop
+        return {"c/first_touch": first.float(), "c/first_touch_s": t * first, "c/first_touch_5s": (first & (t <= 5.0))
+                .float(), "c/lift_steps": up.any(1).float(), "c/lift_clamped": (up & clamp).any(1).float(),
+                "c/hold_start": ((hold_prev == 0) & (self.hold == 1)).sum(1).float(),
+                "c/hold_done": done_k.any(1).float(), "c/hold_drop": broken.sum(1).float()}
 
     def _shape(self, frac: torch.Tensor) -> torch.Tensor:
         """Lift reward shape of the height fraction in [0, 1] (`lift_shape`: linear | sqrt)."""

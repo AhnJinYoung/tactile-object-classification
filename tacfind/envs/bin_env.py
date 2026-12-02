@@ -112,6 +112,7 @@ class BinEnv:
         self.target_z, self.last_touch = z(), z(self.clouds.shape[1], dt=torch.long)
         self.override_mask, self.override_action = z(dt=torch.bool), z(N_ARM + N_HAND)
         self.xfrc_park, self.xfrc_extra = z(self.mjm.nbody, 6), z(self.mjm.nbody, 6)  # parking + `perturb` wrenches
+        self.xfrc_shake = z(self.mjm.nbody, 6)  # collect task: shake pulses on carried objects (clamp.py)
         self.randomizer = Randomizer(self)
         self.geometry = ObjectGeometry(self)  # object boxes: teacher input (`actor_priv`) and the reach reward
         mem = getattr(cfg, "memory", None)
@@ -220,7 +221,7 @@ class BinEnv:
             self.q_target[:, :N_ARM] = torch.clamp(self.q_target[:, :N_ARM], q[:, :N_ARM] - lead, q[:, :N_ARM] + lead)
             self.arm_limited = over[:, 0]
         self.sim.set_ctrl(self.q_target)
-        self.sim.set_xfrc(self.xfrc_park + self.xfrc_extra)
+        self.sim.set_xfrc(self.xfrc_park + self.xfrc_extra + self.xfrc_shake)
         self.sim.step(self.cfg.substeps)
         self.sim.forward()  # contacts at the post-step state, as the reset path's forward: labels match the obs
         self.t += 1

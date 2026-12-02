@@ -1,0 +1,31 @@
+# @package _global_
+# v8: the tight grab. v6's plain blind network and task (touch and lift any object), initialised from v6's final
+# weights so the search skill is kept, with the reward asking HOW the object is held: the lift pays fully only for
+# a fingertip-pad clamp with the thumb opposing a finger (else 0.15 of it), a budgeted step reward for clamping on
+# the table, and success needs the clamp held 2 s at 10 cm through random force pulses (envs/clamp.py). Pad forces
+# above 30 N (links above 50 N) cost, and the observed pad force saturates at 30 N like the real sensor.
+defaults:
+  - override /policy: blind
+  - override /train: collector
+name: blind_clamp_lift
+version: v8
+description: v8 blind clamp - v6 weights, lift x quality (pad clamp with thumb 1.0, else 0.15), 2 s shaken hold.
+init_from: runs/20261201-035601_v6_blind_touch_lift/ckpt/last.pt   # v6 final weights (relative to the repository)
+policy: {init_log_std: -1.0, reset_log_std: -1.0}   # v6 ended at std 0.64: that noise shakes grasps apart
+env:
+  task: collect
+  start: {random: true}
+  contact: stiff
+  arm_force_limit: 40.0
+  stagger_start: true
+  pad_force_clip: 30.0
+  render: {field: {enabled: false}}
+  collect: {sense_mode: novel, w_new_point: 0.03, w_new_object: 0.2, w_new_cell: 0.0, w_grab: 0.0, w_lift: 5.0,
+            lift_mode: carried, lift_shape: sqrt, carried_steps: 2, carried_clearance: 0.003, lift_height: 0.10,
+            hold_time: 2.0, w_success: 0.0, w_reach: 0.0, w_overforce: -0.02, pad_force_limit: 30.0,
+            link_force_limit: 50.0,
+            clamp: {enabled: true, angle: 120.0, thumb: true, q_low: 0.15, w_step: 0.3, budget: 1.0, success: true},
+            shake: {enabled: true, scale: [0.5, 1.5], period: 0.2, min_height: 0.05}}
+viz_every: 24
+ckpt_every: 96
+ckpt_latest_every: 10

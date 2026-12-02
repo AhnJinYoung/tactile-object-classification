@@ -69,8 +69,11 @@ class Trainer:
         self.resumed = load_resume(cfg.resume, self.dev) if cfg.resume else None  # pause / resume, checkpoint.py
         if self.resumed:
             self.model.load_state_dict(self.resumed["model"])
-        elif cfg.init_from:
+        elif cfg.init_from:  # all weights (policy, touch encoder, ...); the optimiser starts fresh in run_stage
             self.model.load_state_dict(load_checkpoint(cfg.init_from, self.dev)["model"])
+            if cfg.policy.get("reset_log_std") is not None:  # a fresh, smaller action noise for the new task
+                with torch.no_grad():
+                    self.model.policy.log_std.fill_(cfg.policy.reset_log_std)
         if self.world > 1:
             dist.broadcast_module(self.model)
         # contrastive library = this split's objects only: held-out shapes are never seen in training
@@ -194,7 +197,7 @@ class Trainer:
     def _log(self, stage: Stage, it: int, roll: dict, upd: dict, t_roll: float, t_iter: float) -> None:
         """Metrics of the iteration over all workers (rollout sums added, means and losses averaged); rank 0 writes."""
         counts = ("episodes", "ret", "ret2", "success", "wrong", "len", "bad")  # summed over workers; others averaged
-        summed = lambda k: k in counts or k.startswith("ep/")  # noqa: E731
+        summed = lambda k: k in counts or k.startswith(("ep/", "c/"))  # noqa: E731
         roll = dist.reduce_dict({k: v for k, v in roll.items() if summed(k)}, self.world, False) | dist.reduce_dict(
             {k: v for k, v in roll.items() if not summed(k)}, self.world, True)
         scalars = rates(roll) | dist.reduce_dict(upd, self.world, True) | {"sim/bad_worlds": roll["bad"]}
@@ -297,7 +300,7 @@ class Trainer:
                 s[k] = s.get(k, 0.0) + info[k].float().mean()
             for k in [k for k in info if k.startswith("m/")]:  # physical validity, per step
                 s[k] = s.get(k, 0.0) + info[k].float().mean()
-            for k in [k for k in info if k.startswith("ep/")]:  # per finished episode (zero for the others)
+            for k in [k for k in info if k.startswith(("ep/", "c/"))]:  # per finished episode / event counts
                 s[k] = s.get(k, 0.0) + info[k].float().sum()
             self.ep_ret, self.ep_len = self.ep_ret * ~done, self.ep_len * ~done
         if policy:
@@ -323,9 +326,12 @@ class Trainer:
                     "conf_pred": float(torch.sigmoid(conf_logit))}
         elif not (last and not fresh):
             lines.append("(episode start)")  # a fixed line count: every frame of a video has the same size
+            lines.append("q -  clamp -  hold 0.00 s  shake 0.0 N")  # the collect task's third line
         else:  # reward terms of the step that led to this frame
             lines.append("  ".join(f"{k[2:]} {float(last[k][i]):.3f}" for k in last if k.startswith("r/"))
                          + f"  reward {float(last['reward'][i]):.3f}  grab {bool(last['grab'][i])}")
+            lines.append(f"q {float(last['q'][i]):.2f}  clamp {bool(last['clamp'][i])}  hold "  # how it is held
+                         f"{float(last['hold_s'][i]):.2f} s  shake {float(last['shake_n'][i]):.1f} N")  # (clamp.py)
         if self.clip.add(bars, lines):
             self._finish_clip()
 
