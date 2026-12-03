@@ -187,17 +187,17 @@
   date: 2026-12-04
   run: "*_v15_find_perception"
   hf: napalna/tactile-v15-find-perception
-  status: running
+  status: done
   model: "hulls and rendering fixed; stiff contacts"
   changes: "Target finding (env.collect.target): v12's actor from the v14 checkpoint now also reads the frozen v14 z_diff and confidence (detached; their first-layer columns start at zero, so it starts as v12). Grab-type shaping on the target only, success +10 (target held as v12's success), wrong pick -5 (a distractor held; ends the episode), -0.02 per step carrying a distractor. 20 s episodes, normal starts, arm action noise raised to std 0.37. PPO on the policy only; touch encoder, target encoder, matcher frozen."
-  outcome: ""
+  outcome: "Finished 300 M env steps (2 H100). Success (target held) 0.69, wrong pick 0.08, timeout 0.22; pick precision 0.90 (chance 0.33); target touched in 0.81 of episodes; time to success 8.0 s. Held-out objects: success 0.57, wrong pick 0.17, pick precision 0.78. Flat from about 100 M steps."
 
 - version: v16
   name: "find, blind control"
   date: 2026-12-04
   run: "*_v16_find_blind"
   hf: napalna/tactile-v16-find-blind
-  status: running
+  status: done
   model: "hulls and rendering fixed; stiff contacts"
   changes: "Control of v15: the same reward, scenes, initialisation and budget, but the actor stays blind (zeros for z_diff and the confidence; the frozen matcher runs for the confidence metrics only)."
-  outcome: ""
+  outcome: "Finished 300 M env steps (2 H100). Success 0.31, wrong pick 0.65, timeout 0.04; pick precision 0.33 = chance. Held-out: success 0.33, pick precision 0.34. Unchanged from step 0: the blind actor cannot pick the target."

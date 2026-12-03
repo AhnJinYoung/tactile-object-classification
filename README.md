@@ -17,43 +17,40 @@ _Updated after every change or finished experiment. Last update: 2026-12-04._
 
 ### Previous work done
 
-- **What:** the target-finding task and its pilot. `env.collect.target` (`tacfind/envs/target_gate.py`) turns v12's
-  collect reward into target finding: grab-type shaping (grab, lift 5.0 x sqrt(h / 0.10 m), clamp, pinch,
-  thumb_touch) on the target only; novelty shaping (new_point 0.03, new_object 0.2) and overforce (-0.02 / N) on every
-  object; success +10 = the target held as v12's success (clamp, 10 cm, 2 s under the shake); wrong pick -5 = a
-  distractor held the same way, a terminal end; -0.02 per step a distractor is carried. Presets `find_perception`
-  (v15: `policy=sighted`, v12's blind weights widened with zero columns for z_diff and the confidence, so step 0 is
-  v12) and `find_blind` (v16: blind actor, the frozen matcher runs for the metrics only), both from the v14 checkpoint,
-  PPO on the policy only, 20 s episodes (v12: 15 s), normal starts, arm action noise floored at log std -1.0.
-  Metrics: success / wrong pick / timeout rates, pick precision, chance (1 / objects), target touched, distractors
-  released, time to success, confidence at lift and while touching target / distractor, held-out task probe every
-  10 iterations; videos mark the target (sphere and pin) in all three views with target, touched object, confidence
-  bar and outcome in the caption.
-- **Why:** stage 1 (v14) gives a usable confidence; next is the end-to-end actor that uses it, with a blind control.
-- **Results** (measured, pilot of v15, 30 iterations, 1 H100 x 8192 worlds, 7.9 M steps): from iteration 5 on 95 %
-  of episodes end with a pick (success 0.31 + wrong pick 0.64; v12 lifted in 95.6 %), timeout 0.04, time to success
-  6.7 s; pick precision 0.33 = chance 0.33 (the actor still lifts the first object, as v12); confidence at the lift
-  0.30 on the target vs 0.05 on a distractor; return 71 per episode (lift-the-first-object policy; the lift shaping
-  of one target hold is about 230, so "lift only the target" would earn about 240); pad readings > 50 N 0.6 %.
-  Held-out probe: success 0.30, wrong pick 0.65. Unit tests: full suite 228 passed before the last fixes, the
-  affected files (105 tests) after them.
+- **What:** v15 `find_perception` and v16 `find_blind` finished (300 M env steps each, 2 H100 per run): v12's actor
+  retrained for target finding (`env.collect.target`: grab-type shaping on the target only, success +10, wrong pick
+  -5, -0.02 per step carrying a distractor, 20 s episodes), policy only, perception frozen at v14. v15 reads z_diff
+  and the confidence; v16 is the blind control.
+- **Why:** the third step of the end-to-end proof of concept: does the actor use the perception to pick the target,
+  and how much of the gain comes from perception rather than reward shaping.
+- **Results** (measured, mean of the last 10 iterations; held-out = mean of the last 5 probes):
+
+  | | v15 perception | v16 blind | chance |
+  |---|---|---|---|
+  | success (target held) | 0.69 | 0.31 | |
+  | wrong pick | 0.08 | 0.65 | |
+  | timeout | 0.22 | 0.04 | |
+  | pick precision | 0.90 | 0.33 | 0.33 |
+  | target touched | 0.81 | 0.39 | |
+  | objects touched per episode | 1.95 | 1.2 | |
+  | time to success | 8.0 s | 6.2 s | |
+  | held-out success / pick precision | 0.57 / 0.78 | 0.33 / 0.34 | |
+
+  v15 was flat from about 100 M steps; v16 never moved from step 0. Videos (v15): clean target lifts with the
+  confidence at 0.4-0.5 during the hold; distractors are picked up briefly and released; timeouts are episodes in
+  which the hand does not reach the target in 20 s.
 
 ### Ongoing
 
-- **What:** v15 `find_perception` (GPUs 0, 1) and v16 `find_blind` (GPUs 2, 3), 4096 worlds per GPU, 1145
-  iterations = 300 M env steps each, about 14.5 s per iteration (about 5 h).
-- **Why:** does the actor learn to use the frozen perception to pick the target, and how much of any gain comes from
-  perception rather than reward shaping (v16).
-- **Predicted outcomes (predictions):** v15's pick precision rises well above chance (0.33) as it learns to let go of
-  low-confidence objects, with success above 0.5 and more objects touched per episode; v16 stays near chance in pick
-  precision and success (about 0.31), possibly with fewer lifts; neither loses the lifting skill (picks + successes
-  near 95 %).
+- **What:** nothing is running; GPUs 0-3 are free.
+- **Why:** the next version waits for the user's decision (search memory, confidence window, checking without lifting).
+- **Predicted outcomes (predictions):** a memory input or longer touch window mainly cuts the 0.22 timeouts; the
+  held-out gap (0.57 vs 0.69) follows the perception gap and needs more training shapes.
 
 ### Future works
 
 | Step | What | Waits for |
 |---|---|---|
-| v15 / v16 milestones | `python scripts/milestone.py v15` (and v16) `--ssh ... --scp ...` | the runs |
 | v10 / v8 / v7 milestones | `python scripts/milestone.py v10` (v8, v7) `--ssh ... --scp ...` | the runs |
 | v7 ablations | One switch off per run (`policy.<switch>=false`) | v7's result |
 | Memory | The actor forgets an object after the 1.5 s touch window; a recurrent or memory input | v15's result |
@@ -70,8 +67,8 @@ page's Reports tab.
 <!-- runs:begin (generated from docs/report/runs.yaml) -->
 | Version | Name | Date | Reward | Physics | Env steps | Status | Outcome |
 |---|---|---|---|---|---|---|---|
-| v16 | find, blind control | 2026-12-04 |  |  | n/a | running |  |
-| v15 | find, with perception | 2026-12-04 |  |  | n/a | running |  |
+| v16 | find, blind control | 2026-12-04 | new_point, new_object, lift, overforce, target_success, wrong_pick, carry_distractor | contacts stiff; arm force limit 40.0 N; staggered starts yes | 300.2 M | done | Finished 300 M env steps (2 H100). Success 0.31, wrong pick 0.65, timeout 0.04; pick precision 0.33 = chance. Held-out: success 0.33, pick precision 0.34. Unchanged from step 0: the blind actor cannot pick the target. |
+| v15 | find, with perception | 2026-12-04 | new_point, new_object, lift, overforce, target_success, wrong_pick, carry_distractor | contacts stiff; arm force limit 40.0 N; staggered starts yes | 300.2 M | done | Finished 300 M env steps (2 H100). Success (target held) 0.69, wrong pick 0.08, timeout 0.22; pick precision 0.90 (chance 0.33); target touched in 0.81 of episodes; time to success 8.0 s. Held-out objects: success 0.57, wrong pick 0.17, pick precision 0.78. Flat from about 100 M steps. |
 | v14 | perception, latent touch | 2026-12-02 | new_point, new_object, lift, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 150.2 M | done | Finished 150 M env steps (2 H100). Top-1 among the scene's objects 0.90 on training objects, 0.80 held-out (chance about 0.33); among the library 0.55 of 40 / 0.41 of 16. Confidence AUROC target vs distractor 0.93 training, 0.86 held-out. |
 | v13 | perception, contact points | 2026-12-02 | new_point, new_object, lift, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 150.2 M | done | Finished 150 M env steps (2 H100). Top-1 among the scene's objects 0.86 on training objects, 0.78 held-out (chance about 0.33); among the library 0.49 of 40 / 0.39 of 16. Confidence AUROC target vs distractor 0.92 training, 0.85 held-out. |
 | v12 | blind pinch, continued | 2026-12-02 | new_point, new_object, lift, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 1000.3 M | done | Finished 1 B env steps (4 H100, 4096 worlds each). Success 95 % from about 500 M steps on (same from normal starts), first touch within 5 s 95 %, holds surviving the shake 75 % at 500 M and 80 % from 600 M on, pad readings above 50 N 0.5 %. Showcase at 500 M: 98.5 % / 99 % in standard scenes (train / held-out), 76 % / 75 % with one object alone. |
