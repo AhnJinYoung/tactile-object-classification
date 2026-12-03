@@ -78,8 +78,9 @@ def window_trace(tr: Trainer, t: int, code: TargetCode) -> dict:
     Returns:
         dict of CPU tensors with N rows: `matcher_trace` outputs (large ones in half precision), z_touch, b_hat,
         label b, touched / target library index, scene (N, K) library index (-1 empty), sim (N, K) cosine of e_touch
-        with each scene object's z_target, and the pads now: pad_valid (N, 5), pad_force (N, 5) N, pad_pos (N, 5, 3)
-        m in the base frame.
+        with each scene object's z_target, sim_lib (N, n_lib) cosine with every object of the split's library (row
+        order of `code`; the best guess among the library is its argmax), and the pads now: pad_valid (N, 5),
+        pad_force (N, 5) N, pad_pos (N, 5, 3) m in the base frame.
     """
     n = torch.arange(tr.N, device=tr.dev)
     w = tr.buf.window(torch.full_like(n, t), n)
@@ -93,7 +94,7 @@ def window_trace(tr: Trainer, t: int, code: TargetCode) -> dict:
     out |= {"z_touch": z.half(), "b_hat": torch.sigmoid(m["conf_logit"]), "b": w["conf_gt"], "touched": w["touched"],
             "target": w["target"], "scene": scene, "sim": torch.where(scene >= 0, sim.gather(
                 1, tr.lib_pos[scene.clamp(min=0)].clamp(min=0)), float("nan")),  # empty slot: any column, masked
-            "pad_valid": w["touch_mask"].unflatten(1, (tr.H, 5))[:, -1], "pad_force": pads[..., 6],
+            "sim_lib": sim, "pad_valid": w["touch_mask"].unflatten(1, (tr.H, 5))[:, -1], "pad_force": pads[..., 6],
             "pad_pos": pads[..., :3]}
     return {k: v.detach().cpu() for k, v in out.items()}
 

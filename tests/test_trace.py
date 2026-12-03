@@ -84,6 +84,9 @@ def test_traced_steps_of_the_v14_preset(tmp_path):
     assert len(log.rows) == 2 and s["attn"].shape == (2, M, 8) and s["z_touch"].shape == (2, 128)
     assert ((s["b_hat"] >= 0) & (s["b_hat"] <= 1)).all() and s["pad_pos"].shape == (2, 5, 3)
     assert ((s["scene"] >= 0) == s["sim"].isfinite()).all()
+    assert s["sim_lib"].shape == (2, len(tr.clouds))  # the scene's cosines are columns of the library's
+    filled = s["scene"][0] >= 0
+    assert torch.allclose(s["sim"][0][filled], s["sim_lib"][0][tr.lib_pos[s["scene"][0][filled]]])
     assert episodes(steps, log) == []  # nothing lifted in two steps
     views = render_clip(tr, log, 0, 2, tmp_path / "c.mp4")
     assert views == list(cfg.env.render.showcase_views) and (tmp_path / "c.mp4").stat().st_size

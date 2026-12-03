@@ -1,9 +1,10 @@
 """Writes one traced episode (`tacfind/viz/trace.py`) for the report page: a multi-view clip (one frame per control
 step, overview, side and hand views) and one JSON of the per-step values the page draws.
 
-Large per-step arrays (z_touch, touch tokens, attention, per-target-token values, z_diff) are stored as int8 with one
-scale per array and episode, base64-encoded (`quantize`): the page only colours cells by them, and the quantisation
-step (scale / 127) is stated in the file. Scalars (b_hat, b, pad forces, cosines) keep full precision.
+Large per-step arrays (z_touch, touch tokens, attention, per-target-token values, z_diff, cosines to the whole
+library) are stored as int8 with one scale per array and episode, base64-encoded (`quantize`): the page only colours
+cells by them, and the quantisation step (scale / 127) is stated in the file. Scalars (b_hat, b, pad forces, cosines
+to the scene objects) keep full precision; the best guesses (`top1` among the scene, `top1_lib` among the library) come from the unquantised cosines.
 """
 
 import base64
@@ -21,7 +22,7 @@ from tacfind.train.trainer import Trainer
 
 CRF, GOP = 30, 10  # x264 quality; a key frame every 10 frames so the page's scrubber seeks quickly
 CLOUD_POINTS = 512  # target cloud points drawn on the page
-LARGE = ("z_touch", "tokens", "attn", "explained", "residual", "contrib", "z_diff")
+LARGE = ("z_touch", "tokens", "attn", "explained", "residual", "contrib", "z_diff", "sim_lib")
 PADS = ("thumb", "index", "middle", "ring", "pinky")
 
 
@@ -79,9 +80,10 @@ def write_episode(tr: Trainer, steps: list[dict], log, code: TargetCode, ep: dic
                   label: str) -> dict:
     """<split>_<kind>.mp4 and <split>_<kind>.json of one episode; returns the JSON's header (without per-step data).
 
-    Per step k (the state after control step k, its 1.5 s window): b_hat, b, touched / best-guess names, cosines to
-    the scene objects, pad contact flags, forces (N) and positions (mm, base frame), and the quantised arrays of
-    `LARGE`; once: the target cloud with its token centres.
+    Per step k (the state after control step k, its 1.5 s window): b_hat, b, touched / best-guess names (among the
+    scene and among the library), cosines to the scene objects, pad contact flags, forces (N) and positions (mm, base
+    frame), and the quantised arrays of `LARGE` (sim_lib: (S, n_lib), columns in the order of `library`); once: the
+    split's library names and the target cloud with its token centres.
     """
     w, end, names = ep["world"], ep["end"], names_of(tr)
     key = f"{split}_{ep['kind']}"
@@ -98,10 +100,12 @@ def write_episode(tr: Trainer, steps: list[dict], log, code: TargetCode, ep: dic
             "fps": round(1 / dt), "history": tr.H, "views": views, "clip": f"{key}.mp4", "data": f"{key}.json",
             "objects": [names[o] for o in scene], "target": names[ep["target"]], "lifted": names[ep["lifted"]],
             "first_contact_s": None if first is None else (first + 1) * dt, "selection": stats}
-    lib_row = int(tr.lib_pos[ep["target"]])
+    lib_row, library = int(tr.lib_pos[ep["target"]]), [names[i] for i in tr.env.lib_ids.tolist()]
     body = {"b_hat": [round(v, 4) for v in get("b_hat").tolist()], "b": [round(v, 4) for v in get("b").tolist()],
             "touched": [names.get(i) for i in touched],
             "top1": [names[scene[int(r.argmax())]] if t >= 0 else None for r, t in zip(sim, touched)],
+            "library": library, "top1_lib": [library[int(r.argmax())] if t >= 0 else None
+                                             for r, t in zip(get("sim_lib"), touched)],
             "sim": [[round(v, 3) for v in r] for r in sim.tolist()], "pads": list(PADS),
             "pad_valid": contact.int().tolist(), "pad_force": [[round(v, 2) for v in r] for r in
                                                               (get("pad_force") * contact).tolist()],
