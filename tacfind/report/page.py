@@ -1,8 +1,8 @@
 """Builds the report page: collects runs, configs and module specs into one JSON blob and inlines it, the stylesheet
-and the scripts of `docs/report/src/` into a single HTML file (opens offline; videos sit next to it)."""
+and the scripts of `docs/report/src/` into a single HTML file (opens offline; videos, images and sprites sit next to
+it: no data URIs, which keep a shared artifact from being opened outside the organization)."""
 
 import ast
-import base64
 import json
 import shutil
 from datetime import date
@@ -11,6 +11,7 @@ from pathlib import Path
 from tacfind.report.configs import CONFIGS, REPO, config_sources
 from tacfind.report.runs import collect_runs, load_notes, planned
 from tacfind.report.specs import load_specs
+from tacfind.report.sprites import sheet
 from tacfind.report.versions import VERSIONS, collect_versions
 
 SRC = REPO / "docs" / "report" / "src"
@@ -22,6 +23,7 @@ ENV_VIDEO = "table_sanity.mp4"  # scripted explorer, no learning (environment ch
 YCB_FILE = REPO / "tacfind" / "envs" / "ycb.py"
 MAX_FILES = 480  # files a build may hold in all: the published artifact takes at most 512
 GALLERY = "objects"  # runs/dev/objects/: written by tacfind/report/gallery.py (scripts/report.py --objects)
+SPRITE_QUALITY = 80  # WebP quality of the object sprites (their cells were saved at 60 and 70)
 
 
 def page_data(runs_dir: Path, notes_path: Path, configs: Path = CONFIGS) -> dict:
@@ -29,13 +31,13 @@ def page_data(runs_dir: Path, notes_path: Path, configs: Path = CONFIGS) -> dict
     sources, notes = config_sources(configs), load_notes(notes_path)
     runs = collect_runs(runs_dir, sources, notes)
     dev = runs_dir / "dev"
-    frame = dev / ROBOT_FRAME if (dev / ROBOT_FRAME).is_file() else next(iter(sorted(dev.glob("table_sanity_*.png"))), None)
+    frame = robot_frame(dev)
     return {
         "generated": date.today().isoformat(),
         "runs": runs, "planned": planned(sources, runs, notes), "config": sources, "specs": load_specs(),
         "envCheck": {"video": f"videos/dev/{ENV_VIDEO}"} if (dev / ENV_VIDEO).is_file() else None,
         "ycb": ycb_objects(), "gallery": object_gallery(dev / GALLERY),
-        "robotImage": f"data:image/png;base64,{base64.b64encode(frame.read_bytes()).decode()}" if frame else None,
+        "robotImage": f"images/{frame.name}" if frame else None,
     }
 
 
@@ -48,35 +50,50 @@ def ycb_objects(path: Path = YCB_FILE) -> dict:
     return {}
 
 
-def uri(path: Path) -> str:
-    """A WebP file as a data URI."""
-    return f"data:image/webp;base64,{base64.b64encode(path.read_bytes()).decode()}"
+def robot_frame(dev: Path) -> Path | None:
+    """The rendered scene frame shown in the architecture diagram (None when none was rendered)."""
+    return dev / ROBOT_FRAME if (dev / ROBOT_FRAME).is_file() else next(iter(sorted(dev.glob("table_sanity_*.png"))), None)
 
 
 def object_gallery(cache: Path) -> dict | None:
     """The rendered object gallery (objects.json of `tacfind.report.gallery`), its splits taken from the current
-    `ycb.OBJECTS`, with each object's images inlined as data URIs under `images` ({view: uri}) and its hold images
-    under `grasp.images` (also inlined: about 200 side files would crowd the artifact's 512-file limit); None when it
-    has not been rendered."""
+    `ycb.OBJECTS`, its images packed into one sprite per view (`cache`/sprites/<view>.webp, published as
+    objects/<view>.webp) listed under `sprites` ({view: {"src", "cols", "rows", "w", "h"}}); each object's `images`
+    and `grasp.images` are {view: cell index in that view's sprite}. None when it has not been rendered."""
     if not (cache / "objects.json").is_file():
         return None
     gallery, library = json.loads((cache / "objects.json").read_text()), ycb_objects()
+    cells: dict[str, list[Path]] = {}
+
+    def place(name: str, views: list[str]) -> dict[str, int]:  # {view: cell} of the images that exist
+        placed = {}
+        for v in views:
+            if (f := cache / f"{name}_{v}.webp").is_file():
+                placed[v] = len(cells.setdefault(v, []))
+                cells[v].append(f)
+        return placed
+
     for obj in gallery["objects"]:
         obj["split"] = library[obj["name"]][2] if obj["name"] in library else None  # the current set, not the cache's
-        files = {view: cache / f"{obj['name']}_{view}.webp" for view in gallery["views"]}
-        obj["images"] = {view: uri(f) for view, f in files.items() if f.is_file()}
+        obj["images"] = place(obj["name"], gallery["views"])
         if obj.get("grasp"):
-            obj["grasp"]["images"] = {v: uri(cache / f"{obj['name']}_{v}.webp") for v in obj["grasp"].get("views", [])
-                                      if (cache / f"{obj['name']}_{v}.webp").is_file()}
+            obj["grasp"]["images"] = place(obj["name"], obj["grasp"].get("views", []))
+    gallery["sprites"] = {v: {"src": f"{GALLERY}/{v}.webp", **sheet(files, cache / "sprites" / f"{v}.webp",
+                                                                    SPRITE_QUALITY)} for v, files in cells.items()}
     return gallery
 
 
-def videos_to_copy(data: dict, runs_dir: Path) -> dict[str, Path]:
-    """{published path: source file} of every video the page references."""
+def side_files(data: dict, runs_dir: Path) -> dict[str, Path]:
+    """{published path: source file} of every video, image and sprite the page references."""
+    dev = runs_dir / "dev"
     out = {f"videos/{r['id']}/{v['file']}": runs_dir / r["id"] / "videos" / v["file"] for r in data["runs"]
            for v in r["videos"]}
     if data["envCheck"]:
-        out[data["envCheck"]["video"]] = runs_dir / "dev" / ENV_VIDEO
+        out[data["envCheck"]["video"]] = dev / ENV_VIDEO
+    if data["robotImage"]:
+        out[data["robotImage"]] = dev / Path(data["robotImage"]).name
+    for view, sp in (data["gallery"] or {}).get("sprites", {}).items():
+        out[sp["src"]] = dev / GALLERY / "sprites" / f"{view}.webp"
     return out
 
 
@@ -92,7 +109,7 @@ def render_html(data: dict, src: Path = SRC) -> str:
 
 def build(runs_dir: Path, out_dir: Path, notes_path: Path, configs: Path = CONFIGS,
           versions: Path = VERSIONS, max_files: int = MAX_FILES) -> tuple[Path, dict, dict]:
-    """Write out_dir/index.html and copy the side files next to it (videos/, objects/ hold images, reports/ figures
+    """Write out_dir/index.html and copy the side files next to it (videos/, images/, objects/ sprites, reports/ figures
     and videos of the run versions listed in `versions`, fetched into runs_dir/reports/). Refuses, before writing
     anything, a page with more than `max_files` files in all (the published artifact holds at most 512).
 
@@ -101,13 +118,13 @@ def build(runs_dir: Path, out_dir: Path, notes_path: Path, configs: Path = CONFI
     """
     data = page_data(runs_dir, notes_path, configs)
     data["reports"], report_files = collect_versions(versions, runs_dir / "reports")
-    side = {rel: src for rel, src in {**videos_to_copy(data, runs_dir),
+    side = {rel: src for rel, src in {**side_files(data, runs_dir),
                                       **report_files}.items() if src.is_file()}
     if len(side) + 1 > max_files:
         raise SystemExit(f"report build refused: {len(side) + 1} files (page + side files) is more than {max_files}; "
                          "the published artifact holds at most 512. Use fewer side files (e.g. sprites, fewer clips).")
     out_dir.mkdir(parents=True, exist_ok=True)
-    for folder in ("videos", GALLERY, "reports"):
+    for folder in ("videos", "images", GALLERY, "reports"):
         if (out_dir / folder).is_dir():
             shutil.rmtree(out_dir / folder)
     copied = {}

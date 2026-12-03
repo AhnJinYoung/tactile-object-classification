@@ -9,17 +9,18 @@ const grasp = (status, extra = {}) => ({ status, variant: status === 'not lifted
   trials: 3, pad_depth_mm: 4.4, link_depth_mm: 1.8, nonphysical: false, ...extra });
 const obj = (name, split, extra = {}) => ({ name, split, material: 'plastic', kind: 'rigid', mass_g: 37.2, mass_estimate: false,
   dims_cm: [2.04, 3.1, 6.25], box_cm: [2, 3, 6], rest_height_cm: 3.14, sink_mm: 0, rest_speed: 1e-6, unused_reasons: [],
-  grasp: grasp('grabbable'), images: { top: 'data:x', hand: 'data:y' }, ...extra });
+  grasp: grasp('grabbable'), images: { top: 0, hand: 1 }, ...extra });
 const GALLERY = {
   scale: { grid_cm: 1, major_cm: 5, sheet_cm: 40 }, rest: { drop_mm: 5, settle_s: 5, speed: 0.001 }, hand_gap_cm: 2, n_points: 512,
   hand: { thumb_index_cm: 12.425, length_cm: 23.4, width_cm: 17.76 }, views: ['threequarter', 'side', 'top', 'hand'],
   limits: { longest_m: 0.11, mass_kg: 0.2, shortest_m: 0.02 },
+  sprites: Object.fromEntries(['top', 'hand', 'grasp_side'].map((v) => [v, { src: `objects/${v}.webp`, cols: 8, rows: 1, w: 320, h: 240 }])),
   grasp_views: { grasp_side: 'Held: close-up from the side', grasp_wide: 'Held: the arm and the table' },
   lift: { variants: { pinch: {}, wide: { pre: 'open' } }, trials: 3, max_penetration_m: 0.003, finger_gains: 'mjcf', lift_height_m: 0.1, hold_time_s: 1 },
   objects: [
     obj('hammer', null, { kind: 'rigid', unused_reasons: ['too heavy', 'too long'], grasp: grasp('not lifted') }),
     obj('plum', 'heldout', { rest_speed: 0.5, grasp: grasp('sometimes') }),
-    obj('b_cups', null, { grasp: grasp('grabbable', { nonphysical: true, link_depth_mm: 4.1, images: { grasp_side: 'objects/b_cups_grasp_side.webp' } }) }),
+    obj('b_cups', null, { grasp: grasp('grabbable', { nonphysical: true, link_depth_mm: 4.1, images: { grasp_side: 0 } }) }),
     obj('a_lego_duplo', 'train', { mass_estimate: true, sink_mm: 4.86 }),
     obj('lemon', 'train', { unused_reasons: ['too long'] }),
   ],
@@ -47,7 +48,10 @@ test('card facts and warnings are formatted from the data', () => {
   assert.match(Object.fromEntries(hammer.facts)['Scripted lift'], /^not lifted by the script .* 2 variants\)\. This does not prove/);
   assert.match(cups.warn[0], /rigid finger link goes 4\.1 mm .* \(limit 3 mm\)/);
   assert.deepEqual(lego.images.map((i) => i.view), ['top', 'hand']);
-  assert.deepEqual(cups.images.map((i) => [i.view, i.src]).slice(2), [['grasp_side', 'objects/b_cups_grasp_side.webp']]);
+  assert.deepEqual(lego.images.map((i) => i.cell), [0, 1]);  // cell 0 counts as an image
+  assert.deepEqual(cups.images.map((i) => [i.view, i.sprite.src, i.cell]).slice(2), [['grasp_side', 'objects/grasp_side.webp', 0]]);
+  const { thumbStyle } = require(path.join(SRC, 'showcase.js'));
+  assert.match(thumbStyle(lego.images[1].sprite, lego.images[1].cell), /url\("objects\/hand\.webp"\);background-size:800% 100%;background-position:14\.\d+% 0%;aspect-ratio:320 \/ 240/);
 });
 
 test('filters and the summary line count the cards', () => {

@@ -1,9 +1,11 @@
 // Objects tab: one card per YCB catalogue object with its renders, sizes, use status and scripted lift result, from
 // runs/dev/objects/objects.json (tacfind/report/gallery.py) as inlined by tacfind/report/page.py. Nothing here is
-// typed by hand. The user's own training / evaluation / not used choice per card lives in selection.js.
+// typed by hand. Images are cells of one sprite per view (tacfind/report/sprites.py), drawn as CSS backgrounds that
+// are set only when a card nears the viewport. The user's own training / evaluation / not used choice per card lives in selection.js.
 (function (root) {
   'use strict';
   if (typeof module === 'object' && module.exports && !(root.TF && root.TF.selection)) require('./selection.js');
+  if (typeof module === 'object' && module.exports && !root.TF.showcase) require('./showcase.js');
   const S = root.TF.selection;
   const VIEWS = {
     threequarter: 'Three-quarter view (perspective)',
@@ -74,8 +76,9 @@
           ['Material', `${o.material}${o.kind && o.kind !== 'rigid' ? `, ${o.kind}` : ''}`],
         ];
         if (g && g.images && Object.keys(g.images).length) facts.push(['Deepest contact in the hold', `pads ${num(g.pad_depth_mm, 2)} mm (soft by design), rigid links ${num(g.link_depth_mm, 2)} mm`]);
-        const images = [...Object.keys(VIEWS).filter((v) => o.images && o.images[v]).map((v) => ({ view: v, label: labels[v], src: o.images[v] })),
-          ...Object.keys((g && g.images) || {}).map((v) => ({ view: v, label: labels[v] || v, src: g.images[v] }))];
+        const cell = (imgs, v) => ({ view: v, label: labels[v] || v, sprite: gallery.sprites[v], cell: imgs[v] });
+        const images = [...Object.keys(VIEWS).filter((v) => o.images && v in o.images).map((v) => cell(o.images, v)),
+          ...Object.keys((g && g.images) || {}).map((v) => cell(g.images, v))];
         return {
           name: o.name, title: o.name.replace(/_/g, ' '), split: o.split, splitLabel: s,
           inUse: Boolean(o.split), repo: S.repoState(o.split), choice: S.repoState(o.split), grasp: g ? g.status : 'untested', facts, warn: warnings(o, gallery), images,
@@ -113,14 +116,23 @@
     return notes;
   }
 
+  // Sets a sprite cell's background (which loads the sprite) once it nears the viewport; at once without the API.
+  const lazy = root.IntersectionObserver ? new root.IntersectionObserver((seen, obs) => {
+    for (const e of seen) if (e.isIntersecting) { e.target.style.cssText = e.target.dataset.bg; obs.unobserve(e.target); }
+  }, { rootMargin: '600px 0px' }) : { observe: (el) => { el.style.cssText = el.dataset.bg; } };
+
   function cardEl(h, c, onChange) {
     const facts = h('dl', 'kv');
     for (const [k, v] of c.facts) facts.append(h('dt', '', k), h('dd', '', v));
     const figs = h('div', 'objviews');
     for (const im of c.images) {
-      const img = root.document.createElement('img');
-      Object.assign(img, { src: im.src, alt: `${c.title}: ${im.label}`, loading: 'lazy', width: 480, height: 360 });
-      figs.append(h('figure', '', img, h('figcaption', '', im.label)));
+      const pic = h('span', 'objimg');
+      pic.setAttribute('role', 'img');
+      pic.setAttribute('aria-label', `${c.title}: ${im.label}`);
+      pic.dataset.bg = root.TF.showcase.thumbStyle(im.sprite, im.cell);
+      pic.style.aspectRatio = `${im.sprite.w} / ${im.sprite.h}`;
+      lazy.observe(pic);
+      figs.append(h('figure', '', pic, h('figcaption', '', im.label)));
     }
     const tri = S.control(h, c, onChange), tag = h('span', 'pill changed', `changed, repository: ${S.LABEL[c.repo]}`);
     const card = h('article', 'panel objcard', h('div', 'objhead', h('h3', '', c.title), h('div', 'row', tag, tri)), facts,

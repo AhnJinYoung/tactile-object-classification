@@ -9,7 +9,8 @@ one worker per GPU, gradients averaged).
 
 Report page (results and interactive architecture): https://claude.ai/artifact/EpoKr3C6nwHUPQXc3pWKA3
 Built by `python scripts/report.py` into `docs/report/build/`; a build prints its file count and refuses more than 480
-files, because the published artifact holds at most 512 (the Objects tab's hold images are inlined in the page).
+files, because the published artifact holds at most 512 (the Objects tab's images are packed into one sprite per view;
+the page holds no data URIs, which would keep the shared page from opening outside the organization).
 
 ## Current state
 

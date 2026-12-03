@@ -12,12 +12,14 @@ import pytest
 import torch
 import yaml
 from omegaconf import OmegaConf
+from PIL import Image
 
 from tacfind.networks.model import TacFind
 from tacfind.report.configs import CONFIGS, compose_preset, config_sources
 from tacfind.report.page import build, object_gallery
 from tacfind.report.runs import downsample, parse_overrides
 from tacfind.report.specs import active_modules, expand_steps, load_specs, shape_numbers, symbol_values
+from tacfind.report.sprites import sheet
 from tacfind.report.versions import README_BEGIN, README_END, update_readme
 from tacfind.spec import EnvSpec
 
@@ -155,7 +157,7 @@ def test_build_with_fake_runs(tmp_path):
     assert "videos/dev/table_sanity.mp4" in copied
     html = page.read_text()
     assert html.startswith("<title>Tactile Object Classification</title>") and "{{" not in html.split("<script")[0]
-    assert "/home/someone" not in html and str(tmp_path) not in html
+    assert "/home/someone" not in html and str(tmp_path) not in html and "data:" not in html  # no inlined files
 
 
 def test_empty_state_has_no_numbers(tmp_path):
@@ -178,18 +180,41 @@ def test_parse_overrides():
                                                                     {"train.stages.joint.lr": 1e-4})
 
 
-def test_object_gallery_inlines_the_views_and_the_hold_images(tmp_path):
+def test_object_gallery_packs_the_images_into_one_sprite_per_view(tmp_path):
     cache = tmp_path / "dev" / "objects"
     cache.mkdir(parents=True)
     objects = [{"name": "plum", "split": "heldout", "grasp": {"views": ["grasp_side", "grasp_wide"]}},
-               {"name": "lemon", "split": "train", "grasp": None}]
+               {"name": "lemon", "split": "train", "grasp": None}, {"name": "pear", "split": None, "grasp": None}]
     (cache / "objects.json").write_text(json.dumps({"views": ["top", "hand"], "objects": objects}))
-    (cache / "plum_top.webp").write_bytes(b"RIFF")
-    (cache / "plum_grasp_side.webp").write_bytes(b"RIFF")  # grasp_wide is missing: not listed
-    plum, lemon = object_gallery(cache)["objects"]
-    assert plum["images"] == {"top": "data:image/webp;base64,UklGRg=="} and lemon["images"] == {}
-    assert plum["grasp"]["images"] == {"grasp_side": "data:image/webp;base64,UklGRg=="}  # inlined, no side file
+    colours = {"plum_top": (255, 0, 0), "pear_top": (0, 0, 255), "plum_grasp_side": (0, 255, 0)}
+    for name, rgb in colours.items():  # grasp_wide and every hand view are missing: not listed
+        Image.new("RGB", (40, 30), rgb).save(cache / f"{name}.webp", lossless=True)
+    gallery = object_gallery(cache)
+    plum, lemon, pear = gallery["objects"]
+    assert plum["images"] == {"top": 0} and lemon["images"] == {} and pear["images"] == {"top": 1}
+    assert plum["grasp"]["images"] == {"grasp_side": 0}
+    assert gallery["sprites"] == {"top": {"src": "objects/top.webp", "cols": 2, "rows": 1, "w": 40, "h": 30},
+                                  "grasp_side": {"src": "objects/grasp_side.webp", "cols": 1, "rows": 1, "w": 40,
+                                                 "h": 30}}
+    top = np.asarray(Image.open(cache / "sprites" / "top.webp").convert("RGB"), dtype=int)  # (H, W, 3)
+    assert top.shape == (30, 80, 3)
+    assert np.abs(top[15, 20] - (255, 0, 0)).max() <= 4 and np.abs(top[15, 60] - (0, 0, 255)).max() <= 4
+    assert object_gallery(cache)["sprites"] == gallery["sprites"]  # the cached sprites are kept
     assert object_gallery(tmp_path / "missing") is None
+
+
+def test_sprite_sheet_grid_and_cell_positions(tmp_path):
+    images = []
+    for i in range(11):
+        images.append(tmp_path / f"im{i}.png")
+        Image.new("RGB", (20, 10) if i else (40, 20), (20 * i, 0, 0)).save(images[-1])  # the first sets the size
+    grid = sheet(images, tmp_path / "s.webp", quality=100, cols=4)
+    assert grid == {"cols": 4, "rows": 3, "w": 40, "h": 20}
+    out = Image.open(tmp_path / "s.webp").convert("RGB")
+    assert out.size == (160, 60)
+    for i in (0, 5, 10):  # cell i at column i % cols, row i // cols
+        r = out.getpixel(((i % 4) * 40 + 20, (i // 4) * 20 + 10))[0]
+        assert abs(r - 20 * i) <= 4
 
 
 def test_selection_rule_reasons():

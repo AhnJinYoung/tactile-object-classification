@@ -39,11 +39,11 @@ def main() -> None:
     versions = data["reports"]["versions"]
     print(f"run versions: {', '.join(v['version'] + ('' if v['fetched'] else ' (not fetched)') for v in versions)}; "
           f"README runs table {'updated' if update_readme(data['reports']) else 'unchanged'}")
-    print(f"robot frame embedded: {'yes' if data['robotImage'] else 'no'}")
+    print(f"robot frame: {'yes' if data['robotImage'] else 'no'}")
     gallery = data["gallery"]
     print(f"object gallery: {len(gallery['objects'])} objects" if gallery
           else "object gallery: not rendered (run with --objects)")
-    print(f"side files ({len(copied)}: videos, hold images, report figures), publish each next to the page at the path on the left:")
+    print(f"side files ({len(copied)}: videos, robot frame, object sprites, report figures), publish each next to the page at the path on the left:")
     for published, path in copied.items():
         print(f"  {published} <- {rel(path)}")
 
