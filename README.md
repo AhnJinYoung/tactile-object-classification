@@ -13,46 +13,50 @@ files, because the published artifact holds at most 512 (the Objects tab's hold 
 
 ## Current state
 
-_Updated after every change or finished experiment. Last update: 2026-12-03._
+_Updated after every change or finished experiment. Last update: 2026-12-04._
 
 ### Previous work done
 
-- **What:** two explainer videos composed from the v14 perception trace (`tacfind/viz/trace_video.py` with the
-  layouts `trace_video_recognition.py` and `trace_video_pipeline.py`; `python -m tacfind.report.trace v14
-  [<trace dir>] --video recognition|pipeline`). The trace recorder now also stores per step the cosine to every
-  library object of the split (`sim_lib`, int8, with the library names) and the best guess among the library
-  (`top1_lib`). "How recognition is scored" (1280 x 720, 21 s, 1.6 MB; Reports tab, v14, above "How a touch becomes
-  a confidence") plays scenarios A, B, C with a title card each: the 4-view clip, a settings panel (actor, what is
-  compared, candidates, rule, target, the run's scores), the top 5 of the library by cosine (best guess, scene
-  objects, target and touched object marked), confidence and label, and a running tally. The pipeline video (1920 x
-  1080, 21 s, 3.9 MB, light theme, not published) is the page block's six stages as a video for slides.
-- **Why:** the user asked to see in one video how recognition is evaluated, with real-time confidence and the top 5
-  similarities; the slides deck needs the interactive block as a video.
-- **Results** (measured, re-recorded v14 trace on the CPU; same worlds, clips byte-identical, old per-step values
-  unchanged): A (tomato soup can, 40 training candidates): 82 scored steps, best guess right among the scene 49,
-  among the library 49; all 30 golf-ball steps wrong (guesses dice / large marker, golf ball ranked 4-12), can
-  steps right 49 of 52 (rank 1, cosine up to 0.63, next potted meat can 0.43). B (tennis ball lifted, target
-  wrench): 52 scored, right among the scene 52, among the library 44 (rubiks cube first early on). C (held-out
-  baseball, 16 candidates): 53 scored, right among the scene 45 but among the library only 14: orange is the best
-  guess on 31 steps (cosines within 0.01-0.02 of the baseball). Build 302 files; report tests 41, trace video tests
-  3, JS tests 26 passed.
+- **What:** the target-finding task and its pilot. `env.collect.target` (`tacfind/envs/target_gate.py`) turns v12's
+  collect reward into target finding: grab-type shaping (grab, lift 5.0 x sqrt(h / 0.10 m), clamp, pinch,
+  thumb_touch) on the target only; novelty shaping (new_point 0.03, new_object 0.2) and overforce (-0.02 / N) on every
+  object; success +10 = the target held as v12's success (clamp, 10 cm, 2 s under the shake); wrong pick -5 = a
+  distractor held the same way, a terminal end; -0.02 per step a distractor is carried. Presets `find_perception`
+  (v15: `policy=sighted`, v12's blind weights widened with zero columns for z_diff and the confidence, so step 0 is
+  v12) and `find_blind` (v16: blind actor, the frozen matcher runs for the metrics only), both from the v14 checkpoint,
+  PPO on the policy only, 20 s episodes (v12: 15 s), normal starts, arm action noise floored at log std -1.0.
+  Metrics: success / wrong pick / timeout rates, pick precision, chance (1 / objects), target touched, distractors
+  released, time to success, confidence at lift and while touching target / distractor, held-out task probe every
+  10 iterations; videos mark the target (sphere and pin) in all three views with target, touched object, confidence
+  bar and outcome in the caption.
+- **Why:** stage 1 (v14) gives a usable confidence; next is the end-to-end actor that uses it, with a blind control.
+- **Results** (measured, pilot of v15, 30 iterations, 1 H100 x 8192 worlds, 7.9 M steps): from iteration 5 on 95 %
+  of episodes end with a pick (success 0.31 + wrong pick 0.64; v12 lifted in 95.6 %), timeout 0.04, time to success
+  6.7 s; pick precision 0.33 = chance 0.33 (the actor still lifts the first object, as v12); confidence at the lift
+  0.30 on the target vs 0.05 on a distractor; return 71 per episode (lift-the-first-object policy; the lift shaping
+  of one target hold is about 230, so "lift only the target" would earn about 240); pad readings > 50 N 0.6 %.
+  Held-out probe: success 0.30, wrong pick 0.65. Unit tests: full suite 228 passed before the last fixes, the
+  affected files (105 tests) after them.
 
 ### Ongoing
 
-- **What:** nothing runs.
-- **Why:** the videos await review.
-- **Predicted outcomes (predictions):** none.
+- **What:** v15 `find_perception` (GPUs 0, 1) and v16 `find_blind` (GPUs 2, 3), 4096 worlds per GPU, 1145
+  iterations = 300 M env steps each, about 14.5 s per iteration (about 5 h).
+- **Why:** does the actor learn to use the frozen perception to pick the target, and how much of any gain comes from
+  perception rather than reward shaping (v16).
+- **Predicted outcomes (predictions):** v15's pick precision rises well above chance (0.33) as it learns to let go of
+  low-confidence objects, with success above 0.5 and more objects touched per episode; v16 stays near chance in pick
+  precision and success (about 0.31), possibly with fewer lifts; neither loses the lifting skill (picks + successes
+  near 95 %).
 
 ### Future works
 
 | Step | What | Waits for |
 |---|---|---|
-| v10 milestones | `python scripts/milestone.py v10 --ssh /mnt/c/Windows/System32/OpenSSH/ssh.exe --scp /mnt/c/Windows/System32/OpenSSH/scp.exe` | the run |
-| v8 milestones | `python scripts/milestone.py v8 --ssh /mnt/c/Windows/System32/OpenSSH/ssh.exe --scp /mnt/c/Windows/System32/OpenSSH/scp.exe` | the run |
-| v7 milestones | `python scripts/milestone.py v7 --ssh /mnt/c/Windows/System32/OpenSSH/ssh.exe --scp /mnt/c/Windows/System32/OpenSSH/scp.exe` | the run |
-| v7 ablations | One switch off per run (`policy.<switch>=false`) | v7's result |
+| v15 / v16 milestones | `python scripts/milestone.py v15` (and v16) `--ssh ... --scp ...` | the runs |
+| Memory | The actor forgets an object after the 1.5 s touch window; a recurrent or memory input | v15's result |
+| Longer confidence window | Label and input over more than 1.5 s, so confidence can approach 1 in a hold | v15's result |
 | Physical grasps | Pad forces far above the 30 N sensor range: `w_overforce` / `pad_force_max` | a decision |
-| Target | Target-conditioned search once perception (stages 1-2) gives a target confidence | perception |
 | Physics speed-up | Sweep-and-prune broadphase, larger timestep | a decision |
 
 ## Runs
