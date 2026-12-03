@@ -53,7 +53,7 @@ class FindCaption:
         touched = int(last["touched"][i]) if last and not fresh else -1
         target = int(obs["target"][i])
         pads = "".join("TIMRP"[k] if obs["pts_valid"][i, k] else "." for k in range(5))
-        on = "TARGET" if touched == target else "distractor" if touched >= 0 else ""
+        on = "(TARGET)" if touched == target else "(distractor)" if touched >= 0 else ""
         lines = [f"{head}  t {float(self.env.t[i]) * self.env.cfg.timestep * self.env.cfg.substeps:4.1f} s  "
                  f"target: {self.names.get(target, target)}  pads {pads}",
                  f"touching: {self.names.get(touched, '-') if touched >= 0 else '-'} {on}  confidence {conf:.2f}  "

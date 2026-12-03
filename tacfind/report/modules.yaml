@@ -32,10 +32,11 @@ symbols:
     means: neighbours per touch token in the touch-side self-attention (all tokens when there are at most k)
   F_a: {expr: "policy_hidden[0]", means: first hidden width of the actor and the critic}
   W_l:
-    expr: {by: policy, mlp: "2 * dim", blind: dim, privileged: dim}
-    means: normalised latents of the policy input (blind, privileged = z_touch only)
+    expr: {by: policy, mlp: "2 * dim", blind: dim, privileged: dim, sighted: dim}
+    means: "normalised latents of the policy input (blind, privileged = z_touch only; sighted: LN(z_touch), z_diff has
+      its own LN)"
   P_a:
-    expr: {by: policy, mlp: 0, blind: 0, privileged: "15 * env.n_slots + 18", structured: "15 * env.n_slots + 18"}
+    expr: {by: policy, mlp: 0, blind: 0, sighted: 0, privileged: "15 * env.n_slots + 18", structured: "15 * env.n_slots + 18"}
     means: "privileged object input of a teacher actor (policy=privileged, envs/privileged.py): per slot, nearest
       first, 1 available + 3 box centre (tcp frame) + 6 rotation + 3 half-extents + 2 pad contacts; plus 6 x 3
       vectors from the palm and each pad to the nearest object's box"
@@ -46,7 +47,7 @@ symbols:
     expr: {by: policy, structured: 32}
     means: "structured policy action u: 6 tcp twist + 4 synergies + 22 joint residuals (28 with synergy=false)"
   X_a:
-    expr: {by: policy, mlp: "D_o + 2 * dim + 1", blind: "D_o + dim", privileged: "D_o + dim + P_a"}
+    expr: {by: policy, mlp: "D_o + 2 * dim + 1", blind: "D_o + dim", privileged: "D_o + dim + P_a", sighted: "D_o + 2 * dim + 1"}
     means: actor input width (blind = o_t and z_touch only; privileged = also the object input)
 
 modules:
@@ -239,7 +240,7 @@ modules:
         trace: {module: touch_encoder.head, io: out}
 
   matcher.embed.points:
-    when: {matcher: points, policy: mlp}  # the blind policy runs no matcher
+    when: {matcher: points, policy: [mlp, sighted]}  # the blind policy runs no matcher
     title: Matcher, embed (tactile points)
     class: tacfind.networks.matcher.TouchEmbed + PointTokenizer
     config: matcher.tokenizer
@@ -307,7 +308,7 @@ modules:
         trace: {module: matcher.embed.head, io: out}
 
   matcher.embed.latent:
-    when: {matcher: latent, policy: mlp}  # the blind policy runs no matcher
+    when: {matcher: latent, policy: [mlp, sighted]}  # the blind policy runs no matcher
     title: Matcher, embed (z_touch tokens)
     class: tacfind.networks.matcher.TouchEmbed + LatentTokenizer
     config: matcher.tokenizer
@@ -342,7 +343,7 @@ modules:
         trace: {module: matcher.embed.head, io: out}
 
   matcher.embed.latent_head:
-    when: {matcher: latent_head, policy: mlp}  # the blind policy runs no matcher
+    when: {matcher: latent_head, policy: [mlp, sighted]}  # the blind policy runs no matcher
     title: Matcher, embed (z_touch as estimated points)
     class: tacfind.networks.matcher.TouchEmbed + LatentHeadTokenizer
     config: matcher.tokenizer
@@ -401,7 +402,7 @@ modules:
     title: Matcher, confidence
     class: tacfind.networks.matcher.Confidence
     config: matcher
-    when: {policy: mlp}
+    when: {policy: [mlp, sighted]}
     purpose: >-
       Asks, for each target token, how much of it the touch evidence explains: vector cross-attention with
       queries = target tokens and keys / values = touch tokens, without a position term (the two clouds live in
@@ -462,7 +463,7 @@ modules:
         trace: {module: matcher.confidence.head, io: out}
 
   policy:
-    when: {policy: [mlp, blind, privileged]}
+    when: {policy: [mlp, blind, privileged, sighted]}
     title: Exploration and retrieval policy
     class: tacfind.networks.policy.ActorCritic
     config: policy
@@ -484,7 +485,7 @@ modules:
     steps:
       - name: Normalise latents
         text: The latents have no fixed scale, unlike the normalised o_t.
-        formula: "l = LN([z_touch, z_diff])  (blind: LN(z_touch))"
+        formula: "l = LN([z_touch, z_diff])  (blind: LN(z_touch); sighted: [LN(z_touch), LN'(z_diff)])"
         shape: [B, W_l]
         trace: {module: policy.norm, io: out}
       - name: Actor input

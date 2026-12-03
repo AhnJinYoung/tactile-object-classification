@@ -213,14 +213,15 @@ class CollectTask:
         show = {"q": (q * up).amax(1), "clamp": clamp.any(1), "hold_s": self.hold.amax(1) * self.dt, "shake_n": shake}
         return reward, done, terms | episode | metrics | reach | flags | counts | show | find
 
-    def _ladder(self, touch: torch.Tensor, up: torch.Tensor, clamp: torch.Tensor, elig: torch.Tensor) -> dict:
+    def _ladder(self, touch: torch.Tensor, up: torch.Tensor, clamp: torch.Tensor,
+                elig: torch.Tensor | None = None) -> dict:
         """Rungs toward the clamp on objects not carried, the highest only, each within its per-episode budget:
         thumb pad on an object (`thumb.w_touch`) < thumb pad + another pad on one object (`thumb.w_pinch`) < pad
         clamp (`clamp.w_step`); plus the thumb posture regulariser `thumb.w_oppose` x max(0, d - `thumb.gap0`), d =
         distance from the thumb pad centre to the centroid of the index and middle pad centres, m. Rungs count
-        only on the objects in `elig` (N, K) (the target, with the target gate)."""
+        only on the objects in `elig` (N, K) (the target, with the target gate; None: all)."""
         cl, th, out = self.clamp, self.thumb, {}
-        free = self.env.slot_valid & ~up & elig  # (N, K)
+        free = self.env.slot_valid & ~up & (True if elig is None else elig)  # (N, K)
         rung3 = (clamp & free).any(1)
         rung2 = (touch[:, 0] & touch[:, 1:].any(1) & free).any(1) & ~rung3
         rung1 = (touch[:, 0] & free).any(1) & ~rung2 & ~rung3

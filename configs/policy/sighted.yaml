@@ -1,0 +1,9 @@
+# Sighted actor-critic for target finding: (o_t, z_touch, z_diff, confidence), with z_touch normalised as in the blind
+# policy and z_diff by its own LayerNorm (`split_norm`), so a blind policy's weights load with zero columns for the
+# new inputs (`from_blind`, set by the experiment) and the policy starts exactly as the blind one.
+_target_: tacfind.networks.policy.ActorCritic
+dim: ${dim}
+hidden: ${policy_hidden}
+init_log_std: -1.0
+blind: false
+split_norm: true

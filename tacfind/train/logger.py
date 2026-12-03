@@ -187,8 +187,7 @@ def rates(s: dict) -> dict:
         out |= {"rollout/timeout_rate": s["c/timeout_end"] / n, "rollout/pick_precision": s["success"] / picks,
                 "rollout/lift_target_share": s["c/lift_start_target"] / s["c/lift_start"],
                 "rollout/lifts_per_episode": s["c/lift_start"] / n,
-                "rollout/time_to_success": s["c/success_s"] / s["success"],
-                "rollout/carry_distractor_frac": s["c/carry_distractor"] / steps}
+                "rollout/time_to_success": s["c/success_s"] / s["success"]}
         out |= {f"conf/{k}": s[f"c/conf_{k}"] / s[f"c/n_{k}"] for k in CONF_EVENTS if f"c/n_{k}" in s}
     return out
 

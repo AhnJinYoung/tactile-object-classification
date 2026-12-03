@@ -4,8 +4,9 @@
 # and critic), so at step 0 it acts exactly as v12. Identical to v16 (find_blind) except for what the actor sees.
 defaults:
   - find_blind
+  - override /policy: sighted
   - _self_
 name: find_perception
 version: v15
 description: v15 target finding - v12 actor reading the frozen v14 z_diff and confidence, target-gated reward.
-policy: {blind: false, split_norm: true, from_blind: true}
+policy: {from_blind: true}
