@@ -18,6 +18,7 @@ from tacfind.report.perception_figs import is_perception, perception_figures, pe
 from tacfind.report.progress import object_rates, status
 from tacfind.report.ranking import TOP_N, best, hold_key, rank
 from tacfind.report.showcase import showcase_data
+from tacfind.report.trace import trace_data
 from tacfind.report.version_figs import compare_figures, version_figures
 
 VERSIONS = REPO / "docs" / "report" / "runs.yaml"
@@ -162,6 +163,10 @@ def collect_versions(path: Path = VERSIONS, store: Path = STORE, top_n: int = TO
         show = showcase_data(store / v / "showcase", f"reports/{v}/showcase")
         if show:
             data["showcase"], side = show
+            files |= side
+        traced = trace_data(store / v / "trace", f"reports/{v}/trace")
+        if traced:
+            data["trace"], side = traced
             files |= side
         versions.append(data)
     ranked = rank(runs)

@@ -66,7 +66,7 @@ def render_clip(tr: Trainer, log, w: int, end: int, path: Path) -> list[str]:
     path.parent.mkdir(parents=True, exist_ok=True)
     dt = tr.env.cfg.timestep * tr.env.cfg.substeps
     imageio.mimwrite(path, frames, fps=round(1 / dt), macro_block_size=1, codec="libx264", quality=None,
-                     ffmpeg_params=["-crf", str(CRF), "-g", str(GOP), "-preset", "slow", "-pix_fmt", "yuv420p"])
+                     ffmpeg_params=["-crf", str(CRF), "-g", str(GOP), "-preset", "slow"])
     return views
 
 

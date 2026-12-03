@@ -62,6 +62,7 @@
     box.append(h('h4', {}, 'Status at the last log (measured)'), h('ul', {}, v.lines.map((l) => h('li', {}, l))));
     const f = v.figures;
     if (v.perception) box.append(...root.TF.perception.detail(v, h, plot));
+    if (v.trace) box.append(root.TF.trace.render(v.trace, h));
     if (f.return) box.append(h('h4', {}, 'Average return'), plot(f.return, 'Average episode return', RETURN_NOTE));
     if (f.rewards) box.append(h('h4', {}, 'Reward terms paid'), plot(f.rewards, 'Reward terms paid',
       'Per-step mean of each reward term this version pays (or that was logged non-zero); same smoothing.'));

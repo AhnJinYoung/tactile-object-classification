@@ -17,28 +17,33 @@ _Updated after every change or finished experiment. Last update: 2026-12-03._
 
 ### Previous work done
 
-- **What:** Perception versions in the Reports tab. A version whose metrics log recognition (`acc/top1_scene`: v13,
-  v14) gets perception figures instead of the rollout ones of its frozen actor (`tacfind/report/perception_figs.py`,
-  `docs/report/src/perception.js`): recognition (top-1 among the scene's objects and the library, training vs the
-  held-out probe, chance lines, stage boundary), confidence (AUROC target vs distractor, predicted vs label mean),
-  recognition by contact time, touch data per object (rarest first; per-object accuracy is not logged), losses,
-  health; a one-line summary of the latest values on top, and a "Perception versions" table under the all-versions
-  table. Perception versions stay out of the ranking and the normalised-return figures. The Objects tab's 201 hold
-  images are now inlined in the page (same bytes), so the build fell from 490 to 291 files; guard back at 480. Fixed
-  on the way: the page's config composition missed presets that include another preset (`- blind_pinch_lift`).
-- **Why:** The rollout figures of v13 / v14 showed only the frozen v12 actor; the build was near the 512-file limit.
-- **Results** (measured, training = mean of the last 10 logs / held-out = last probe): v13 (points, 50.9 M steps)
-  scene top-1 0.84 / 0.75 (chance 0.34), library top-1 0.40 / 0.36 (chance 0.025 / 0.0625), AUROC 0.55 / 0.54;
-  v14 (latent, 57.7 M steps) 0.89 / 0.81, 0.52 / 0.43, AUROC 0.51 / 0.50. Report tests 40 passed, JS tests 21
-  passed.
+- **What:** "How a touch becomes a confidence", an interactive block in v14's report (Reports tab). A trace recorder
+  (`scripts/evaluate.py --run <run> --trace <dir>`, `tacfind/viz/trace.py`, `trace_export.py`) plays the first
+  episode of N standard 3-8-object scenes with v14's frozen v12 actor (mean action, CPU) and keeps every matcher
+  intermediate per control step: pad contacts and forces, z_touch, the 8 touch tokens, the cross-attention weights
+  (64 target tokens x 8 touch tokens), per-target-token explained / difference norms and additive shares of the
+  confidence logit, z_diff, b_hat, the label b, touched and best-guess objects. Per kind (target lift, distractor
+  lift) it writes the episode whose b_hat at the hold (last 0.5 s) is closest to the median of that kind (scenes of
+  3+ objects; distractor lifts only where the target was never touched): a 4-view clip and an int8-coded JSON. The
+  page (`docs/report/src/trace.js`, `tracedraw.js`, `tacfind/report/trace.py`) has a scenario selector (A target,
+  B distractor, C held-out target), a scrubber with play / pause synced to the clip, and six pipeline stages.
+- **Why:** the user asked how b_hat and z_diff are produced, with one example episode shown through the network.
+- **Results** (measured, v14 `last.pt`; 256 training-object worlds, 160 held-out): target lifts 99 / 248 finished
+  lifts on training objects. A (tomato soup can among 4 objects): first contact 2.75 s on the golf ball (b_hat 0.00),
+  target touched from 5.05 s, b_hat peaks 0.53 at 6.05 s (label 0.38), 0.27 at the end (label 0.16); b_hat follows
+  the label (correlation 0.98); best guess right on 94 % of target-touch steps. B (tennis ball lifted, target
+  adjustable wrench): b_hat at most 0.005. C (held-out baseball): b_hat peaks 0.56 at 2.85 s (label 0.40),
+  correlation 0.91. Medians of b_hat at the hold: target lifts 0.32 (train, n 70) / 0.27 (held-out, n 30),
+  distractor lifts 0.002 / 0.003. The cross-attention is nearly uniform (largest weight about 0.14-0.18 against
+  0.125 uniform) and the 64 target tokens differ little (shares of the logit span about 0.02-0.1): the confidence
+  comes from the pooled difference features, not from a localised part of the shape. Build 297 files; report tests
+  41, trace tests 5, JS tests 25 passed.
 
 ### Ongoing
 
-- **What:** nothing of ours runs; the full runs v13 (GPUs 0, 1) and v14 (GPUs 2, 3) are ready: contrastive 382
-  iterations = 100.1 M env steps, then confidence 191 iterations = 50.1 M, 2 x 4096 worlds each.
-- **Why:** the pilots show both matchers learn; the full runs give the stage-2 confidence too.
-- **Predicted outcomes (predictions):** about 3 h each; v14 (latent, v12's z_touch) stays ahead of v13 in retrieval;
-  the confidence AUROC rises above 0.5 only in the confidence stage; dice stays rarely touched.
+- **What:** nothing runs.
+- **Why:** v13 / v14 are finished; the trace block awaits review.
+- **Predicted outcomes (predictions):** none.
 
 ### Future works
 

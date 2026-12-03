@@ -410,3 +410,29 @@ def test_perception_versions_stay_out_of_the_ranking(tmp_path):
     assert set(v2["figures"]) == {"recognition", "losses", "confidence", "touches", "ctime", "health"}
     assert [p["version"] for p in tab["perception"]] == ["v2"] and tab["perception"][0]["sceneHeld"] == 0.4
     assert "reports/v2/recognition.webp" in copied and "reports/v2/return.webp" not in copied
+
+
+def test_trace_block_lists_scenarios_in_page_order(tmp_path):
+    from tacfind.report.trace import import_trace, trace_data
+
+    src = tmp_path / "trace_out"
+    src.mkdir()
+    head = lambda key: {"key": key, "objects": ["a", "b", "c"], "target": "a", "lifted": "a", "steps": 5,  # noqa: E731
+                        "dt": 0.05, "first_contact_s": 0.1, "selection": {"n": 3}, "views": ["overview"],
+                        "clip": f"{key}.mp4", "data": f"{key}.json", "label": "v9 last"}
+    for split, keys in (("train", ["train_distractor", "train_target"]), ("heldout", ["heldout_target"])):
+        (src / f"trace_{split}.json").write_text(json.dumps({"split": split, "worlds": 8, "lifts": {"target": 2},
+                                                             "episodes": [head(k) for k in keys]}))
+        for k in keys:
+            (src / f"{k}.mp4").write_bytes(b"video")
+            (src / f"{k}.json").write_text("{}")
+    (src / "notes.txt").write_text("not copied")
+    dest = import_trace(src, "v9", tmp_path / "store")
+    assert not (dest / "notes.txt").exists()
+    (dest / "heldout_target.mp4").unlink()  # a scenario without its clip is left out
+    data, files = trace_data(dest, "reports/v9/trace")
+    assert [s["letter"] for s in data["scenarios"]] == ["A", "B"] and data["label"] == "v9 last"
+    a = data["scenarios"][0]
+    assert a["clip"] == "reports/v9/trace/train_target.mp4" and a["scan"] == {"worlds": 8, "lifts": {"target": 2}}
+    assert set(files) == {f"reports/v9/trace/train_{k}.{e}" for k in ("target", "distractor") for e in ("mp4", "json")}
+    assert trace_data(tmp_path / "missing", "x") is None
