@@ -171,3 +171,46 @@ def test_novel_touch_pays_each_point_once(cfg):
     env.reset_worlds(torch.tensor([True, False, False]))
     assert not nov.seen[0].any() and not nov.cells[0].any() and nov.seen[1:].sum() >= 0
     env.sim.pool.shutdown()
+
+
+def gated_env(**target):
+    """The fake env with the target gate on: world 0's target is slot 0, world 1's is slot 0 too."""
+    env = fake_env()
+    env.cfg.collect.target = SimpleNamespace(enabled=True, success=10.0, wrong_pick=-5.0, w_carry_distractor=-0.02,
+                                             **target)
+    env.target = torch.tensor([0, 0])
+    return env
+
+
+def test_target_gate_pays_grab_shaping_on_the_target_only():
+    """World 0 pinches and lifts a distractor (slot 1): no grab / lift pay, the carry penalty, then a wrong pick that
+    ends the episode as a terminal failure. World 1 pinches and lifts its target: grab / lift pay, then success."""
+    task = make(gated_env())
+    a = torch.zeros(N, 28)
+    info = {"height": torch.tensor([[0.0, 0.12, 0.0], [0.12, 0.0, 0.0]]), "timeout": torch.zeros(N, dtype=torch.bool)}
+    r = reading({(0, 1): [0, 1], (1, 0): [0, 1]})
+    outs = [task(r, info, a, a) for _ in range(4)]  # grab_time 2 steps, then hold_time 2 steps
+    (_, _, o1), (_, _, o2) = outs[0], outs[1]
+    assert o1["f/touch_distractor"].tolist() == [True, False] and o1["f/touch_target"].tolist() == [False, True]
+    assert o2["r/grab"].tolist() == [0.0, 1.0] and o2["r/lift"][0] == 0 and o2["r/lift"][1] > 0
+    assert torch.allclose(o2["r/carry_distractor"], torch.tensor([-0.02, 0.0]))
+    assert o2["f/lift_distractor"].tolist() == [True, False] and o2["f/lift_target"].tolist() == [False, True]
+    reward, done, out = outs[3]
+    assert done.tolist() == [True, True] and out["success"].tolist() == [False, True]
+    assert out["wrong_pick"].tolist() == [True, False] and out["terminal"].tolist() == [True, False]
+    assert out["r/wrong_pick"].tolist() == [-5.0, 0.0] and out["r/target_success"].tolist() == [0.0, 10.0]
+    assert torch.allclose(reward, sum(out[k] for k in out if k.startswith("r/")))
+    assert out["ep/target_touched"].tolist() == [0.0, 1.0] and out["ep/distractors_released"].tolist() == [0.0, 0.0]
+    assert out["lifted"].tolist() == [-1, 2]  # world 1's target: slot 0 holds object 2 (lib_of = identity)
+
+
+def test_target_gate_counts_released_distractors_and_timeouts():
+    task = make(gated_env())
+    a, timeout = torch.zeros(N, 28), torch.tensor([True, False])
+    info = {"height": torch.zeros(N, K), "timeout": torch.zeros(N, dtype=torch.bool)}
+    task(reading({(0, 1): [1]}), info, a, a)  # world 0 touches distractor slot 1 and lets go
+    info["timeout"] = timeout
+    reward, done, out = task(reading({}), info, a, a)
+    assert done.tolist() == [True, False] and not out["terminal"].any() and out["c/timeout_end"].tolist() == [1.0, 0.0]
+    assert out["ep/distractors_released"].tolist() == [1.0, 0.0] and out["ep/chance"].tolist() == [0.5, 0.0]
+    assert out["r/target_success"].sum() == 0 and out["r/wrong_pick"].sum() == 0

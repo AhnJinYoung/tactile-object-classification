@@ -1,0 +1,11 @@
+# @package _global_
+# v15: target finding with the frozen v14 perception. The actor (v12's, from the v14 checkpoint) now also reads
+# z_diff and the confidence of the frozen matcher (detached); their first-layer input columns start at zero (actor
+# and critic), so at step 0 it acts exactly as v12. Identical to v16 (find_blind) except for what the actor sees.
+defaults:
+  - find_blind
+  - _self_
+name: find_perception
+version: v15
+description: v15 target finding - v12 actor reading the frozen v14 z_diff and confidence, target-gated reward.
+policy: {blind: false, split_norm: true, from_blind: true}

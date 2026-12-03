@@ -61,18 +61,20 @@ class TacFind(nn.Module):
 
     @property
     def blind(self) -> bool:
-        """The policy sees no target (`policy=blind`): the matcher is skipped and z_diff, confidence are zeros."""
+        """The policy sees no target (`policy=blind`): it gets zeros for z_diff and the confidence."""
         return self.policy.blind
 
     def perceive(self, obs_hist: Tensor, hist_mask: Tensor, touch_pts: Tensor, touch_mask: Tensor,
                  target: TargetCode | None) -> Percept:
         """Args:
             obs_hist: (B, H, D_o) oldest first. hist_mask: (B, H) bool, True = real step.
-            touch_pts: (B, L, 8) contact points. touch_mask: (B, L) bool. target: TargetCode with B rows (None when
-            `blind`).
+            touch_pts: (B, L, 8) contact points. touch_mask: (B, L) bool. target: TargetCode with B rows, or None
+            (only when `blind`): the matcher is skipped and z_diff, confidence are zeros. A blind policy given a
+            target gets the matcher's outputs for logging only (`act` hides them from it).
         """
         z_touch = self.touch_encoder(obs_hist, hist_mask)
-        if self.blind:
+        if target is None:
+            assert self.blind, "a sighted policy needs the target"
             zero = torch.zeros_like(z_touch)
             return Percept(z_touch, zero, zero[:, 0], zero)
         return Percept(z_touch, **self.matcher(z_touch, touch_pts, touch_mask, target))
@@ -89,7 +91,9 @@ class TacFind(nn.Module):
             action distribution (mean (B, act_dim)), value (B,), the policy's auxiliary outputs ({} if none).
         """
         z_diff, conf = percept.z_diff, percept.conf
-        if detach_matcher:
+        if self.blind:  # the blind policy never sees the matcher's outputs, even when they were computed (logging)
+            z_diff, conf = torch.zeros_like(z_diff), torch.zeros_like(conf)
+        elif detach_matcher:
             z_diff, conf = z_diff.detach(), conf.detach()
         out = self.policy(obs_hist[:, -1], percept.z_touch, z_diff, conf, priv, apriv, **(extra or {}))
         return out if len(out) == 3 else (*out, {})

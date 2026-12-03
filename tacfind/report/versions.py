@@ -58,6 +58,12 @@ def reward_terms(cfg: dict) -> list[str]:
     if w("w_reach"):
         out.append(f"reach {c['w_reach']} x (1 - tanh(d / {c['reach_scale']} m)) per step, none while holding")
     out += [f"{k[2:]} {c[k]}" for k in ("w_oppose", "w_multi", "w_new_cell", "w_success", "w_overforce") if w(k)]
+    tg = c.get("target") or {}
+    if tg.get("enabled"):  # target gate (envs/target_gate.py)
+        out = [f"{t} (target only, as clamp, pinch, thumb_touch)" if t.split()[0] in ("grab", "lift") else t
+               for t in out]
+        out += [f"target_success {tg['success']} once", f"wrong_pick {tg['wrong_pick']} once (ends the episode)",
+                f"carry_distractor {tg['w_carry_distractor']} per step a distractor is carried"]
     rate = (cfg["env"].get("reward") or {}).get("action_rate")
     return out + ([f"action_rate {rate} x mean squared action change"] if rate else [])
 

@@ -5,6 +5,8 @@ iterations the trainer lends it its collect / window / loss code (by swapping in
 library for the duration of `run`): the stage's actor drives the held-out worlds for `iters` rollouts, then every
 window of the last rollout is scored without gradients against the held-out library (retrieval among the scene's
 objects and among the 16 held-out objects, confidence loss and AUROC, data coverage). Nothing is trained on it.
+In a target-finding PPO stage (`trainer.find`) the probe instead reports the task's rates over its `iters` rollouts
+(`logger.rates`: success, wrong pick, timeout, pick precision, confidence at the events) as `heldout/...`.
 """
 
 from contextlib import contextmanager
@@ -14,6 +16,7 @@ from omegaconf import DictConfig
 
 from tacfind.envs.bin_env import BinEnv
 from tacfind.envs.explorer import Explorer
+from tacfind.train.logger import rates
 from tacfind.train.rollout import Rollout
 from tacfind.train.stages import Stage
 from tacfind.train.viz import DATA_OBJECT, HELDOUT_OBJECT
@@ -63,6 +66,8 @@ class HeldoutProbe:
         Returns:
             `heldout/...` scalars (device tensors) and `heldout_obj/<name>` shares of touched windows.
         """
+        if not tr.perceives(stage):
+            return self.task_rates(tr, stage, it)
         score = Stage("heldout", stage.actor, 0, [], {"contrastive": 1.0, "confidence": 1.0}, 0.0, 1, stage.batch_size)
         recompute, tr.recompute = tr.recompute, (False, False)
         with self.lent(tr):
@@ -79,3 +84,15 @@ class HeldoutProbe:
         out |= {k: torch.stack(v).nanmean() for k, v in terms.items()}
         return {(f"{HELDOUT_OBJECT}{k[len(DATA_OBJECT):]}" if k.startswith(DATA_OBJECT) else
                  f"heldout/{k.replace('/', '_')}"): v for k, v in out.items()}
+
+    @torch.no_grad()
+    def task_rates(self, tr, stage: Stage, it: int) -> dict:
+        """The stage's actor on the held-out worlds for `iters` rollouts (no loss, no learning); their summed episode
+        and event counts as rates: `heldout/<rollout or conf name>` scalars (device tensors)."""
+        act = Stage("heldout", stage.actor, 0, [], {}, 0.0, 1, stage.batch_size)
+        with self.lent(tr):
+            sums = [tr.collect(act, it) for _ in range(self.iters)]
+        total = {k: sum(s[k] for s in sums) for k in sums[0]}
+        prefix = {"rollout": "", "conf": "conf_", "reward": "reward_"}
+        return {f"heldout/{prefix[k.split('/')[0]]}{k.split('/', 1)[1]}": v for k, v in rates(total).items()
+                if k.split("/")[0] in prefix}

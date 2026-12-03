@@ -16,12 +16,13 @@ from tacfind.envs.bin_env import BinEnv
 from tacfind.envs.scene import FINGERS, HAND
 
 TARGET_RGBA = (0.2, 0.9, 0.3, 0.25)
+PIN_RGBA = (0.1, 1.0, 0.2, 1.0)  # solid marker floating above the target (render-only scene geoms, no physics)
 TURNS = (0.0, 40.0, -40.0, 80.0, -80.0, 120.0, -120.0, 160.0, -160.0)  # deg, tried in order by `face: arm` views
 
 
 class WorldRenderer:
-    """Renders world i of a `BinEnv` with the textured objects; a translucent green sphere marks the target (find task
-    only), red dots the tactile contact points.
+    """Renders world i of a `BinEnv` with the textured objects; a translucent green sphere and a solid green pin above
+    it mark the target (find task and the collect task's target gate only), red dots the tactile contact points.
 
     Args:
         env: the environment.
@@ -97,13 +98,13 @@ class WorldRenderer:
         return True
 
     def _marks(self, d: mujoco.MjData, st: dict) -> None:
-        """Target sphere (find task) and contact dots, added to the scene of the current view."""
+        """Target sphere and pin (find task, target gate) and contact dots, added to the scene of the current view."""
         scn, eye = self.renderer.scene, np.eye(3).ravel()
         marks = [(p, 0.006, (1, 0.1, 0.1, 1)) for p in st["pts"][st["pts_valid"]]]
-        if self.env.task is None:
+        if self.env.task is None or getattr(self.env.task, "gate", None) is not None:
             target = int(st["active_body"][st["target_slot"]])
             radius = float(self.env.clouds[int(st["target_lib"]), :, :3].norm(dim=-1).max()) + 0.01
-            marks.append((d.xpos[target], radius, TARGET_RGBA))
+            marks += [(d.xpos[target], radius, TARGET_RGBA), (d.xpos[target] + [0, 0, radius + 0.03], 0.012, PIN_RGBA)]
         for pos, size, rgba in marks:
             if scn.ngeom < scn.maxgeom:
                 mujoco.mjv_initGeom(scn.geoms[scn.ngeom], mujoco.mjtGeom.mjGEOM_SPHERE, [size, 0, 0], pos, eye, rgba)

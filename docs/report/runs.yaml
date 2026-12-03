@@ -181,3 +181,23 @@
   model: "hulls and rendering fixed; stiff contacts"
   changes: "As v13, but the touch side of the point transformer reads the frozen v12 touch embedding z_touch split into tokens (the variant drawn in the architecture figure). Commit 7bf3a93."
   outcome: "Finished 150 M env steps (2 H100). Top-1 among the scene's objects 0.90 on training objects, 0.80 held-out (chance about 0.33); among the library 0.55 of 40 / 0.41 of 16. Confidence AUROC target vs distractor 0.93 training, 0.86 held-out."
+
+- version: v15
+  name: "find, with perception"
+  date: 2026-12-04
+  run: "*_v15_find_perception"
+  hf: napalna/tactile-v15-find-perception
+  status: running
+  model: "hulls and rendering fixed; stiff contacts"
+  changes: "Target finding (env.collect.target): v12's actor from the v14 checkpoint now also reads the frozen v14 z_diff and confidence (detached; their first-layer columns start at zero, so it starts as v12). Grab-type shaping on the target only, success +10 (target held as v12's success), wrong pick -5 (a distractor held; ends the episode), -0.02 per step carrying a distractor. 20 s episodes, normal starts, arm action noise raised to std 0.37. PPO on the policy only; touch encoder, target encoder, matcher frozen."
+  outcome: ""
+
+- version: v16
+  name: "find, blind control"
+  date: 2026-12-04
+  run: "*_v16_find_blind"
+  hf: napalna/tactile-v16-find-blind
+  status: running
+  model: "hulls and rendering fixed; stiff contacts"
+  changes: "Control of v15: the same reward, scenes, initialisation and budget, but the actor stays blind (zeros for z_diff and the confidence; the frozen matcher runs for the confidence metrics only)."
+  outcome: ""

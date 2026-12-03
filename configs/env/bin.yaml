@@ -266,6 +266,12 @@ collect:                       # task collect: per-step weights, sense < lift < 
   pad_force_limit: 30.0        # N per pad (the real sensor's range)
   link_force_limit: 50.0       # N, hand-link (non-pad) contact force on objects, per world
   pad_force_max: null          # N: a pad above it ends the episode as a failure (Sharpa's 50 N max load); null: off
+  target:                      # target gate (envs/target_gate.py): the collect task becomes target finding
+    enabled: false
+    success: 10.0              # once, the target held as the success above (lift_height, hold_time, clamp, shake)
+    wrong_pick: -5.0           # once, a distractor held the same way; ends the episode as a failure (no bootstrap)
+    w_carry_distractor: -0.02  # per step while a distractor is carried off the table (grab / lift / clamp / pinch /
+                               # thumb_touch shaping pay on the target only; sense / novelty terms on every object)
 
 # --- rendering ----------------------------------------------------------------------------------------------------
 render:

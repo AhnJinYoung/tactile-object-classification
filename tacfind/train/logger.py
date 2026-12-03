@@ -182,7 +182,18 @@ def rates(s: dict) -> dict:
             out["rollout/grab_attempts_search"] = s["c/grab_attempt_search"] / s["c/ep_search"]  # per episode
     if "c/wedge_end" in s:
         out["rollout/wedge_end_rate"] = s["c/wedge_end"] / n  # episodes ended by a carry without a clamp
+    if "c/timeout_end" in s:  # target gate (envs/target_gate.py): outcomes, picks, and the confidence the actor saw
+        picks = s["success"] + s["wrong"]
+        out |= {"rollout/timeout_rate": s["c/timeout_end"] / n, "rollout/pick_precision": s["success"] / picks,
+                "rollout/lift_target_share": s["c/lift_start_target"] / s["c/lift_start"],
+                "rollout/lifts_per_episode": s["c/lift_start"] / n,
+                "rollout/time_to_success": s["c/success_s"] / s["success"],
+                "rollout/carry_distractor_frac": s["c/carry_distractor"] / steps}
+        out |= {f"conf/{k}": s[f"c/conf_{k}"] / s[f"c/n_{k}"] for k in CONF_EVENTS if f"c/n_{k}" in s}
     return out
+
+
+CONF_EVENTS = ("touch_target", "touch_distractor", "lift_target", "lift_distractor")  # "f/<event>" flags
 
 
 def to_floats(scalars: dict, device) -> dict[str, float]:

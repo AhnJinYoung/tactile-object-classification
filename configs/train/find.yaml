@@ -1,0 +1,10 @@
+# Target finding (env.collect.target): PPO on the policy only; touch encoder, target encoder and matcher stay frozen
+# (the latent matcher reads the frozen z_touch). iters: 1145 x 32 steps x 8192 worlds in total (one GPU x 8192 or two
+# x 4096) = 300.2 M env steps.
+stages:
+  find:
+    actor: policy
+    iters: 1145
+    train: [policy]
+    loss: {ppo: 1.0}
+    lr: 3.0e-4

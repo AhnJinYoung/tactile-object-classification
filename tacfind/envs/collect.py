@@ -35,6 +35,8 @@ hand-object contacts deeper than 5 mm and 10 mm; and per finished episode ("ep/.
 surface points felt per touched object) and the number of objects touched. Success: a held object with
 h >= lift_height for `hold_time` s; the world then resets. The reset is a truncation for PPO (bootstrapped with the
 value, like the time-out), so ending an episode early by succeeding never costs the policy its per-step rewards.
+Target gate (`target.enabled`, `target_gate.py`): grab-type shaping only on the target, success = the target held,
+holding a distractor = a wrong pick (terminal), a per-step penalty while a distractor is carried.
 """
 
 import torch
@@ -42,6 +44,7 @@ import torch
 from tacfind.envs.clamp import Shake, held_tight, pad_clamp, part_contacts, relaxed_clamp, tip_contacts
 from tacfind.envs.grab import Grab
 from tacfind.envs.novelty import Novelty
+from tacfind.envs.target_gate import TargetGate
 
 TERMS = ("sense", "grab", "lift", "action_rate")
 
@@ -81,6 +84,8 @@ class CollectTask:
         self.prev_grip = torch.zeros(env.n, device=env.device)  # grab primitive: grip of the previous step
         self.novel = getattr(c, "sense_mode", "per_step") == "novel"
         self.novelty = Novelty(env)
+        tg = getattr(c, "target", None)
+        self.gate = TargetGate(env, tg) if tg is not None and tg.enabled else None  # target finding (target_gate.py)
         self.obj_episodes, self.obj_success = z(len(env.clouds)), z(len(env.clouds))  # per library object, see `count`
         if hasattr(env, "mjm"):  # hand and object geoms, for the hand-link forces and the penetration depths
             m, t = env.mjm, lambda x: torch.tensor(x, device=env.device)  # noqa: E731
@@ -102,6 +107,8 @@ class CollectTask:
         for k, v in self.paid.items():
             self.paid[k] = torch.where(mask, 0, v)
         self.novelty.reset(mask)
+        if self.gate:
+            self.gate.reset(mask)
 
     def _budget(self, key: str, on: torch.Tensor, cap: int | None) -> torch.Tensor:
         """`on` (N,) limited to the first `cap` paid steps of the episode (no limit when cap is None)."""
@@ -118,7 +125,8 @@ class CollectTask:
             action, prev_action: (N, 28) this and the previous action.
         Returns:
             reward (N,), done (N,) bool, and the logged fields: "r/<term>" (N,) per reward term, "sense" / "grab"
-            (N,) bool, "success" (N,) bool, "lifted" (N,) long library index of the object that succeeded (-1 none).
+            (N,) bool, "success" (N,) bool, "wrong_pick" (N,) bool (target gate only), "lifted" (N,) long library
+            index of the object that succeeded (-1 none); with the target gate also its "ep/", "c/", "f/" fields.
         """
         c, env = self.c, self.env
         touch = r["slot_force"] > 0  # (N, 5, K): this pad has a valid reading and this object pushes on it
@@ -129,19 +137,20 @@ class CollectTask:
         up = held  # (N, K) what the lift reward and the success count
         if getattr(c, "lift_mode", "held") == "carried":
             up = (self.grab.count["carried"] >= c.carried_steps) & (h > c.carried_clearance) & env.slot_valid
+        elig = self.gate.is_target() if self.gate else env.slot_valid  # (N, K) objects whose grab-type shaping pays
         cl = self.clamp
         strict, clamp = self._clamps(r, touch, h)  # (N, K) each; `clamp` is the configured level
         q = torch.where(clamp, 1.0, cl.q_low) if cl else torch.ones_like(h)  # lift quality of each object
         hold_prev = self.hold
         self.hold = torch.where(up & (h >= c.lift_height) & (clamp if cl and cl.success else True), self.hold + 1, 0)
         done_k = self.hold >= self.hold_steps
-        success = done_k.any(1)
+        success, wrong = self.gate.outcome(done_k) if self.gate else (done_k.any(1), torch.zeros_like(done_k[:, 0]))
         sense = touch.any(2).any(1)  # an object, not the table (pads may feel it: `tactile_table`)
         nov = self.novelty(r)
         per_step = 0.0 if self.novel else c.w_sense  # novel mode: pay new points / objects instead (below)
         terms = {"r/sense": per_step * self._budget("sense", sense, self.sense_cap).float(),
-                 "r/grab": c.w_grab * held.any(1).float(),
-                 "r/lift": self._lift(h, up, clamp, q),
+                 "r/grab": c.w_grab * (held & elig).any(1).float(),
+                 "r/lift": self._lift(h, up & elig, clamp, q),
                  "r/action_rate": self.w_rate * (action - prev_action).square().mean(1)}
         if getattr(c, "w_multi", 0.0) or getattr(c, "w_oppose", 0.0):  # the ladder: higher rung only, never with grab
             oppose = (touch[:, 0] & touch[:, 1:].any(1) & env.slot_valid).any(1) & ~held.any(1)
@@ -153,7 +162,7 @@ class CollectTask:
             terms["r/new_object"] = c.w_new_object * nov["new_objects"].float()
         if getattr(c, "w_new_cell", 0.0):
             terms["r/new_cell"] = c.w_new_cell * nov["new_cells"].float()
-        terms |= self._ladder(touch, up, clamp) | self._search(r, sense)
+        terms |= self._ladder(touch, up, clamp, elig) | self._search(r, sense)
         if self.grab_contact:  # grip > min_grip with >= 2 digits on one object, at most `budget` s per episode
             gc, env = self.grab_contact, self.env
             dig, _ = part_contacts(env.sim.contacts(), env.digit_of_geom, 5, env.tactile.obj_of_geom, env.obj_slot,
@@ -175,10 +184,14 @@ class CollectTask:
         done = success | info["timeout"]
         terminal = (raw > c.pad_force_max).any(1) if getattr(c, "pad_force_max", None) else torch.zeros_like(done)
         wedge_end = self._wedge(up, clamp)
-        terminal = terminal | wedge_end  # a failure: no bootstrap
+        terminal = terminal | wedge_end | wrong  # a failure: no bootstrap
         done = done | terminal
+        find = {}
+        if self.gate:
+            more, find = self.gate(touch, up, success, wrong, done, info["timeout"] & done & ~success & ~terminal)
+            terms |= more
         lib_active = env.lib_of(env.active)
-        lifted = torch.where(success, lib_active.gather(1, done_k.float().argmax(1, keepdim=True))[:, 0], -1)
+        lifted = torch.where(success, lib_active.gather(1, (done_k & elig).float().argmax(1, keepdim=True))[:, 0], -1)
         self.count(done, lib_active, lifted)
         reward = sum(terms.values())
         episode = {"ep/coverage_frac": nov["coverage"] * done, "ep/objects_touched": nov["objects"].float() * done}
@@ -190,22 +203,24 @@ class CollectTask:
             on = f > env.grab.touch
             metrics |= {"m/grip_mean": env.grab.s, "m/digit_force_mean": (f * on).sum(1) / on.sum(1).clamp(min=1),
                         "m/digit_force_over_30n": (f > 30).float().mean(1)}
-        flags = {"terminal": terminal, "sense": sense, "grab": held.any(1), "success": success, "lifted": lifted}
+        flags = {"terminal": terminal, "sense": sense, "grab": held.any(1), "success": success, "lifted": lifted,
+                 "wrong_pick": wrong}
         metrics |= {f"m/held_{m}_frac": v.any(1).float() for m, v in modes.items()}  # every mode, for comparison
         metrics["m/lifted_frac"] = up.any(1).float()
         metrics |= self._thumb_metrics(r, touch)
         shake = self.shake(up, h) if self.shake else torch.zeros_like(reward)
         counts = self._counts(sense, up, clamp, hold_prev, done_k) | counts_extra
         show = {"q": (q * up).amax(1), "clamp": clamp.any(1), "hold_s": self.hold.amax(1) * self.dt, "shake_n": shake}
-        return reward, done, terms | episode | metrics | reach | flags | counts | show
+        return reward, done, terms | episode | metrics | reach | flags | counts | show | find
 
-    def _ladder(self, touch: torch.Tensor, up: torch.Tensor, clamp: torch.Tensor) -> dict:
+    def _ladder(self, touch: torch.Tensor, up: torch.Tensor, clamp: torch.Tensor, elig: torch.Tensor) -> dict:
         """Rungs toward the clamp on objects not carried, the highest only, each within its per-episode budget:
         thumb pad on an object (`thumb.w_touch`) < thumb pad + another pad on one object (`thumb.w_pinch`) < pad
         clamp (`clamp.w_step`); plus the thumb posture regulariser `thumb.w_oppose` x max(0, d - `thumb.gap0`), d =
-        distance from the thumb pad centre to the centroid of the index and middle pad centres, m."""
+        distance from the thumb pad centre to the centroid of the index and middle pad centres, m. Rungs count
+        only on the objects in `elig` (N, K) (the target, with the target gate)."""
         cl, th, out = self.clamp, self.thumb, {}
-        free = self.env.slot_valid & ~up  # (N, K)
+        free = self.env.slot_valid & ~up & elig  # (N, K)
         rung3 = (clamp & free).any(1)
         rung2 = (touch[:, 0] & touch[:, 1:].any(1) & free).any(1) & ~rung3
         rung1 = (touch[:, 0] & free).any(1) & ~rung2 & ~rung3

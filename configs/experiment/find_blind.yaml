@@ -1,0 +1,20 @@
+# @package _global_
+# v16, control of v15: target finding with a BLIND actor (zeros for z_diff and the confidence; the frozen v14 matcher
+# still runs, for the confidence metrics only). Same as v15 otherwise: v12's actor and v14's perception from the v14
+# checkpoint, v12's physics and scenes (3-8 objects, one the target; claw coupling, pinch start, arm force limit),
+# normal starts only, the target-gated collect reward (env.collect.target), 20 s episodes, PPO on the policy only.
+defaults:
+  - perception_latent           # v12's env and blind policy, v14's matcher (latent) and network sizes
+  - override /train: find
+  - _self_
+name: find_blind
+version: v16
+description: v16 target finding, blind control - v12 actor, target-gated reward, zeros for z_diff and confidence.
+init_from: runs/20261202-175255_v14_perception_latent/ckpt/last.pt   # v12's actor + touch encoder, v14's perception
+init_only: null
+policy: {reset_log_std: null, floor_log_std: -1.0}   # v12's noise, the small arm noise (std 0.15-0.4) raised to 0.37
+env:
+  timeout: 20.0                 # v12: 15 s; room to check several objects and still lift
+  collect: {target: {enabled: true}}
+heldout_probe: {every: 10, n_envs: 512, iters: 4}
+viz_steps: 400                  # one whole 20 s episode per video

@@ -20,6 +20,7 @@ from tacfind.envs.explorer import Explorer
 from tacfind.networks.model import Percept, TacFind
 from tacfind.train import dist
 from tacfind.train.checkpoint import load_resume, save_state
+from tacfind.train.find import FindCaption, add_conf_sums
 from tacfind.train.logger import RunLogger, gpu_mem_gb, rates, to_floats
 from tacfind.train.losses import chamfer_loss, confidence_loss, contrastive_loss, ppo_loss, uniformity_loss
 from tacfind.train.metrics import object_share, perception_metrics, scene_mask
@@ -88,6 +89,10 @@ class Trainer:
                 logger.write_summary(pregrasp_bank=stats)
         self.buf = Rollout(self.N, self.T, self.H, len(env.clouds), self.dev)
         self.contact_steps = torch.zeros(self.N, dtype=torch.long, device=self.dev)  # steps with a touch, this episode
+        # target finding (collect task with the target gate): the matcher always runs, a blind actor only for logging
+        self.find = env.task is not None and env.task.gate is not None
+        self.find_caption = FindCaption(env, {int(j): o.family for j, o in zip(env.lib_ids, env.split_objects)}) \
+            if self.find else None
         self.structured = hasattr(self.model.policy, "env_action")  # policy=structured: aux losses, mapped actions
         self.teacher = None
         if self.structured and cfg.policy.distill:
@@ -117,7 +122,10 @@ class Trainer:
 
     def _init_weights(self, state: dict, only: list[str] | None) -> None:
         """Load `init_from` weights: all of them (strict), or only the sub-modules named in `only` (dotted names; e.g.
-        a frozen pretrained actor, while the other modules start fresh)."""
+        a frozen pretrained actor, while the other modules start fresh). `policy.from_blind`: the checkpoint's blind
+        policy is widened into this sighted one first (`ActorCritic.widen_blind`)."""
+        if self.cfg.policy.get("from_blind"):  # a blind policy's weights: zero columns for z_diff and the confidence
+            state = self.model.policy.widen_blind(state)
         if only:
             state = {k: v for k, v in state.items() if any(k.startswith(f"{m}.") for m in only)}
             missing = self.model.load_state_dict(state, strict=False).missing_keys
@@ -127,6 +135,9 @@ class Trainer:
         if self.cfg.policy.get("reset_log_std") is not None:  # a fresh, smaller action noise for the new task
             with torch.no_grad():
                 self.model.policy.log_std.fill_(self.cfg.policy.reset_log_std)
+        if self.cfg.policy.get("floor_log_std") is not None:  # raise only the joints whose noise had become small
+            with torch.no_grad():
+                self.model.policy.log_std.clamp_(min=self.cfg.policy.floor_log_std)
 
     # ------------------------------------------------------------------------------------------------ stages --
     def run(self) -> None:
@@ -174,7 +185,8 @@ class Trainer:
             roll = self.collect(stage, it)
             t1 = time.time()
             upd = self.update(stage, opt, params)
-            if self.probe and self.perceives(stage) and (it % self.probe.every == 0 or it == stage.iters - 1):
+            if self.probe and (self.perceives(stage) or self.find) and (it % self.probe.every == 0
+                                                                       or it == stage.iters - 1):
                 upd |= self.probe.run(self, stage, it)  # every worker: the metrics are reduced in _log
             self.env_steps += self.N * self.T * self.world  # global env steps
             self.done_iter = it
@@ -249,9 +261,12 @@ class Trainer:
         rec = self.log.log(self.env_steps, it, stage.name, rec)
         show = ("loss/contrastive", "acc/contrastive_top1", "loss/confidence", "conf/mae", "loss/policy",
                 "rollout/return", "rollout/success_rate", "rollout/grab_frac", "reward/sense", "reward/grab",
-                "reward/reach", "reward/lift", "ppo/action_std", "perf/env_steps_per_s", "perf/gpu_mem_gb")
+                "reward/reach", "reward/lift") + ("rollout/wrong_pick_rate", "rollout/timeout_rate",
+                "rollout/pick_precision", "conf/lift_target", "conf/lift_distractor", "heldout/success_rate",
+                "heldout/wrong_pick_rate") * self.find + ("ppo/action_std", "perf/env_steps_per_s", "perf/gpu_mem_gb")
         print(f"[{stage.name} {it}] step {self.env_steps} " + " ".join(
-            f"{k.split('/')[1]}={rec[k]:.4g}" for k in show if rec.get(k) is not None), flush=True)
+            f"{'ho_' * k.startswith('heldout/')}{'conf_' * k.startswith('conf/')}{k.split('/')[1]}={rec[k]:.4g}"
+            for k in show if rec.get(k) is not None), flush=True)
 
     # ---------------------------------------------------------------------------------------------- rollout --
     def _store_obs(self, k: int, obs: dict, info: dict | None) -> None:
@@ -304,7 +319,8 @@ class Trainer:
         env, H, policy = self.env, self.H, stage.actor == "policy"
         self.model.eval()
         self.buf.advance()
-        code = self.model.encode_target(self.clouds) if (policy and not self.model.blind) or self.clip else None
+        code = self.model.encode_target(self.clouds) if (policy and (not self.model.blind or self.find)) or \
+            self.clip else None
         s = {k: torch.zeros((), device=self.dev) for k in ("episodes", "ret", "ret2", "success", "wrong", "len",
                                                            "contact", "touch_target", "bad")}
         out = {}
@@ -337,6 +353,8 @@ class Trainer:
                 s[k] = s.get(k, 0.0) + info[k].float().mean()
             for k in [k for k in info if k.startswith(("ep/", "c/"))]:  # per finished episode / event counts
                 s[k] = s.get(k, 0.0) + info[k].float().sum()
+            if self.find and policy:  # the confidence the actor saw at the task's events
+                add_conf_sums(s, info, out["conf_logit"])
             self.ep_ret, self.ep_len = self.ep_ret * ~done, self.ep_len * ~done
         if "ppo" in stage.loss:  # the bootstrap value of GAE
             self.last_value = self._act_all(self.T, code)["value"]
@@ -349,6 +367,11 @@ class Trainer:
         i = self.cfg.viz_world
         conf_logit = out["conf_logit"][i] if out else self._act(t, torch.tensor([i], device=self.dev),
                                                                code)["conf_logit"][0]
+        if self.find_caption is not None:  # target finding: target, touched object, confidence, outcome
+            conf = float(torch.sigmoid(conf_logit))
+            if self.clip.add(*self.find_caption(i, self.obs, conf, f"{stage.name} it {it}")):
+                self._finish_clip()
+            return
         last, fresh = self.env.last, bool(self.obs["first"][i])
         touched = int(last["touched"][i]) if last and not fresh else -1
         lines = [f"{stage.name} it {it}  t {int(self.env.t[i])}  touched {touched}  pads "

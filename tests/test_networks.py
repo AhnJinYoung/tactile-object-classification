@@ -261,3 +261,43 @@ def test_contrastive_learnability():
         acc_after = step(eval_pts, eval_mask, eval_obj)[1].item()
     print(f"learnability: top-1 accuracy {acc_before:.3f} -> {acc_after:.3f} (chance 0.25)")
     assert acc_after > 0.5, (acc_before, acc_after)
+
+
+def test_widened_blind_policy_acts_exactly_as_the_blind_one():
+    """`ActorCritic.widen_blind`: a blind policy's weights in the sighted split-norm layout give the blind policy's
+    action distribution and value for any z_diff and confidence (zero input columns); the matcher outputs then
+    reach the policy (gradients flow into the new columns)."""
+    torch.manual_seed(0)
+    blind_cfg, sighted_cfg = make_cfg(matcher="latent"), make_cfg(matcher="latent")
+    blind_cfg.policy.blind = True
+    sighted_cfg.policy.split_norm = True
+    blind, sighted = TacFind(blind_cfg, SPEC), TacFind(sighted_cfg, SPEC)
+    with torch.no_grad():
+        for v in blind.policy.parameters():
+            v.add_(0.05 * torch.randn_like(v))  # a "trained" blind policy, nothing at its initial values
+    sighted.load_state_dict(sighted.policy.widen_blind(blind.state_dict()))
+    x, priv = make_inputs(4), torch.randn(4, SPEC.priv_dim)
+    d0, v0, p = blind(**x, priv=priv)
+    d1, v1, p1 = sighted(**x, priv=priv)
+    assert p.conf.std() > 0 and p1.z_diff.abs().sum() > 0  # the sighted policy really gets non-zero inputs
+    assert torch.allclose(d0.mean, d1.mean, atol=1e-6) and torch.allclose(v0, v1, atol=1e-6)
+    assert torch.equal(d0.stddev, d1.stddev)
+    (d1.mean.sum() + v1.sum()).backward()
+    cut = SPEC.obs_dim + blind_cfg.dim
+    assert sighted.policy.actor[0].weight.grad[:, cut:].abs().sum() > 0  # the new columns learn
+
+
+def test_blind_policy_gets_zeros():
+    """A blind model given a target runs the matcher (for logging) but its policy sees zeros for z_diff and the
+    confidence: the actions do not depend on them, and the policy is called with zeros."""
+    cfg = make_cfg(matcher="latent")
+    cfg.policy.blind = True
+    model, x = TacFind(cfg, SPEC), make_inputs(4)
+    seen = {}
+    real = model.policy.forward
+    model.policy.forward = lambda obs, z, zd, c, *a: seen.update(z_diff=zd, conf=c) or real(obs, z, zd, c, *a)
+    dist, value, p = model(**x, priv=torch.randn(4, SPEC.priv_dim))
+    assert p.z_diff.abs().sum() > 0  # the matcher ran
+    assert not seen["z_diff"].any() and not seen["conf"].any()
+    blank = model.perceive(x["obs_hist"], x["hist_mask"], x["touch_pts"], x["touch_mask"], None)
+    assert not blank.z_diff.any() and not blank.conf_logit.any()  # no target: the matcher is skipped

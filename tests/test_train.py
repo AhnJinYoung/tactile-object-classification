@@ -355,3 +355,62 @@ def test_perception_with_frozen_actor(tmp_path, preset):
     (video,) = [v for v in (logger.dir / "videos").glob("contrastive_*.mp4")]
     frame = imageio.get_reader(video).get_data(0)
     assert frame.shape[0] == cfg.env.render.view_size[1] + 14 * 4 + 6  # caption: 3 collect lines + the matcher line
+
+
+def test_find_presets(tmp_path):
+    """v15 find_perception / v16 find_blind from a v14-like checkpoint (blind policy + trained perception): every module
+    loads; at step 0 the sighted policy acts and values exactly as the blind one on the same windows (zero columns),
+    while it really receives the matcher's outputs and the blind one zeros; only the policy trains; the task metrics,
+    the confidence at its events and the held-out task probe are logged; the video caption carries the task lines."""
+    small = ["heldout_probe.n_envs=2", "heldout_probe.iters=1", "env.start.tilt_prob=0.0", "viz_steps=3"]
+    base = make_cfg(tmp_path, "+experiment=perception_latent", "init_from=null", "heldout_probe.every=0")
+    source = Trainer(base, None)
+    with torch.no_grad():
+        for v in source.model.parameters():
+            v.add_(0.01 * torch.randn_like(v))
+    torch.save({"model": source.model.state_dict()}, tmp_path / "v14.pt")
+    source.close()
+    ckpt = torch.load(tmp_path / "v14.pt")["model"]
+    trainers = {}
+    for preset in ("find_perception", "find_blind"):
+        cfg = make_cfg(tmp_path, f"+experiment={preset}", f"init_from={tmp_path / 'v14.pt'}", f"name={preset}",
+                       *small)
+        assert cfg.env.collect.target.enabled and cfg.env.timeout == 20.0 and list(cfg.train.stages) == ["find"]
+        trainers[preset] = (cfg, Trainer(cfg, RunLogger(cfg)))
+    sighted, blind = trainers["find_perception"][1], trainers["find_blind"][1]
+    assert sighted.find and not sighted.model.blind and blind.model.blind
+    for k, v in ckpt.items():
+        same = [torch.equal(tr.model.state_dict()[k], v) for tr in (sighted, blind) if k in tr.model.state_dict()]
+        assert all(same) or k.startswith("policy.") and k.endswith(("0.weight", "log_std")), k
+    assert (blind.model.policy.log_std >= -1.0).all()
+    warm = parse_stages(trainers["find_blind"][0].train, blind.model, blind.cfg.optim)[0]
+    for _ in range(25):  # until the windows hold contacts (the confidence then varies)
+        blind.collect(warm, 0)
+        if blind.buf.pos["valid"][-1].any():
+            break
+    n, t = torch.arange(blind.N), torch.full((blind.N,), blind.T - 1)
+    w = blind.buf.window(t, n)
+    code = blind.model.encode_target(blind.clouds)[blind.lib_pos[w["target"]]]
+    outs = {}
+    for name, tr in (("sighted", sighted), ("blind", blind)):
+        p = tr.model.perceive(w["obs_hist"], w["hist_mask"], w["touch_pts"], w["touch_mask"], code)
+        outs[name] = tr.model.act(w["obs_hist"], p, w["priv"])[:2]
+    assert torch.allclose(outs["sighted"][0].mean, outs["blind"][0].mean, atol=1e-6)
+    assert torch.allclose(outs["sighted"][1], outs["blind"][1], atol=1e-6)
+    for preset, (cfg, tr) in trainers.items():
+        before = snapshot(tr.model)
+        tr.run()
+        tr.log.close("done")
+        after = snapshot(tr.model)
+        tr.close()
+        assert changed(before, after, "policy")
+        assert not any(changed(before, after, m) for m in ("touch_encoder", "target_encoder", "matcher"))
+        rows = check_run_dir(tr.log.dir, ["find"])
+        for key in ["rollout/success_rate", "rollout/wrong_pick_rate", "rollout/timeout_rate", "reward/lift",
+                    "reward/carry_distractor", "reward/wrong_pick", "reward/target_success", "heldout/success_rate",
+                    "heldout/wrong_pick_rate", "loss/policy", "rollout/carry_distractor_frac"]:
+            assert key in rows[-1], (preset, key)
+        (video,) = list((tr.log.dir / "videos").glob("find_*.mp4"))
+        frame = imageio.get_reader(video).get_data(0)
+        assert frame.shape[0] == cfg.env.render.view_size[1] + 14 * 3 + 6 and frame.shape[1] == 3 * \
+            cfg.env.render.view_size[0]

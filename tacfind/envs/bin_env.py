@@ -262,7 +262,7 @@ class BinEnv:
         info, n_dropped = self._labels(r)
         if self.task:  # collect: any object, no target; every episode end is bootstrapped (see collect.py)
             reward, done, extra = self.task(r, info, action, self.prev_action)
-            info |= extra | {"wrong_pick": torch.zeros_like(done), "trunc": done & ~extra["terminal"]}
+            info |= extra | {"trunc": done & ~extra["terminal"]}  # wrong_pick: only with the target gate
         else:
             w = self.cfg.reward
             tz = self.sim.xpos[torch.arange(self.n, device=self.device), self.obj_body[self.active_target()], 2]

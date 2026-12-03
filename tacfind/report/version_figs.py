@@ -23,6 +23,10 @@ from tacfind.report.ranking import hold_key, lifted_curve  # noqa: E402
 BEHAVIOUR = ("rollout/contact_frac", "rollout/grab_frac", "rollout/success_rate", "rollout/objects_touched",
              "rollout/coverage_frac", "rollout/pad_force_over_30n", "rollout/pad_force_over_50n",
              "rollout/penetration_over_5mm", "rollout/penetration_over_10mm")
+FIND = ("rollout/wrong_pick_rate", "rollout/timeout_rate", "rollout/pick_precision", "rollout/chance",
+        "rollout/target_touched", "rollout/distractors_released", "rollout/time_to_success", "conf/lift_target",
+        "conf/lift_distractor", "conf/touch_target", "conf/touch_distractor", "heldout/success_rate",
+        "heldout/wrong_pick_rate", "heldout/pick_precision")  # target finding (env.collect.target): behaviour panels
 HEALTH = ("perf/env_steps_per_s", "sim/overflow_worlds", "sim/nefc_max", "ppo/kl", "ppo/entropy", "loss/value")
 
 
@@ -164,7 +168,8 @@ def version_figures(rows: list[dict], rewards: list[str], label: str, out: Path)
              "objects": "objects.webp", "health": "health.webp"}
     return_figure(label, rows, out / files["return"])
     grid(rows, rewards, out / files["rewards"], "Reward terms paid (per-step mean)")
-    grid(rows, logged(rows, BEHAVIOUR), out / files["behaviour"], "Measured behaviour (not rewarded)")
+    find = logged(rows, FIND) if logged(rows, ("rollout/timeout_rate",)) else []  # target-finding runs only
+    grid(rows, logged(rows, BEHAVIOUR) + find, out / files["behaviour"], "Measured behaviour (not rewarded)")
     if object_rates(rows):
         objects_figure(rows, out / files["objects"])
     else:
