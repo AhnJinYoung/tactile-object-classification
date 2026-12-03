@@ -54,6 +54,8 @@ _Updated after every change or finished experiment. Last update: 2026-12-04._
 | Step | What | Waits for |
 |---|---|---|
 | v15 / v16 milestones | `python scripts/milestone.py v15` (and v16) `--ssh ... --scp ...` | the runs |
+| v10 / v8 / v7 milestones | `python scripts/milestone.py v10` (v8, v7) `--ssh ... --scp ...` | the runs |
+| v7 ablations | One switch off per run (`policy.<switch>=false`) | v7's result |
 | Memory | The actor forgets an object after the 1.5 s touch window; a recurrent or memory input | v15's result |
 | Longer confidence window | Label and input over more than 1.5 s, so confidence can approach 1 in a hold | v15's result |
 | Physical grasps | Pad forces far above the 30 N sensor range: `w_overforce` / `pad_force_max` | a decision |
