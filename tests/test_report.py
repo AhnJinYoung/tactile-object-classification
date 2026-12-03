@@ -435,4 +435,8 @@ def test_trace_block_lists_scenarios_in_page_order(tmp_path):
     a = data["scenarios"][0]
     assert a["clip"] == "reports/v9/trace/train_target.mp4" and a["scan"] == {"worlds": 8, "lifts": {"target": 2}}
     assert set(files) == {f"reports/v9/trace/train_{k}.{e}" for k in ("target", "distractor") for e in ("mp4", "json")}
+    assert "video" not in data
+    (dest / "recognition.mp4").write_bytes(b"video")  # the composed explainer is published with the block
+    data, files = trace_data(dest, "reports/v9/trace")
+    assert data["video"] == "reports/v9/trace/recognition.mp4" and data["video"] in files
     assert trace_data(tmp_path / "missing", "x") is None

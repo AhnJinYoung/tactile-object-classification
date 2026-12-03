@@ -4,7 +4,8 @@ step, overview, side and hand views) and one JSON of the per-step values the pag
 Large per-step arrays (z_touch, touch tokens, attention, per-target-token values, z_diff, cosines to the whole
 library) are stored as int8 with one scale per array and episode, base64-encoded (`quantize`): the page only colours
 cells by them, and the quantisation step (scale / 127) is stated in the file. Scalars (b_hat, b, pad forces, cosines
-to the scene objects) keep full precision; the best guesses (`top1` among the scene, `top1_lib` among the library) come from the unquantised cosines.
+to the scene objects) keep full precision; the best guesses (`top1` among the scene, `top1_lib` among the library)
+come from the unquantised cosines.
 """
 
 import base64

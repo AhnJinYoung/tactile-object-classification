@@ -62,6 +62,14 @@
     box.append(h('h4', {}, 'Status at the last log (measured)'), h('ul', {}, v.lines.map((l) => h('li', {}, l))));
     const f = v.figures;
     if (v.perception) box.append(...root.TF.perception.detail(v, h, plot));
+    if (v.trace && v.trace.video) {
+      box.append(h('h4', {}, 'How recognition is scored (video)'), h('figure', { class: 'plot-video' },
+        h('video', { src: v.trace.video, controls: '', muted: '', playsinline: '', preload: 'metadata' }),
+        h('figcaption', {}, 'The three recorded episodes below (A target lift, B distractor lift, C held-out target '
+          + 'lift) in real time: at every step the touch code is compared with the shape code of every library object '
+          + 'by cosine similarity, the most similar one is the best guess, and a step is scored only while an object '
+          + 'is touched. All numbers are read from the recorded trace; the confidence and its label are drawn beside them.')));
+    }
     if (v.trace) box.append(root.TF.trace.render(v.trace, h));
     if (v.probe) box.append(...root.TF.probe.render(v.probe, h, plot));
     if (f.return) box.append(h('h4', {}, 'Average return'), plot(f.return, 'Average episode return', RETURN_NOTE));
