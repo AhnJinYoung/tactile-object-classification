@@ -92,7 +92,7 @@ def window_trace(tr: Trainer, t: int, code: TargetCode) -> dict:
     out = {k: v.half() for k, v in m.items() if k not in ("token_mask", "conf_logit")}
     out |= {"z_touch": z.half(), "b_hat": torch.sigmoid(m["conf_logit"]), "b": w["conf_gt"], "touched": w["touched"],
             "target": w["target"], "scene": scene, "sim": torch.where(scene >= 0, sim.gather(
-                1, tr.lib_pos[scene.clamp(min=0)]), float("nan")),
+                1, tr.lib_pos[scene.clamp(min=0)].clamp(min=0)), float("nan")),  # empty slot: any column, masked
             "pad_valid": w["touch_mask"].unflatten(1, (tr.H, 5))[:, -1], "pad_force": pads[..., 6],
             "pad_pos": pads[..., :3]}
     return {k: v.detach().cpu() for k, v in out.items()}
