@@ -91,6 +91,8 @@ def collect(tr: Trainer, models: dict[str, TacFind], randoms: dict, samples: int
                 w = tr.buf.window(torch.full_like(n, t), n)
                 keep = single_object(tr, t, n, w) & ~tr.buf.step["bad"][t, n]
                 seen += len(n)
+                if not bool(keep.any()):
+                    continue
                 w, n = {k: v[keep] for k, v in w.items() if v is not None}, n[keep]
                 label, target = tr.lib_pos[w["touched"]], tr.lib_pos[w["target"]]
                 rows.append(features(tr, models, randoms, codes, w, hand) | {
