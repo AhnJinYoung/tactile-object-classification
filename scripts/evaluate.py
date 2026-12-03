@@ -8,6 +8,8 @@ Writes a new run directory runs/<timestamp>_eval_<source>_<split>_<actor>/ (summ
 row of stage "eval", videos/eval_<actor>.mp4). Trailing key=value arguments override the config. --showcase <dir>
 instead films and scores every object of the split alone on the table (`tacfind/viz/showcase.py`; collect task):
 n_envs worlds are split evenly over the objects, each world runs ceil(attempts / (n_envs / objects)) episodes.
+--trace <dir> plays the first episode of n_envs standard scenes and writes a typical target lift and distractor lift
+with every intermediate of the perception networks (`tacfind/viz/trace.py`), for the report page.
 """
 
 import argparse
@@ -47,9 +49,11 @@ def main() -> None:
                     help="showcase: also film a failed attempt of objects with a success rate below this")
     ap.add_argument("--clutter-fail", type=int, default=0,
                     help="showcase: film this many failed episodes of the standard 3-8-object scenes")
+    ap.add_argument("--trace", type=Path, help="output directory of the perception trace of one target lift and one "
+                    "distractor lift (needs --run; `tacfind/viz/trace.py`; n_envs = worlds scanned)")
     ap.add_argument("overrides", nargs="*", help="config overrides key=value, e.g. n_envs=256 viz_steps=300")
     args = ap.parse_args()
-    if args.run is None and (args.actor == "policy" or args.showcase):
+    if args.run is None and (args.actor == "policy" or args.showcase or args.trace):
         ap.error("--actor policy needs --run")
     if args.run:
         cfg = OmegaConf.merge(OmegaConf.load(args.run / "config.yaml"), OmegaConf.from_dotlist(args.overrides))
@@ -58,6 +62,13 @@ def main() -> None:
         with initialize_config_dir(str(REPO / "configs"), version_base="1.3"):
             cfg = compose("config", args.overrides)
         source = "untrained"
+    if args.trace:
+        from tacfind.viz.trace import trace
+        set_title(f"trace_{source}")
+        args.trace.mkdir(parents=True, exist_ok=True)
+        trace(cfg, args.trace, "heldout" if args.split == "test" else "train", f"{source} {args.ckpt} (mean action)",
+              cfg.n_envs)
+        return
     if args.showcase:
         from tacfind.viz.showcase import showcase
         set_title(f"showcase_{source}")
