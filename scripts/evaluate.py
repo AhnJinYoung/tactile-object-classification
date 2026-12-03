@@ -10,6 +10,9 @@ instead films and scores every object of the split alone on the table (`tacfind/
 n_envs worlds are split evenly over the objects, each world runs ceil(attempts / (n_envs / objects)) episodes.
 --trace <dir> plays the first episode of n_envs standard scenes and writes a typical target lift and distractor lift
 with every intermediate of the perception networks (`tacfind/viz/trace.py`), for the report page.
+--probe <dir> trains linear and k-NN heads on frozen features of contact steps (sampled actions of the run's actor;
+`tacfind/train/probe_features.py`) on both splits; --probe-with adds runs whose matchers read the same windows:
+    python scripts/evaluate.py --run <v14 run> --probe <dir> --probe-with <v13 run> n_envs=2048
 """
 
 import argparse
@@ -51,9 +54,15 @@ def main() -> None:
                     help="showcase: film this many failed episodes of the standard 3-8-object scenes")
     ap.add_argument("--trace", type=Path, help="output directory of the perception trace of one target lift and one "
                     "distractor lift (needs --run; `tacfind/viz/trace.py`; n_envs = worlds scanned)")
+    ap.add_argument("--probe", type=Path, help="output directory of the frozen-feature probe (needs --run)")
+    ap.add_argument("--probe-with", type=Path, nargs="*", default=[],
+                    help="probe: further run directories with the same frozen touch encoder and actor")
+    ap.add_argument("--samples", type=int, default=300_000, help="probe: contact steps to collect per split")
+    ap.add_argument("--probe-stride", type=int, default=4, help="probe: control steps between collected steps")
+    ap.add_argument("--cap", type=int, default=12_000, help="probe: most collected steps per object")
     ap.add_argument("overrides", nargs="*", help="config overrides key=value, e.g. n_envs=256 viz_steps=300")
     args = ap.parse_args()
-    if args.run is None and (args.actor == "policy" or args.showcase or args.trace):
+    if args.run is None and (args.actor == "policy" or args.showcase or args.trace or args.probe):
         ap.error("--actor policy needs --run")
     if args.run:
         cfg = OmegaConf.merge(OmegaConf.load(args.run / "config.yaml"), OmegaConf.from_dotlist(args.overrides))
@@ -68,6 +77,12 @@ def main() -> None:
         args.trace.mkdir(parents=True, exist_ok=True)
         trace(cfg, args.trace, "heldout" if args.split == "test" else "train", f"{source} {args.ckpt} (mean action)",
               cfg.n_envs)
+        return
+    if args.probe:
+        from tacfind.train.probe_features import run_probe
+        set_title(f"probe_{source}")
+        run_probe(cfg, args.probe_with, args.probe, cfg.n_envs, args.samples, args.probe_stride, args.cap,
+                  " + ".join([args.run.name, *(r.name for r in args.probe_with)]) + f" ({args.ckpt}, sampled actions)")
         return
     if args.showcase:
         from tacfind.viz.showcase import showcase
