@@ -164,6 +164,10 @@ def collect_versions(path: Path = VERSIONS, store: Path = STORE, top_n: int = TO
             if not perception:
                 runs[v] = (run["rows"], entry.get("status") == "invalid")
         data = version_data(entry, run, figs)
+        arch = entry.get("architecture")  # a figure of docs/figures/, shown at the top of the report
+        if arch and (REPO / arch["src"]).is_file():
+            data["architecture"] = {"src": f"reports/arch/{Path(arch['src']).name}", "caption": arch.get("caption", "")}
+            files[data["architecture"]["src"]] = REPO / arch["src"]
         if run is not None and is_perception(run["rows"]):
             data["perception"] = perception_summary(run["rows"])
         if (store / v / "latest.mp4").is_file() and run is not None:

@@ -187,6 +187,7 @@
   name: "find, with perception"
   date: 2026-12-04
   run: "*_v15_find_perception"
+  architecture: {src: docs/figures/v15_v16_difference.png, caption: "v15 and v16 differ only in what the actor reads from the frozen matcher: v15 reads z_diff and the confidence (detached), v16 gets zeros (a blind policy with no inputs for them). Drawn by tacfind/viz/v15_v16_figure.py."}
   hf: napalna/tactile-v15-find-perception
   compare_with: v16
   status: done
@@ -198,6 +199,7 @@
   name: "find, blind control"
   date: 2026-12-04
   run: "*_v16_find_blind"
+  architecture: {src: docs/figures/v15_v16_difference.png, caption: "v15 and v16 differ only in what the actor reads from the frozen matcher: v15 reads z_diff and the confidence (detached), v16 gets zeros (a blind policy with no inputs for them). Drawn by tacfind/viz/v15_v16_figure.py."}
   compare_with: v15
   hf: napalna/tactile-v16-find-blind
   status: done
