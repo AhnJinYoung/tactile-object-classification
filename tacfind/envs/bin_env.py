@@ -109,6 +109,8 @@ class BinEnv:
         z = lambda *s, dt=torch.float32: torch.zeros(n_envs, *s, dtype=dt, device=dev)
         self.q_target, self.prev_action, self.t = z(N_ARM + N_HAND), z(N_ARM + N_HAND), z(dt=torch.long)
         self.active, self.target = z(self.k, dt=torch.long), z(dt=torch.long)  # object bodies j per slot; target slot
+        # `target_absent`: the target is a split object NOT on the table (its library index; -1 = the target is on it)
+        self.target_absent, self.absent = bool(getattr(cfg, "target_absent", False)), z(dt=torch.long) - 1
         self.slot_valid, self.off_table = z(self.k, dt=torch.bool), z(self.k, dt=torch.bool)
         self.held = z(self.k, dt=torch.long)  # consecutive steps each object has been lifted
         self.target_z, self.last_touch = z(), z(self.clouds.shape[1], dt=torch.long)
@@ -318,6 +320,15 @@ class BinEnv:
         """(N,) long object body index j of each world's target."""
         return self.active.gather(1, self.target[:, None])[:, 0]
 
+    @property
+    def target_present(self) -> torch.Tensor:
+        """(N,) bool: the target is one of the scene's objects (False in `target_absent` episodes)."""
+        return self.absent < 0
+
+    def target_lib(self) -> torch.Tensor:
+        """(N,) long library index of the target the networks are given (on the table or not)."""
+        return torch.where(self.target_present, self.lib_of(self.active_target()), self.absent)
+
     def lib_of(self, bodies: torch.Tensor) -> torch.Tensor:
         """Library index of the object each world holds in slot bodies `bodies` (N,) or (N, m)."""
         flat = bodies.reshape(self.n, -1)
@@ -332,7 +343,7 @@ class BinEnv:
                "normals": r["normal_base"][i], "force": r["force"][i], "pts_valid": r["valid"][i],
                "active_lib": self.lib_of(self.active)[i], "active_body": self.obj_body[self.active[i]],
                "active_valid": self.slot_valid[i], "target_slot": self.target[i],
-               "target_lib": self.lib_of(self.active_target())[i], "t": self.t[i]}
+               "target_lib": self.target_lib()[i], "target_present": self.target_present[i], "t": self.t[i]}
         out |= {k: v[i] for k, v in self.last.items()}
         return {k: v.detach().cpu().numpy() for k, v in out.items()}
 
@@ -559,6 +570,12 @@ class BinEnv:
         n_act = self.slot_valid.sum(1)
         tgt = (torch.rand(self.n, generator=self.gen, device=self.device) * n_act).long().clamp(max=self.k - 1)
         self.target = torch.where(mask, tgt, self.target)
+        if self.target_absent:  # the target encoder gets a split object that is none of the scene's objects
+            on = (self.lib_of(self.active)[..., None] == self.lib_ids) & self.slot_valid[..., None]  # (N, K, L)
+            u = torch.rand(self.n, len(self.lib_ids), generator=self.gen, device=self.device)
+            self.absent = torch.where(mask, self.lib_ids[u.masked_fill(on.any(1), -1.0).argmax(1)], self.absent)
+        else:
+            self.absent = torch.where(mask, -1, self.absent)
         self.t = torch.where(mask, 0, self.t)
         pg_steps = round(getattr(self.cfg.start, "pregrasp_timeout", self.cfg.timeout) / (self.cfg.timestep *
                                                                                          self.cfg.substeps))
@@ -595,11 +612,12 @@ class BinEnv:
             info dict (see `step`) and the number of objects that left the table this step (N,).
         """
         cfg, sim, n, dev = self.cfg, self.sim, self.n, self.device
-        rows, valid, tgt = torch.arange(n, device=dev), self.slot_valid, self.target
+        rows, valid, tgt, present = torch.arange(n, device=dev), self.slot_valid, self.target, self.target_present
         body = self.obj_body[self.active]  # (N, K)
         pos, mat = sim.xpos[rows[:, None], body], sim.xmat[rows[:, None], body]  # object frames = cloud frames
         # coverage memory: target surface points near a pad's contact point on the target, in the object frame
         on_tgt = r["valid"] & (r["slot_force"][rows, :, tgt] >= self.randomizer.threshold[:, None])  # (N, 5)
+        on_tgt &= present[:, None]  # target absent: nothing on the table is the target
         p_obj = torch.einsum("nij,nki->nkj", mat[rows, tgt], r["slot_point"][rows, :, tgt] - pos[rows, tgt, None])
         cloud = self.clouds[self.lib_of(self.active_target()), :, :3]  # (N, P, 3)
         near = ((torch.cdist(p_obj, cloud) < cfg.coverage.radius) & on_tgt[..., None]).any(1)  # (N, P)
@@ -615,7 +633,7 @@ class BinEnv:
         off = valid & (pos[..., 2] < self.table_z - cfg.drop_margin)
         new_off = off & ~self.off_table
         self.off_table |= off
-        is_tgt = torch.nn.functional.one_hot(tgt, self.k).bool()
+        is_tgt = torch.nn.functional.one_hot(tgt, self.k).bool() & present[:, None]  # target absent: no slot
         tcp = sim.site_xpos[:, self.tcp_site]
         priv = torch.cat([(pos - tcp[:, None]) / 0.25, rot6d(mat), is_tgt[..., None].float()], -1) * valid[..., None]
         priv = torch.nn.functional.pad(priv, (0, 0, 0, cfg.n_slots - self.k))  # (N, n_slots, 10)
@@ -624,10 +642,10 @@ class BinEnv:
             "tip_obj": torch.where(r["slot"] >= 0, lib_active.gather(1, r["slot"].clamp(min=0)), -1),
             "touch_target": touch_now,
             "conf_gt": coverage.clamp(max=1.0) if cfg.label == "coverage" else touch_now.float(),
-            "success": held[rows, tgt],
+            "success": held[rows, tgt] & present,
             "wrong_pick": (held & ~is_tgt).any(1),
             "dropped": new_off.any(1),
-            "target_dropped": off[rows, tgt],
+            "target_dropped": off[rows, tgt] & present,
             "timeout": self.t >= self.ep_limit,
             "n_objects": valid.sum(1),
             "height": height * valid,  # (N, K) lowest point of each object above the table, m
@@ -673,5 +691,5 @@ class BinEnv:
             "pts": torch.cat([r["point_base"], r["normal_base"], (r["force"] * r["valid"])[..., None]], -1).float(),
             "pts_valid": r["valid"].clone(),
             "first": first.clone(),
-            "target": self.lib_of(self.active_target()),
+            "target": self.target_lib(),
         }

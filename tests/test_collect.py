@@ -178,7 +178,7 @@ def gated_env(**target):
     env = fake_env()
     env.cfg.collect.target = SimpleNamespace(enabled=True, success=10.0, wrong_pick=-5.0, w_carry_distractor=-0.02,
                                              **target)
-    env.target = torch.tensor([0, 0])
+    env.target, env.target_present = torch.tensor([0, 0]), torch.tensor([True, True])
     return env
 
 
@@ -214,3 +214,37 @@ def test_target_gate_counts_released_distractors_and_timeouts():
     assert done.tolist() == [True, False] and not out["terminal"].any() and out["c/timeout_end"].tolist() == [1.0, 0.0]
     assert out["ep/distractors_released"].tolist() == [1.0, 0.0] and out["ep/chance"].tolist() == [0.5, 0.0]
     assert out["r/target_success"].sum() == 0 and out["r/wrong_pick"].sum() == 0
+
+
+def test_target_gate_without_the_target_on_the_table():
+    """Target absent in world 0 (`env.target_absent`): its slot 0 is no target, so holding it is a wrong pick and the
+    grab shaping never pays; world 1 (target present) is unchanged."""
+    env = gated_env()
+    env.target_present = torch.tensor([False, True])
+    task = make(env)
+    a = torch.zeros(N, 28)
+    info = {"height": torch.tensor([[0.12, 0.0, 0.0], [0.12, 0.0, 0.0]]), "timeout": torch.zeros(N, dtype=torch.bool)}
+    outs = [task(reading({(0, 0): [0, 1], (1, 0): [0, 1]}), info, a, a)[2] for _ in range(4)]
+    assert outs[1]["r/grab"].tolist() == [0.0, 1.0] and outs[1]["f/lift_distractor"].tolist() == [True, False]
+    assert outs[3]["success"].tolist() == [False, True] and outs[3]["wrong_pick"].tolist() == [True, False]
+    assert outs[3]["slot_picked"][:, 0].tolist() == [True, True] and outs[3]["slot_up"][:, 0].all()
+
+
+def test_env_target_absent(cfg):
+    """`target_absent`: the target given to the networks is a split object that is none of the scene's objects; no
+    slot is flagged as the target; switching the option off brings the target back onto the table."""
+    cfg.task, cfg.target_absent = "collect", True
+    cfg.collect.target.enabled = True
+    env = BinEnv(cfg, 4, history=10, device="cpu", seed=0)
+    obs = env.reset()
+    scene = torch.where(env.slot_valid, env.lib_of(env.active), -1)
+    assert not env.target_present.any() and torch.isin(obs["target"], env.lib_ids).all()
+    assert not (scene == obs["target"][:, None]).any() and not env.task.gate.is_target().any()
+    obs, _, _, info = env.step(torch.zeros(4, 28))
+    assert not info["success"].any() and (info["priv"].view(4, cfg.n_slots, -1)[..., -1] == 0).all()
+    assert not env.world_state(0)["target_present"]
+    env.target_absent = False
+    env.reset_worlds(torch.tensor([True, False, False, False]))
+    assert env.target_present.tolist() == [True, False, False, False]
+    assert int(env.target_lib()[0]) == int(env.lib_of(env.active_target())[0])
+    env.sim.pool.shutdown()

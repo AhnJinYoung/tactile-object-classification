@@ -100,6 +100,8 @@ floor_z: -0.75                 # floor plane (objects pushed off the table land 
 # --- objects ------------------------------------------------------------------------------------------------------
 n_slots: 8                     # max objects per world (padded tensors use this size)
 n_active: [3, 8]               # objects per world drawn uniformly from this range at reset, one of them the target
+target_absent: false           # true: the target is a split object NOT on the table (evaluation: any held object is
+                               # a wrong pick, there is no success; `scripts/evaluate.py --find-eval`)
 objects:
   n_sets: 5                    # object sets per worker (K objects each, seeded by run seed + rank); world i holds
                                # set i mod n_sets: >= split / n_slots so that every object is in some set

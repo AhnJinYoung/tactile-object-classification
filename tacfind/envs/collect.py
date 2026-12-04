@@ -126,7 +126,8 @@ class CollectTask:
         Returns:
             reward (N,), done (N,) bool, and the logged fields: "r/<term>" (N,) per reward term, "sense" / "grab"
             (N,) bool, "success" (N,) bool, "wrong_pick" (N,) bool (target gate only), "lifted" (N,) long library
-            index of the object that succeeded (-1 none); with the target gate also its "ep/", "c/", "f/" fields.
+            index of the object that succeeded (-1 none), "slot_picked" (N, K) the object held to the end; with the
+            target gate also its "ep/", "c/", "f/" fields and "slot_up".
         """
         c, env = self.c, self.env
         touch = r["slot_force"] > 0  # (N, 5, K): this pad has a valid reading and this object pushes on it
@@ -204,7 +205,7 @@ class CollectTask:
             metrics |= {"m/grip_mean": env.grab.s, "m/digit_force_mean": (f * on).sum(1) / on.sum(1).clamp(min=1),
                         "m/digit_force_over_30n": (f > 30).float().mean(1)}
         flags = {"terminal": terminal, "sense": sense, "grab": held.any(1), "success": success, "lifted": lifted,
-                 "wrong_pick": wrong}
+                 "wrong_pick": wrong, "slot_picked": done_k}
         metrics |= {f"m/held_{m}_frac": v.any(1).float() for m, v in modes.items()}  # every mode, for comparison
         metrics["m/lifted_frac"] = up.any(1).float()
         metrics |= self._thumb_metrics(r, touch)

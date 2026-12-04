@@ -101,7 +101,8 @@ class WorldRenderer:
         """Target sphere and pin (find task, target gate) and contact dots, added to the scene of the current view."""
         scn, eye = self.renderer.scene, np.eye(3).ravel()
         marks = [(p, 0.006, (1, 0.1, 0.1, 1)) for p in st["pts"][st["pts_valid"]]]
-        if self.env.task is None or getattr(self.env.task, "gate", None) is not None:
+        gated = self.env.task is None or getattr(self.env.task, "gate", None) is not None
+        if gated and bool(st.get("target_present", True)):  # a target that is not on the table has no marker
             target = int(st["active_body"][st["target_slot"]])
             radius = float(self.env.clouds[int(st["target_lib"]), :, :3].norm(dim=-1).max()) + 0.01
             marks += [(d.xpos[target], radius, TARGET_RGBA), (d.xpos[target] + [0, 0, radius + 0.03], 0.012, PIN_RGBA)]

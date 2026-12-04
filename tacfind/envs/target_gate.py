@@ -30,9 +30,9 @@ class TargetGate:
         self.touched, self.lifted, self.up_prev = self.touched & keep, self.lifted & keep, self.up_prev & keep
 
     def is_target(self) -> torch.Tensor:
-        """(N, K) bool: the target's slot (filled slots only)."""
+        """(N, K) bool: the target's slot (filled slots only; none when the target is not on the table)."""
         env = self.env
-        return torch.nn.functional.one_hot(env.target, env.k).bool() & env.slot_valid
+        return torch.nn.functional.one_hot(env.target, env.k).bool() & env.slot_valid & env.target_present[:, None]
 
     def outcome(self, done_k: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         """Held-to-the-end flags (N, K) -> success (target) and wrong pick (a distractor), (N,) bool each."""
@@ -50,7 +50,7 @@ class TargetGate:
             reward terms "r/target_success", "r/wrong_pick", "r/carry_distractor" (N,) each; logged fields: "ep/..."
             per finished episode ("distractors_released": distractors touched but never lifted in the episode),
             "c/..." event counts, "m/carry_distractor_frac" per step, "f/..." (N,) bool per-step flags for the
-            confidence metrics (trainer).
+            confidence metrics (trainer), "slot_up" (N, K) the carried objects (evaluation, `train/find_eval.py`).
         """
         env, tgt = self.env, self.is_target()
         valid = env.slot_valid
@@ -69,7 +69,7 @@ class TargetGate:
                   "c/lift_start": start.any(1).float(), "c/lift_start_target": (start & tgt).any(1).float(),
                   "m/carry_distractor_frac": carry_d.float()}
         flags = {"f/touch_target": (on & tgt).any(1), "f/touch_distractor": (on & ~tgt).any(1),
-                 "f/lift_target": (start & tgt).any(1), "f/lift_distractor": (start & ~tgt).any(1)}
+                 "f/lift_target": (start & tgt).any(1), "f/lift_distractor": (start & ~tgt).any(1), "slot_up": up}
         terms = {"r/target_success": self.c.success * success.float(),
                  "r/wrong_pick": self.c.wrong_pick * wrong.float(),
                  "r/carry_distractor": self.c.w_carry_distractor * carry_d.float()}

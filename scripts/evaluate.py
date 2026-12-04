@@ -10,6 +10,11 @@ instead films and scores every object of the split alone on the table (`tacfind/
 n_envs worlds are split evenly over the objects, each world runs ceil(attempts / (n_envs / objects)) episodes.
 --trace <dir> plays the first episode of n_envs standard scenes and writes a typical target lift and distractor lift
 with every intermediate of the perception networks (`tacfind/viz/trace.py`), for the report page.
+--find-eval <dir> evaluates a target-finding run (`tacfind/train/find_eval.py`): every world plays its first
+--find-episodes episodes (mean action) and --find-sampled episodes (sampled actions) with the target on the table and
+without it (`env.target_absent`), into <dir>/eval_<split>.json with typical clips (--clips <scene>_<outcome>=<count>):
+    python scripts/evaluate.py --run <v15 run> --split train --find-eval <dir> --clips absent_pick=3 absent_none=3 \
+        present_target=2 present_none=1 n_envs=128 device=cpu env.sim=cpu
 --probe <dir> trains linear and k-NN heads on frozen features of contact steps (sampled actions of the run's actor;
 `tacfind/train/probe_features.py`) on both splits; --probe-with adds runs whose matchers read the same windows:
     python scripts/evaluate.py --run <v14 run> --probe <dir> --probe-with <v13 run> n_envs=2048
@@ -44,7 +49,7 @@ def main() -> None:
     ap.add_argument("--showcase", type=Path, help="output directory of the per-object showcase (needs --run)")
     ap.add_argument("--objects", nargs="+", help="showcase: these split objects only (default: the whole split)")
     ap.add_argument("--attempts", type=int, default=20, help="showcase: scored attempts per object")
-    ap.add_argument("--keep", type=int, default=3, help="showcase: first attempts per world whose frames are kept")
+    ap.add_argument("--keep", type=int, default=3, help="showcase / find-eval: first episodes per world filmed")
     ap.add_argument("--clutter", type=int, default=0, help="showcase: cluttered scenes (5-8 objects) to film")
     ap.add_argument("--clutter-s", type=float, default=18.0, help="showcase: length of a cluttered scene, s")
     ap.add_argument("--stride", type=int, default=2, help="showcase: control steps per video frame")
@@ -54,6 +59,12 @@ def main() -> None:
                     help="showcase: film this many failed episodes of the standard 3-8-object scenes")
     ap.add_argument("--trace", type=Path, help="output directory of the perception trace of one target lift and one "
                     "distractor lift (needs --run; `tacfind/viz/trace.py`; n_envs = worlds scanned)")
+    ap.add_argument("--find-eval", type=Path, help="output directory of the target-finding evaluation (needs --run)")
+    ap.add_argument("--find-episodes", type=int, default=32, help="find-eval: mean-action episodes per world")
+    ap.add_argument("--find-sampled", type=int, default=8, help="find-eval: sampled-action episodes per world")
+    ap.add_argument("--film", type=int, default=24, help="find-eval: worlds whose first --keep episodes may be filmed")
+    ap.add_argument("--clips", nargs="*", default=[], help="find-eval: clips to film, <present|absent>_<target|other|"
+                    "none|fail|pick>=<count>")
     ap.add_argument("--probe", type=Path, help="output directory of the frozen-feature probe (needs --run)")
     ap.add_argument("--probe-with", type=Path, nargs="*", default=[],
                     help="probe: further run directories with the same frozen touch encoder and actor")
@@ -62,11 +73,15 @@ def main() -> None:
     ap.add_argument("--cap", type=int, default=12_000, help="probe: most collected steps per object")
     ap.add_argument("overrides", nargs="*", help="config overrides key=value, e.g. n_envs=256 viz_steps=300")
     args = ap.parse_args()
-    if args.run is None and (args.actor == "policy" or args.showcase or args.trace or args.probe):
+    if args.run is None and (args.actor == "policy" or args.showcase or args.trace or args.probe or args.find_eval):
         ap.error("--actor policy needs --run")
     if args.run:
         cfg = OmegaConf.merge(OmegaConf.load(args.run / "config.yaml"), OmegaConf.from_dotlist(args.overrides))
         cfg.init_from, source = str(args.run / "ckpt" / f"{args.ckpt}.pt"), args.run.name.split("_", 1)[-1]
+        cfg.init_only = None  # the run's own weights, as trained: none of the init-time transforms of a new run
+        for k in ("from_blind", "reset_log_std", "floor_log_std"):
+            if k in cfg.policy:
+                cfg.policy[k] = None
     else:
         with initialize_config_dir(str(REPO / "configs"), version_base="1.3"):
             cfg = compose("config", args.overrides)
@@ -77,6 +92,13 @@ def main() -> None:
         args.trace.mkdir(parents=True, exist_ok=True)
         trace(cfg, args.trace, "heldout" if args.split == "test" else "train", f"{source} {args.ckpt} (mean action)",
               cfg.n_envs)
+        return
+    if args.find_eval:
+        from tacfind.train.find_eval import find_eval
+        set_title(f"find_eval_{source}")
+        clips = {k: int(v) for k, v in (c.split("=") for c in args.clips)}
+        find_eval(cfg, args.find_eval, "heldout" if args.split == "test" else "train", f"{source} {args.ckpt}",
+                  args.find_episodes, args.find_sampled, args.film, args.keep, clips)
         return
     if args.probe:
         from tacfind.train.probe_features import run_probe
