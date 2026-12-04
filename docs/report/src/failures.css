@@ -31,6 +31,7 @@
 .fc-objs, .fc-facts { font-size: 0.85rem; }
 .fc-facts { margin: 0.4rem 0 0; padding-left: 1.1rem; color: var(--muted); }
 .fc-legend { list-style: none; padding: 0; margin: 0.2rem 0 0; font-size: 0.78rem; color: var(--fg); }
+.fc-inline { display: flex; flex-wrap: wrap; gap: 0.2rem 1rem; flex-basis: 100%; }
 .fc-key { display: inline-block; width: 0.8em; height: 0.8em; border-radius: 2px; margin-right: 0.35em; vertical-align: -1px; }
 .fc-clips { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 0.6rem 1rem;
   margin-top: 0.5rem; }

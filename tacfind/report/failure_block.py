@@ -220,6 +220,7 @@ def block(an: dict, evals: dict, clips: list[dict], version: str, published: str
                            "failures of that type on training objects. A-E: target on the table; F: target absent.",
                            ["Training", "Held-out", "Of failures", "Cause"], [(r["head"], r["cells"]) for r in rows]),
             "scene_title": "Failure share by scene size and target size (target on the table)", "scene": scene,
+            "legend": [{"cls": c, "name": CLASSES[c]} for c in "ABCDE"],
             "classes": [card_data(c, st[c], cls_clips.get(c, [])) for c in order if st[c]["train"]["k"] +
                         st[c]["heldout"]["k"]],
             "suggests": notes(version), "definitions": DEFINITIONS}

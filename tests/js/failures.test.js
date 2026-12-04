@@ -27,7 +27,7 @@ const CHART = { title: 'Confidence', x_label: 'confidence', labels: ['0', '0.5']
   groups: [{ name: 'class C', cls: 'C', share: [0.7, 0.3], n: 10, median: '0.20' },
     { name: 'success', cls: null, share: [0.2, 0.8], n: 60, median: '0.60' }] };
 const BLOCK = {
-  note: 'v15; 4,096 episodes.', funnel: [FUNNEL],
+  note: 'v15; 4,096 episodes.', funnel: [FUNNEL], legend: [{ cls: 'A', name: 'Never reached' }],
   table: { title: '', caption: 'Classes', head: ['Training', 'Cause'], rows: [{ head: 'A', cells: [{ v: '0.18', b: true }, 'never'] }] },
   scene_title: 'By scene', scene: [{ title: 'Objects in scene', x_label: 'objects', labels: ['3', '4'], n: [50, 50],
     series: [{ cls: 'A', values: [0.1, 0.2] }, { cls: 'B', values: [0.05, 0] }] }],

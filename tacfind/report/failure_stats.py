@@ -104,8 +104,11 @@ def clip_select(a: dict, split: str, episodes: int) -> dict:
         conf_carry[p["row"][rel]] = p["cv"]["conf_max"][rel]
         key = {"A": d["radius"], "B": d["conf_on_max"], "C": conf_carry, "D": ep["conf_end"], "E": ep["t_end"],
                "F": ep["conf_end"]}
+        cut = np.zeros(len(cls), bool)  # still carrying the target at the time limit: C's typical one is a release
+        if cond == "present":
+            cut[p["row"][target_carries(p)["cut"]]] = True
         for c in letters:
-            for r in typical(ep, cls == c, key[c]):
+            for r in typical(ep, (cls == c) & ~(cut & (c == "C")), key[c]):
                 out.append({"class": c, "condition": cond, "world": int(ep["world"][r]), "episode": int(ep["ep"][r]),
                             "outcome": int(ep["outcome"][r]), "target": int(ep["target"][r]),
                             "t_end": float(ep["t_end"][r]), "file": f"clips/{split}_{c}.mp4",

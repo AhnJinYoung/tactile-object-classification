@@ -130,13 +130,17 @@
       c.clips.length ? h('div', { class: 'fc-clips' }, c.clips.map((x) => clip(x, h))) : null);
   }
 
+  /** Class colour key {cls, name} (identity is never colour alone: the bars carry the letters and tooltips). */
+  const legend = (items, h) => h('ul', { class: 'fc-legend fc-inline' }, items.map((i) => h('li', {},
+    h('span', { class: 'fc-key', style: `background:${fill(i.cls)}` }), `${i.cls} ${i.name}`)));
+
   function render(f, h) {
     const table = root.TF.evaluation.table;
     return h('section', { class: 'failures', 'aria-label': 'Failure cases' },
       h('h4', {}, 'Failure cases (measured)'), h('p', { class: 'ev-note' }, f.note),
-      h('div', { class: 'fc-overview' }, h('div', { class: 'fc-funnels' }, f.funnel.map((x) => funnel(x, h))),
-        table(f.table, h, 'fc-table')),
-      h('h5', {}, f.scene_title), h('div', { class: 'fc-grid' }, f.scene.map((c) => stacked(c, h))),
+      h('div', { class: 'fc-overview' }, h('div', { class: 'fc-funnels' }, f.funnel.map((x) => funnel(x, h)),
+        legend(f.legend, h)), table(f.table, h, 'fc-table')),
+      h('h5', {}, f.scene_title), legend(f.legend, h), h('div', { class: 'fc-grid' }, f.scene.map((c) => stacked(c, h))),
       f.classes.map((c) => card(c, h)),
       h('h5', {}, 'What this suggests (interpretation, not measured)'),
       h('ul', { class: 'fc-suggests' }, f.suggests.map((t) => h('li', {}, t))),

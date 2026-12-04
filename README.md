@@ -18,39 +18,37 @@ _Updated after every change or finished experiment. Last update: 2026-12-04._
 
 ### Previous work done
 
-- **What:** evaluation of v15 (`find_perception`) and v16 (`find_blind`) with frozen weights, including scenes WITHOUT
-  the target (`env.target_absent`: the target encoder gets an object of the same split that is not on the table;
-  any held object is then a false pick). `scripts/evaluate.py --run <run> --split train|test --find-eval <dir>`
-  (`tacfind/train/find_eval.py`, tables `find_metrics.py`, clips `tacfind/viz/find_clips.py`); 128 worlds x the
-  first 32 episodes (mean action) = 4,096 episodes per condition and 1,024 with sampled actions, seed 0 for both runs.
-  The report's Reports tab shows it in a new Evaluation block under each version's summary.
-- **Why:** the user asked for confusion tables (TP / FP / FN / TN, precision, recall, F1, accuracy) and what the
-  robot does when the target is not on the table.
-- **Results** (measured, mean action; training objects / held-out objects):
+- **What:** failure cases of v15 (`find_perception`): every episode of its evaluation gets exactly one class by where
+  it broke down. `scripts/evaluate.py --failures <dir>` replays the evaluation's mean-action rollouts (same seed,
+  worlds and order) with per-episode records (`tacfind/train/find_failures.py`: per object first touch and lift,
+  time under the pads, highest confidence, closest tcp approach, start layout; per carry its confidence and release
+  height); `tacfind/report/failures.py` / `failure_stats.py` classify them; `--failure-clips` films the typical episode
+  of every class (`tacfind/viz/failure_clips.py`, the evaluation's clip panels). The report shows it as "Failure
+  cases" at the bottom of the v15 version report (`failure_block.py`, `docs/report/src/failures.js`); interpretations
+  are the `failures/v15/*` comments of `docs/report/notes.yaml`.
+- **Why:** the user asked to see v15's failure cases, organised and visualised.
+- **Results** (measured; 4,096 episodes per condition and split, totals identical to the published evaluation;
+  training / held-out objects, share of the target-present episodes):
 
-  | | v15 perception | v16 blind |
-  |---|---|---|
-  | target on the table: correct / wrong / no pick | 0.67 / 0.09 / 0.24 ; 0.54 / 0.16 / 0.29 | 0.33 / 0.64 / 0.04 ; 0.30 / 0.65 / 0.04 |
-  | target NOT on the table: no pick / false pick | 0.72 / 0.27 ; 0.67 / 0.32 | 0.04 / 0.96 ; 0.04 / 0.96 |
-  | episode-level F1 / accuracy (target present?) | 0.69 / 0.70 ; 0.58 / 0.61 | 0.28 / 0.18 ; 0.27 / 0.17 |
-  | per-carry accept / reject F1 | 0.73 ; 0.62 | 0.28 ; 0.27 |
-  | false pick = the scene object most similar in shape (chance) | 0.66 (0.31) ; 0.59 (0.29) | 0.34 (0.33) ; 0.31 (0.32) |
+  | Class (target on the table) | training | held-out | what sets it apart (training / held-out) |
+  |---|---|---|---|
+  | A never reached the target | 0.12 (506) | 0.10 (424) | 98 % / 95 % touched only other objects; small targets (radius 4.5 / 4.3 cm vs 6.1 / 5.7 cm in successes) |
+  | D wrong pick | 0.09 (362) | 0.16 (670) | target never touched before it in 86 % / 81 %; most similar shape 68 % / 55 % (chance 37 %); share 0.03 -> 0.21 (0.05 -> 0.35) from 2 to 6-8 objects |
+  | C lifted the target, let it go | 0.06 (233) | 0.12 (472) | released carries peak at confidence 0.25 / 0.21 vs 0.60 / 0.63 when kept |
+  | B touched, never lifted | 0.06 (232) | 0.07 (286) | target under the pads 0.2 / 0.4 s in all (successes 2.6 s), confidence 0.07 / 0.08 |
+  | E wedge | 0.003 (14) | 0.003 (14) | |
 
-  Without the target, v15 mostly keeps searching and picks nothing (contact in the last 5 s in 65 % / 62 % of those
-  episodes); when it does pick, it picks the object most similar to the absent target (shape codes; 90 % / 93 % the
-  touched object whose touch embedding is closest to the target), at a low confidence (median 0.13 / 0.17).
-  Most common held-out confusion: baseball -> orange. The confidence alone, thresholded 1 s into a carry, would decide
-  carries about as well as v15's actor (F1 0.76 vs 0.73 on training objects) and far better than v16 (0.72 vs 0.28):
-  v16's matcher sees the difference, its blind actor cannot use it. Sampled actions give the same picture (v15 correct
-  pick 0.69 / 0.58), matching the training-time numbers. Run on the CPU MuJoCo backend (no GPU of 0-3 was free).
+  Target absent: F false pick 0.27 (1,119) / 0.32 (1,326), the most similar shape 66 % / 59 % (chance 31 % / 29 %).
+  The funnel target on the table -> touched -> lifted -> kept is 1.00 -> 0.80 -> 0.73 -> 0.67 on training objects and
+  1.00 -> 0.76 -> 0.68 -> 0.54 on held-out ones. Run on the CPU MuJoCo backend.
 
 ### Ongoing
 
 - **What:** nothing is running.
 - **Why:** the next version waits for the user's decision (search memory, confidence window, checking without lifting).
-- **Predicted outcomes (predictions):** a memory input or a longer touch window mainly cuts the no-pick share with
-  the target present (0.24) and the 0.27 false picks without it; training with target-absent scenes would teach an
-  explicit "not here" stop.
+- **Predicted outcomes (predictions):** a memory of touched objects mainly cuts class A (0.12) and the wrong picks
+  made without touching the target (class D); a longer confidence window cuts the false rejections of class C, most on
+  held-out objects; training with target-absent scenes would teach an explicit "not here" stop (class F).
 
 ### Future works
 
