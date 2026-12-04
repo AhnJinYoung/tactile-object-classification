@@ -1,6 +1,6 @@
 // Reports tab: the training-run versions (docs/report/runs.yaml + the fetched run files, tacfind/report/versions.py).
-// First a comparison of all versions, then one version's report picked in a dropdown, newest first and selected by
-// default. The choice lives in the URL hash (#reports/v4), so a link can point at one version.
+// One version's report picked in a dropdown, newest first and selected by default. The choice lives in the URL hash
+// (#reports/v4), so a link can point at one version.
 (function (root) {
   'use strict';
   const doc = root.document;
@@ -18,7 +18,6 @@
     return e;
   }
   const msteps = (s) => (s ? `${(s / 1e6).toFixed(1)} M` : 'n/a');
-  const num = (v) => (v === null || v === undefined ? 'n/a' : String(Number(v.toPrecision(3))));
   const pill = (s) => h('span', { class: `pill ${PILL[s] || 'st-unknown'}` }, s);
 
   /** Version named in a hash like "#reports/v4", else null. */
@@ -35,16 +34,6 @@
   function plot(src, title, caption) {
     return h('figure', { class: 'plot' }, h('img', { src, alt: title, loading: 'lazy' }),
       caption ? h('figcaption', {}, caption) : null);
-  }
-
-  function compareTable(versions) {
-    const head = h('tr', {}, ['rank', 'version', 'reward', 'env steps', 'best hold share', 'objects lifted', 'status']
-      .map((c) => h('th', { scope: 'col' }, c)));
-    const rows = versions.map((v) => h('tr', {}, h('td', {}, v.rank ? `${v.rank}${v.plotted ? '' : ' (not drawn)'}` : '–'),
-      h('td', {}, h('a', { href: `#reports/${encodeURIComponent(v.version)}` }, v.title)),
-      h('td', {}, v.rewardShort || 'n/a'), h('td', {}, msteps(v.steps)), h('td', {}, num(v.bestHold)),
-      h('td', {}, v.lifted ?? 'n/a'), h('td', {}, pill(v.status))));
-    return h('div', { class: 'scroll-x' }, h('table', {}, h('thead', {}, head), h('tbody', {}, rows)));
   }
 
   function detail(v) {
@@ -106,38 +95,16 @@
 
   function render(container, data) {
     const tab = data.reports || { versions: [], compare: null };
-    const parts = [h('h2', {}, 'All versions')];
     if (!tab.versions.length) {
-      container.replaceChildren(...parts, h('p', { class: 'empty' }, 'No run versions listed in docs/report/runs.yaml yet.'));
+      container.replaceChildren(h('h2', {}, 'Version report'),
+        h('p', { class: 'empty' }, 'No run versions listed in docs/report/runs.yaml yet.'));
       return;
-    }
-    parts.push(h('p', { class: 'muted' }, 'Every training run is called by its version. Numbers come from the fetched '
-      + 'run files; best hold share is the highest 10-log mean share of steps holding an object off the table (carried '
-      + 'share when logged, else grab_frac); objects lifted counts training objects with any lift success.'));
-    if (tab.compare) {
-      const c = tab.compare, f = c.figures;
-      const rule = `The figures draw at most the ${c.top} best versions, ranked without the reward: training objects lifted `
-        + 'at least once, then the best hold share, then the best contact share; invalid versions only when fewer than '
-        + `${c.top} valid ones exist. The table lists every version with its rank.`;
-      parts.push(plot(f.return, 'Average return of each version, normalised to its own best', 'This shows the '
-        + 'tendency only: each line is divided by that version\'s own best smoothed return, because the versions pay '
-        + 'different rewards; heights are not comparable between versions (a version that never earned reward stays at 0). '
-        + rule));
-      parts.push(plot(f.behaviour, 'Behaviour of each version on a common scale', 'Directly comparable between '
-        + 'versions (none of these is a reward): share of steps holding an object off the table, share of steps with a '
-        + 'pad on an object (smoothed), and the number of training objects lifted at least once so far.'));
-    }
-    parts.push(compareTable(tab.versions));
-    if (tab.perception && tab.perception.length) {
-      parts.push(h('h3', {}, 'Perception versions'), h('p', { class: 'muted' }, 'Recognition with a frozen actor; '
-        + 'not in the ranking or the return figures above (their return is the frozen actor\'s). Training: mean of the '
-        + 'last 10 logs; held-out: last probe on objects never seen in training.'), root.TF.perception.table(tab.perception, h));
     }
     const sel = h('select', { id: 'report-version' }, tab.versions.map((v) =>
       h('option', { value: v.version }, `${v.title} (${v.status})`)));
     sel.addEventListener('change', () => { root.location.hash = `reports/${encodeURIComponent(sel.value)}`; });
-    parts.push(h('h2', {}, 'Version report'), h('div', { class: 'toolbar' },
-      h('label', { for: 'report-version' }, 'Version (newest first)'), sel), h('div', { id: 'report-detail' }));
+    const parts = [h('h2', {}, 'Version report'), h('div', { class: 'toolbar' },
+      h('label', { for: 'report-version' }, 'Version (newest first)'), sel), h('div', { id: 'report-detail' })];
     container.replaceChildren(...parts);
     state = { versions: tab.versions, select: sel };
     select(hashVersion(root.location.hash));
