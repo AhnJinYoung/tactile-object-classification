@@ -1,159 +1,200 @@
 """Tables of a target-finding evaluation for the report's Evaluation block (`tacfind/report/evaluation.py`).
 
 Input: the eval_<split>.json files written by `scripts/evaluate.py --find-eval` (`tacfind/train/find_eval.py`), one per
-object split, and optionally those of a version to compare with (`compare_with` in runs.yaml). Output: generic tables
-{"title", "caption", "head", "rows": [{"head", "cells"}]} with every number formatted, so the page only lays them out.
+object split, and optionally those of a version to compare with (`compare_with` in runs.yaml). Output: a headline table
+of the key numbers and collapsed detail sections of lean tables {"title", "caption", "head", "rows": [{"head",
+"cells"}]}. A cell is a formatted string or {"v": value, "b": key number (bold), "sub": small muted text, "title":
+tooltip with the counts}, so the page only lays them out.
 """
 
 SPLITS = {"train": "training objects", "heldout": "held-out objects"}
-ACTIONS = {"mean": "mean action", "sampled": "sampled actions"}
-
-
-def pct(r: dict | None) -> str:
-    """"62.0 % (2,541)" of a rate record {"k", "n", "rate", "ci"}."""
-    return "n/a" if not r or r.get("rate") is None else f"{100 * r['rate']:.1f} % ({r['k']:,})"
+SHORT = {"train": "training", "heldout": "held-out"}
+CONF_HEAD = ["TP", "FP", "FN", "TN", "P", "R", "F1", "Acc"]
 
 
 def num(v, d: int = 2) -> str:
     return "n/a" if v is None else f"{v:.{d}f}"
 
 
-def half_width(rates: list[dict]) -> float:
-    """Largest half-width of the 95 % intervals, percentage points."""
-    return max((50 * (r["ci"][1] - r["ci"][0]) for r in rates if r and r.get("ci")), default=0.0)
+def cell(v: str, key: bool = False, sub: str | None = None, title: str | None = None) -> dict:
+    """One table cell: value, bold when a key number of our version, muted `sub`, tooltip `title`."""
+    return {k: x for k, x in (("v", v), ("b", key), ("sub", sub), ("title", title)) if x}
 
 
-def table(title: str, caption: str, head: list[str], rows: list[tuple[str, list[str]]]) -> dict:
+def rate(r: dict | None, key: bool = False, sub: str | None = None) -> dict | str:
+    """Cell of a rate record {"k", "n", "rate", "ci"}: the rate, with the count and 95 % interval as tooltip."""
+    if not r or r.get("rate") is None:
+        return "n/a"
+    ci = f"; 95 % CI {r['ci'][0]:.2f}-{r['ci'][1]:.2f}" if r.get("ci") else ""
+    return cell(num(r["rate"]), key, sub, f"{r['k']:,} of {r['n']:,}{ci}")
+
+
+def table(title: str, caption: str, head: list[str], rows: list[tuple[str, list]]) -> dict:
     return {"title": title, "caption": caption, "head": head, "rows": [{"head": h, "cells": c} for h, c in rows]}
 
 
-def conditions(ev: dict, action: str, scene: str):
-    """(row label, condition tables) of every split evaluated with `action` in `scene` (present | absent)."""
-    for split, e in ev.items():
-        c = e["conditions"].get(f"{scene}_{action}")
-        if c:
-            yield f"{SPLITS[split]}, {ACTIONS[action]} ({c['episodes']:,} episodes)", c
+def section(title: str, tables: list[dict], note: str = "") -> dict:
+    return {"title": title, "note": note, "tables": [t for t in tables if t["rows"]]}
 
 
-def outcome_tables(ev: dict) -> list[dict]:
-    rows_p, rows_a, rates = [], [], []
-    for action in ACTIONS:
-        for label, c in conditions(ev, action, "present"):
-            o = c["outcomes"]
-            rates += [o[k] for k in ("correct_pick", "wrong_pick", "no_pick", "other")]
-            rows_p.append((label, [pct(o["correct_pick"]), pct(o["wrong_pick"]), pct(o["no_pick"]), pct(o["other"]),
-                                   f"{pct(o['pick_precision'])}, chance {num(o['chance_precision'])}"]))
-        for label, c in conditions(ev, action, "absent"):
-            o = c["outcomes"]
-            rates += [o[k] for k in ("no_pick", "false_pick", "other")]
-            rows_a.append((label, [pct(o["no_pick"]), pct(o["false_pick"]), pct(o["other"])]))
-    w = half_width(rates)
-    return [table("Outcomes, target on the table", "Share of episodes (count). Correct pick = the target clamped, "
-                  "lifted 10 cm and held 2 s under the shake; wrong pick = another object held the same way; no pick = "
-                  "the 20 s limit; other = wedge or force failures. Pick precision = correct / all picks. 95 % "
-                  f"intervals within ±{w:.1f} pp.",
-                  ["correct pick", "wrong pick", "no pick", "other failure", "pick precision"], rows_p),
-            table("Outcomes, target NOT on the table", "Share of episodes (count). The target encoder is given an "
-                  "object of the same split that is not on the table (3-8 other objects are). No pick = correct "
-                  "rejection (the 20 s limit); false pick = any object held to the end; other = wedge or force "
-                  f"failures. 95 % intervals within ±{w:.1f} pp.", ["no pick (correct)", "false pick", "other failure"],
-                  rows_a)]
+def outcomes(e: dict, cond: str) -> dict:
+    return (e["conditions"].get(cond) or {}).get("outcomes") or {}
 
 
-def confusion_cells(c: dict, extra: list[str] = ()) -> list[str]:
-    return [*extra, f"{c['tp']:,}", f"{c['fp']:,}", f"{c['fn']:,}", f"{c['tn']:,}", num(c["precision"]),
-            num(c["recall"]), num(c["f1"]), num(c["accuracy"])]
+def key_numbers(e: dict) -> list[tuple[float | None, str]]:
+    """(value, tooltip) of the headline columns of one split, mean action."""
+    p, a, d = outcomes(e, "present_mean"), outcomes(e, "absent_mean"), e["mean"]["detection"]
+    rec = lambda r: (r["rate"], rate(r)["title"]) if r else (None, "")  # noqa: E731
+    conf = f"per episode: TP {d['tp']:,}, FP {d['fp']:,}, FN {d['fn']:,}, TN {d['tn']:,}"
+    return [rec(p.get("correct_pick")), rec(p.get("pick_precision")), rec(a.get("no_pick")),
+            (d["f1"], conf), (d["accuracy"], conf)]
 
 
-CONF_HEAD = ["TP", "FP", "FN", "TN", "precision", "recall", "F1", "accuracy"]
-
-
-def detection_tables(ev: dict, defs: dict) -> list[dict]:
-    det, dec = [], []
-    for action in ACTIONS:
-        for split, e in ev.items():
-            if action not in e:
-                continue
-            d, label = e[action]["detection"], f"{SPLITS[split]}, {ACTIONS[action]}"
-            det.append((f"{label} ({d['episodes_each']:,} + {d['episodes_each']:,})", confusion_cells(d) + [
-                f"{d['fn_wrong_pick']:,} / {d['fn_no_pick']:,} / {d['fn_other']:,}"]))
-            for scene in ("present", "absent"):
-                c = e["conditions"][f"{scene}_{action}"]["decisions"]
-                if action == "mean":
-                    dec.append((f"{label}, target {'on' if scene == 'present' else 'NOT on'} the table",
-                                confusion_cells(c, [f"{c['unresolved']:,}"])))
-            c = e[action]["decisions"]
-            dec.append((f"{label}, both scene types", confusion_cells(c, [f"{c['unresolved']:,}"])))
-    return [table("Episode-level detection: is the target on the table?", defs["detection"],
-                  CONF_HEAD + ["FN: wrong pick / no pick / other"], det),
-            table("Decision-level confusion: every carry is an accept / reject decision", defs["decisions"],
-                  ["unresolved"] + CONF_HEAD, dec)]
-
-
-def threshold_table(ev: dict, defs: dict) -> dict:
+def headline(ev: dict, peer: tuple[str, dict] | None) -> dict:
+    """Key numbers per split (ours bold), with the control version's value small next to them."""
+    name, pev = peer or (None, {})
     rows = []
     for split, e in ev.items():
-        if "mean" not in e or not e["mean"].get("threshold"):
+        theirs = key_numbers(pev[split]) if split in pev else None
+        rows.append((SPLITS[split], [cell(num(v), True, f"vs {num(theirs[i][0])}" if theirs else None, t)
+                                     for i, (v, t) in enumerate(key_numbers(e))]))
+    vs = f" Smaller number: {name}." if name else ""
+    return table("", "Mean action. Success = target picked; Precision = target / picks; Rejection = no pick, target "
+                 f"absent; F1, Acc per episode.{vs}", ["Success", "Precision", "Rejection", "F1", "Acc"], rows)
+
+
+def outcome_section(ev: dict) -> dict:
+    rows, sampled = [], []
+    for scene in ("present", "absent"):
+        for split, e in ev.items():
+            o = outcomes(e, f"{scene}_mean")
+            if not o:
+                continue
+            cells = [rate(o["correct_pick"], True), rate(o["wrong_pick"]), rate(o["no_pick"]), rate(o["other"]),
+                     rate(o["pick_precision"], True, f"chance {num(o['chance_precision'])}")] if scene == "present" \
+                else ["-", rate(o["false_pick"]), rate(o["no_pick"], True), rate(o["other"]), "-"]
+            rows.append((f"{SHORT[split]}, target {'on table' if scene == 'present' else 'absent'}", cells))
+    for split, e in ev.items():
+        p, a = outcomes(e, "present_sampled"), outcomes(e, "absent_sampled")
+        if p and a:
+            sampled.append(f"{SHORT[split]} success {num(p['correct_pick']['rate'])}, rejection "
+                           f"{num(a['no_pick']['rate'])}")
+    note = f"Sampled actions (as in training): {'; '.join(sampled)}." if sampled else ""
+    return section("Outcomes per condition", [table("", "Share of episodes, mean action; hover for counts.",
+                                                    ["Target picked", "Other picked", "No pick", "Failure",
+                                                     "Precision"], rows)], note)
+
+
+def confusion_cells(c: dict, fn_title: str | None = None, key: bool = True) -> list:
+    """TP, FP, FN, TN, P, R, F1, Acc; P, F1 and Acc bold when `key` (our version's decision, not a baseline rule)."""
+    return [f"{c['tp']:,}", f"{c['fp']:,}", cell(f"{c['fn']:,}", title=fn_title) if fn_title else f"{c['fn']:,}",
+            f"{c['tn']:,}", cell(num(c["precision"]), key), num(c["recall"]), cell(num(c["f1"]), key),
+            cell(num(c["accuracy"]), key)]
+
+
+def confusion_sections(ev: dict) -> list[dict]:
+    det, dec, sampled, cut = [], [], [], []
+    for split, e in ev.items():
+        d, c = e["mean"]["detection"], e["mean"]["decisions"]
+        det.append((SHORT[split], confusion_cells(d, f"wrong pick {d['fn_wrong_pick']:,}, no pick "
+                                                     f"{d['fn_no_pick']:,}, other {d['fn_other']:,}")))
+        dec.append((SHORT[split], confusion_cells(c)))
+        cut.append(f"{SHORT[split]} {c['unresolved']:,}")
+        if "sampled" in e:
+            sampled.append(f"{SHORT[split]} F1 {num(e['sampled']['detection']['f1'])}")
+    return [section("Confusion counts: per episode", [table("", "Positive = the target is on the table; mean action.",
+                                                            CONF_HEAD, det)],
+                    f"Sampled actions: {'; '.join(sampled)}." if sampled else ""),
+            section("Confusion counts: per lift", [table("", "Positive = the lifted object is the target; accepted "
+                                                         "= held to the end.", CONF_HEAD, dec)],
+                    f"Carries cut off by the episode end, left out: {'; '.join(cut)}.")]
+
+
+def threshold_section(ev: dict) -> dict:
+    rows = []
+    for split, e in ev.items():
+        t = e["mean"].get("threshold")
+        if not t:
             continue
-        t, label = e["mean"]["threshold"], SPLITS[split]
-        rows.append((f"{label}: the actor", confusion_cells(e["mean"]["decisions"], ["-", "-"])))
-        for key, when in (("conf0", "at the lift"), ("conf1", "1 s into the carry")):
+        rows.append((f"{SHORT[split]}: actor", ["-", "-", *confusion_cells(e["mean"]["decisions"])[4:]]))
+        for key, when in (("conf0", "at lift"), ("conf1", "lift + 1 s")):
             for kind in ("best", "fixed"):
                 c = t[key][kind]
-                rows.append((f"{label}: confidence {when} >= {c['threshold']:.2f}"
-                             f"{' (best F1)' if kind == 'best' else ''}",
-                             confusion_cells(c, [num(t[key]["auroc"]), f"{c['threshold']:.2f}"])))
-    return table("Confidence threshold rule versus the actor (carries, mean action)", defs["threshold"]
-                 + " AUROC: the confidence separating target carries from other carries (0.5 = chance).",
-                 ["AUROC", "threshold"] + CONF_HEAD, rows)
+                rows.append((f"{SHORT[split]}: {when}{' (best F1)' if kind == 'best' else ''}",
+                             [num(t[key]["auroc"]), num(c["threshold"]), *confusion_cells(c, key=False)[4:]]))
+    return section("Confidence threshold rule", [table("", "Carries accepted when the confidence >= threshold, "
+                                                       "versus the actor.", ["AUROC", "Thr", *CONF_HEAD[4:]], rows)])
 
 
-def search_table(ev: dict) -> dict:
-    rows = []
-    for scene in ("present", "absent"):
-        for label, c in conditions(ev, "mean", scene):
-            s, n = c["search"], c["search"]["no_pick"]
-            share = " / ".join(num(v) for v in n["contact_share_per_5s"]) if n["contact_share_per_5s"] else "n/a"
-            rows.append((f"target {'on' if scene == 'present' else 'NOT on'} the table, {label}",
-                         [num(s["touched"], 1), num(s["lifted"], 1), num(s["time_to_pick_median"], 1),
-                          pct(s.get("target_never_touched")) if scene == "present" else "-",
-                          f"{n['n']:,}", num(n["last_contact_median"], 1), pct(n["contact_last_5s"]), share]))
-    return table("Search behaviour (mean action)", "Per episode: distinct objects touched and lifted; median time to "
-                 "a pick (s); share of target-present episodes in which the target was never touched. Episodes without "
-                 "a pick (20 s): median time of the last contact (s), share with a contact in the last 5 s, and the "
-                 "share of steps in contact in each 5 s of the episode (does the hand keep searching?).",
-                 ["objects touched", "objects lifted", "time to pick (s)", "target never touched", "no-pick episodes",
-                  "last contact (s)", "contact in the last 5 s", "contact share per 5 s (0-5 / 5-10 / 10-15 / 15-20)"],
-                 rows)
-
-
-def absent_tables(ev: dict, defs: dict) -> list[dict]:
+def absent_section(ev: dict) -> dict:
     rows, pairs = [], []
-    for action in ACTIONS:
-        for label, c in conditions(ev, action, "absent"):
-            a = c["absent"]
-            if a["false_picks"]:
-                rows.append((label, [f"{a['false_picks']:,}", *(
-                    f"{pct(a[f'most_similar_{k}'])}, chance {num(a[f'most_similar_{k}']['chance'])}"
-                    for k in ("shape", "touch", "confidence")), num(a["conf_at_pick"]["median"])]))
+    name = lambda s: s.replace("_", " ")  # noqa: E731
     for split, e in ev.items():
         a = (e["conditions"].get("absent_mean") or {}).get("absent") or {}
-        pairs += [(SPLITS[split], [p["absent"].replace("_", " "), p["picked"].replace("_", " "), f"{p['count']:,}",
-                                   f"{100 * p['share']:.1f} %"]) for p in a.get("top_pairs", [])[:6]]
-    return [table("Target NOT on the table: is the false pick the most similar object?", defs["absent"],
-                  ["false picks", "most similar by shape", "most similar by touch", "most similar by confidence",
-                   "confidence at the pick (median)"], rows),
-            table("Most common false picks (absent target -> picked object, mean action)", "Count and share of the "
-                  "false picks of that split.", ["absent target", "picked object", "count", "share"], pairs)]
+        if a.get("false_picks"):
+            rows.append((SHORT[split], [f"{a['false_picks']:,}", *(
+                rate(a[f"most_similar_{k}"], True, f"chance {num(a[f'most_similar_{k}']['chance'])}")
+                for k in ("shape", "touch", "confidence")), num(a["conf_at_pick"]["median"])]))
+        pairs += [(f"{SHORT[split]}: {name(p['absent'])} → {name(p['picked'])}",
+                   [f"{p['count']:,}", num(p["share"])]) for p in a.get("top_pairs", [])[:6]]
+    return section("When the target is absent", [
+        table("", "Share of false picks that are the most similar scene object.",
+              ["False picks", "By shape", "By touch", "By confidence", "Conf. at pick"], rows),
+        table("Most common false picks", "Absent target → picked object.", ["Count", "Share"], pairs)])
 
 
-def object_table(ev: dict) -> dict:
+def search_section(ev: dict) -> dict:
     rows = []
+    for scene in ("present", "absent"):
+        for split, e in ev.items():
+            c = e["conditions"].get(f"{scene}_mean")
+            if not c:
+                continue
+            s, n = c["search"], c["search"]["no_pick"]
+            share = " / ".join(num(v) for v in n["contact_share_per_5s"] or [])
+            last5 = rate(n["contact_last_5s"])
+            if isinstance(last5, dict) and share:
+                last5["title"] += f"; contact share per 5 s: {share}"
+            rows.append((f"{SHORT[split]}, target {'on table' if scene == 'present' else 'absent'}",
+                         [num(s["touched"], 1), num(s["lifted"], 1), num(s["time_to_pick_median"], 1),
+                          rate(s.get("target_never_touched")) if scene == "present" else "-", f"{n['n']:,}",
+                          num(n["last_contact_median"], 1), last5]))
+    return section("Search behaviour", [table("", "Means per episode, medians of times (s); last three columns: "
+                                              "episodes without a pick.", ["Touched", "Lifted", "t pick (s)",
+                                                                           "Target untouched", "No-pick", "Last "
+                                                                           "contact (s)", "Contact last 5 s"], rows)])
+
+
+def object_section(ev: dict) -> dict:
+    tables = []
     for split, e in ev.items():
         objs = [o for o in (e["conditions"].get("present_mean") or {}).get("objects", []) if o["n"] >= 20]
-        for kind, part in (("best", objs[:4]), ("worst", objs[-4:][::-1])):
-            rows += [(f"{SPLITS[split]}, {kind}", [o["object"].replace("_", " "), f"{o['k']}/{o['n']}",
-                                                     num(o["rate"])]) for o in part]
-    return table("Success per target object (target on the table, mean action)", "The four best and worst targets "
-                 "of each split with at least 20 episodes as the target.", ["object", "successes / episodes",
-                                                                             "success"], rows)
+        rows = [(o["object"].replace("_", " "), [kind, cell(num(o["rate"]), True, f"{o['k']}/{o['n']}")])
+                for kind, part in (("best", objs[:4]), ("worst", objs[-4:][::-1])) for o in part]
+        tables.append(table(SPLITS[split], "Targets with at least 20 episodes.", ["", "Success"], rows))
+    return section("Per object", tables)
+
+
+def compare_section(version: str, ev: dict, peer: str, peer_ev: dict) -> dict:
+    """Side by side of the mean-action numbers of this version (bold) and `peer`."""
+    cols = [(v, s, e[s]) for s in SPLITS for v, e in ((version, ev), (peer, peer_ev)) if s in e]
+    o = lambda cond, key: lambda e: (outcomes(e, cond).get(key) or {}).get("rate")  # noqa: E731
+    get = {"success": o("present_mean", "correct_pick"),
+           "other picked, target on table": o("present_mean", "wrong_pick"),
+           "no pick, target on table": o("present_mean", "no_pick"), "precision": o("present_mean", "pick_precision"),
+           "rejection": o("absent_mean", "no_pick"), "false pick, target absent": o("absent_mean", "false_pick"),
+           "F1 per episode": lambda e: e["mean"]["detection"]["f1"],
+           "F1 per lift": lambda e: e["mean"]["decisions"]["f1"],
+           "success, sampled actions": o("present_sampled", "correct_pick")}
+    rows = [(label, [cell(num(f(e)), v == version) for v, _, e in cols]) for label, f in get.items()]
+    return section(f"Versus {peer}", [table("", "Same seeds, scenes and episode counts; mean action unless stated.",
+                                            [f"{v}, {SHORT[s]}" for v, s, _ in cols], rows)])
+
+
+def find_sections(version: str, ev: dict, peer: tuple[str, dict] | None) -> list[dict]:
+    """Collapsed detail sections of a find evaluation, in reading order."""
+    out = [outcome_section(ev), *confusion_sections(ev), threshold_section(ev), absent_section(ev),
+           search_section(ev), object_section(ev)]
+    if peer:
+        out.append(compare_section(version, ev, *peer))
+    return [s for s in out if s["tables"]]

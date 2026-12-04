@@ -49,17 +49,29 @@ def test_find_evaluation_block_with_comparison(tmp_path):
     write_eval(tmp_path / "v15" / "eval", "v15")
     write_eval(tmp_path / "v16" / "eval", "v16")
     block, files = eval_data(tmp_path, "v15", "v16")
-    titles = [t["title"] for t in block["tables"]]
-    for want in ("Outcomes, target on the table", "Outcomes, target NOT on the table",
-                 "Episode-level detection: is the target on the table?", "Search behaviour (mean action)",
-                 "Target NOT on the table: is the false pick the most similar object?", "v15 versus v16 (mean action "
-                 "unless stated)"):
+    head = block["headline"]
+    assert head["head"] == ["Success", "Precision", "Rejection", "F1", "Acc"]
+    assert [r["head"] for r in head["rows"]] == ["training objects", "held-out objects"]
+    first = head["rows"][0]["cells"][0]  # ours bold, the control small, counts in the tooltip
+    assert first["b"] and first["sub"].startswith("vs ") and " of " in first["title"] and len(first["v"]) == 4
+    titles = [s["title"] for s in block["sections"]]
+    for want in ("Outcomes per condition", "Confusion counts: per episode", "Confusion counts: per lift",
+                 "Confidence threshold rule", "When the target is absent", "Search behaviour", "Per object",
+                 "Versus v16"):
         assert want in titles, want
-    for t in block["tables"]:
-        assert t["caption"] and all(len(r["cells"]) == len(t["head"]) for r in t["rows"]), t["title"]
+    for s in block["sections"]:
+        assert not s.get("open")
+        for t in s["tables"]:
+            assert t["caption"] and all(len(r["cells"]) == len(t["head"]) for r in t["rows"]), s["title"]
+            assert all(isinstance(c, str) and len(c) < 12 or isinstance(c, dict) and len(c["v"]) < 12
+                       for r in t["rows"] for c in r["cells"]), s["title"]  # cells hold a number only
+    assert [d[0] for d in block["definitions"]][:2] == ["Setup", "Outcomes"]
     assert list(files) == ["reports/v15/eval/clips/train_absent_pick_1.mp4"] and len(block["clips"]) == 1
-    assert "box" in block["clips"][0]["caption"] and "most common confused pair" in block["clips"][0]["caption"]
-    assert any("picks nothing in" in line for line in block["intro"])
+    clip = block["clips"][0]
+    assert [(b["k"], b["tone"]) for b in clip["badges"]] == [("Version", "version"), ("Objects", "train"),
+                                                             ("Target", "absent"), ("Outcome", "bad")]
+    assert clip["badges"][0]["v"] == "v15" and clip["badges"][2]["v"] == "NOT on the table: box"
+    assert ["Picked", "mug"] in clip["facts"] and "most common confused pair" in clip["title"]
     assert str(tmp_path) not in json.dumps(block)
 
 
@@ -67,10 +79,12 @@ def test_perception_versions_and_ready_tables(tmp_path):
     p = {"scene": 0.9, "sceneHeld": 0.8, "chance": 0.33, "library": 0.55, "libraryHeld": 0.41, "auroc": 0.93,
          "aurocHeld": 0.86, "nTrain": 40, "nHeld": 16}
     block, files = eval_data(tmp_path, "v14", None, p)
-    assert block["tables"][0]["rows"][0]["cells"][0] == "0.90 (chance 0.33)" and not files
+    assert block["headline"]["rows"][0]["cells"][0] == {"v": "0.90", "b": True, "sub": "chance 0.33"} and not files
+    assert block["headline"]["rows"][1]["cells"][1]["v"] == "0.86"
     assert eval_data(tmp_path, "v12") is None
     (tmp_path / "v12" / "eval").mkdir(parents=True)
     ready = {"intro": ["x"], "tables": [{"title": "T", "caption": "c", "head": ["a"], "rows": [{"head": "r",
                                                                                                  "cells": ["1"]}]}]}
     (tmp_path / "v12" / "eval" / "other.json").write_text(json.dumps(ready))
-    assert eval_data(tmp_path, "v12")[0]["tables"][0]["title"] == "T"
+    s = eval_data(tmp_path, "v12")[0]["sections"][0]
+    assert s["title"] == "T" and s["open"] and s["note"] == "x"
