@@ -22,7 +22,7 @@ def frames(n: int = 40) -> list[dict]:
     out = []
     for k in range(n):
         touched = 11 if 5 <= k < 15 else 12 if k >= 20 else -1
-        up = [10 <= k < 15, k >= 30, False, False]
+        up = [False, 10 <= k < 15, k >= 30, False]
         cos = torch.tensor([[0.1, 0.6, 0.3, 0.2 + k / 100]] * 2)
         out.append({"t": torch.tensor([2 * k + 2] * 2), "conf": torch.full((2,), k / n), "touched": torch.tensor(
             [touched, -1]), "hold": torch.zeros(2), "up": torch.tensor([up, [False] * 4]), "cos_lib": cos,
