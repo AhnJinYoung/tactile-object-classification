@@ -16,8 +16,8 @@ import shutil
 from pathlib import Path
 
 from tacfind.report.configs import REPO
-from tacfind.report.find_tables import (ACTIONS, SPLITS, absent_tables, detection_tables, num, object_table,
-                                        outcome_tables, pct, search_table, table, threshold_table)
+from tacfind.report.find_tables import (SPLITS, absent_tables, detection_tables, num, object_table, outcome_tables,
+                                        pct, search_table, table, threshold_table)
 
 STORE = REPO / "runs" / "reports"
 OUTCOMES = {0: "target picked", 1: "false pick", 2: "no pick", 3: "failure"}
@@ -95,7 +95,7 @@ def clip_entry(c: dict, version: str, published: str) -> dict:
     picked = f"; picked {c['picked']}" if c.get("picked") and c["outcome"] <= 1 else ""
     name = lambda s: (s or "-").replace("_", " ")  # noqa: E731
     return {"src": f"{published}/{c['file']}", "label": f"{version}, {SPLITS[c['split']]}, {scene}: {what}",
-            "caption": f"Target {name(c['target'])}{picked}; {c['touched']} objects touched; {c['t_end']:.1f} s. "
+            "caption": f"Target {name(c['target'])}{picked}; objects touched: {c['touched']}; {c['t_end']:.1f} s. "
                        f"Scene: {', '.join(map(name, c['objects']))}. Chosen as {c['why']}."}
 
 
@@ -103,11 +103,12 @@ def find_block(version: str, ev: dict, published: str, peer: tuple[str, dict] | 
     defs = next(iter(ev.values()))["definitions"]
     n = {s: e["episodes_per_world"] for s, e in ev.items()}
     e0 = next(iter(ev.values()))
+    physics = f" Physics: {e0['physics']}." if e0.get("physics") else ""
     intro = [f"Frozen weights ({e0['label']}), {e0['worlds']} worlds per split with seed {e0['seed']}; every world "
-             f"plays its first {n[next(iter(n))]['mean']} episodes with the mean action ({ACTIONS['mean']}) and its "
+             f"plays its first {n[next(iter(n))]['mean']} episodes with the mean action (deterministic) and its "
              f"first {n[next(iter(n))]['sampled']} with sampled actions (as in training), with the target on the table "
              "and, in the same scenes, without it. Training-time numbers are sampled-action means over the last "
-             "iterations; the sampled rows here are the comparable ones."] + summary_lines(version, ev)
+             f"iterations; the sampled rows here are the comparable ones.{physics}"] + summary_lines(version, ev)
     tables = outcome_tables(ev) + detection_tables(ev, defs) + [threshold_table(ev, defs), search_table(ev)] + \
         absent_tables(ev, defs) + [object_table(ev)]
     if peer:

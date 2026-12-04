@@ -19,7 +19,7 @@ from tacfind.envs.render import WorldRenderer, caption, overlay
 VIEWS = ("overview", "side", "hand")
 OUTCOME = {"target": (0,), "other": (1,), "none": (2,), "fail": (3,), "pick": (0, 1)}
 TEXT = {0: "TARGET PICKED (success)", 1: "WRONG PICK", 2: "NO PICK (time limit)", 3: "FAILURE (wedge / force)"}
-ABSENT_TEXT = {1: "FALSE PICK (the target is not on the table)", 2: "NO PICK: correct rejection (searched to the end)"}
+ABSENT_TEXT = {1: "FALSE PICK (the target is not on the table)", 2: "NO PICK by the 20 s limit (correct rejection)"}
 HOLD_END = 15  # frames the last frame is held with the outcome (1.5 s at 10 fps)
 CRF = 32
 

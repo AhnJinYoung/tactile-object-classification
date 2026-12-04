@@ -18,35 +18,39 @@ _Updated after every change or finished experiment. Last update: 2026-12-04._
 
 ### Previous work done
 
-- **What:** v15 `find_perception` and v16 `find_blind` finished (300 M env steps each, 2 H100 per run): v12's actor
-  retrained for target finding (`env.collect.target`: grab-type shaping on the target only, success +10, wrong pick
-  -5, -0.02 per step carrying a distractor, 20 s episodes), policy only, perception frozen at v14. v15 reads z_diff
-  and the confidence; v16 is the blind control.
-- **Why:** the third step of the end-to-end proof of concept: does the actor use the perception to pick the target,
-  and how much of the gain comes from perception rather than reward shaping.
-- **Results** (measured, mean of the last 10 iterations; held-out = mean of the last 5 probes):
+- **What:** evaluation of v15 (`find_perception`) and v16 (`find_blind`) with frozen weights, including scenes WITHOUT
+  the target (`env.target_absent`: the target encoder gets an object of the same split that is not on the table;
+  any held object is then a false pick). `scripts/evaluate.py --run <run> --split train|test --find-eval <dir>`
+  (`tacfind/train/find_eval.py`, tables `find_metrics.py`, clips `tacfind/viz/find_clips.py`); 128 worlds x the
+  first 32 episodes (mean action) = 4,096 episodes per condition and 1,024 with sampled actions, seed 0 for both runs.
+  The report's Reports tab shows it in a new Evaluation block under each version's summary.
+- **Why:** the user asked for confusion tables (TP / FP / FN / TN, precision, recall, F1, accuracy) and what the
+  robot does when the target is not on the table.
+- **Results** (measured, mean action; training objects / held-out objects):
 
-  | | v15 perception | v16 blind | chance |
-  |---|---|---|---|
-  | success (target held) | 0.69 | 0.31 | |
-  | wrong pick | 0.08 | 0.65 | |
-  | timeout | 0.22 | 0.04 | |
-  | pick precision | 0.90 | 0.33 | 0.33 |
-  | target touched | 0.81 | 0.39 | |
-  | objects touched per episode | 1.95 | 1.2 | |
-  | time to success | 8.0 s | 6.2 s | |
-  | held-out success / pick precision | 0.57 / 0.78 | 0.33 / 0.34 | |
+  | | v15 perception | v16 blind |
+  |---|---|---|
+  | target on the table: correct / wrong / no pick | 0.67 / 0.09 / 0.24 ; 0.54 / 0.16 / 0.29 | 0.33 / 0.64 / 0.04 ; 0.30 / 0.65 / 0.04 |
+  | target NOT on the table: no pick / false pick | 0.72 / 0.27 ; 0.67 / 0.32 | 0.04 / 0.96 ; 0.04 / 0.96 |
+  | episode-level F1 / accuracy (target present?) | 0.69 / 0.70 ; 0.58 / 0.61 | 0.28 / 0.18 ; 0.27 / 0.17 |
+  | per-carry accept / reject F1 | 0.73 ; 0.62 | 0.28 ; 0.27 |
+  | false pick = the scene object most similar in shape (chance) | 0.66 (0.31) ; 0.59 (0.29) | 0.34 (0.33) ; 0.31 (0.32) |
 
-  v15 was flat from about 100 M steps; v16 never moved from step 0. Videos (v15): clean target lifts with the
-  confidence at 0.4-0.5 during the hold; distractors are picked up briefly and released; timeouts are episodes in
-  which the hand does not reach the target in 20 s.
+  Without the target, v15 mostly keeps searching and picks nothing (contact in the last 5 s in 65 % / 62 % of those
+  episodes); when it does pick, it picks the object most similar to the absent target (shape codes; 90 % / 93 % the
+  touched object whose touch embedding is closest to the target), at a low confidence (median 0.13 / 0.17).
+  Most common held-out confusion: baseball -> orange. The confidence alone, thresholded 1 s into a carry, would decide
+  carries about as well as v15's actor (F1 0.76 vs 0.73 on training objects) and far better than v16 (0.72 vs 0.28):
+  v16's matcher sees the difference, its blind actor cannot use it. Sampled actions give the same picture (v15 correct
+  pick 0.69 / 0.58), matching the training-time numbers. Run on the CPU MuJoCo backend (no GPU of 0-3 was free).
 
 ### Ongoing
 
-- **What:** nothing is running; GPUs 0-3 are free.
+- **What:** nothing is running.
 - **Why:** the next version waits for the user's decision (search memory, confidence window, checking without lifting).
-- **Predicted outcomes (predictions):** a memory input or longer touch window mainly cuts the 0.22 timeouts; the
-  held-out gap (0.57 vs 0.69) follows the perception gap and needs more training shapes.
+- **Predicted outcomes (predictions):** a memory input or a longer touch window mainly cuts the no-pick share with
+  the target present (0.24) and the 0.27 false picks without it; training with target-absent scenes would teach an
+  explicit "not here" stop.
 
 ### Future works
 
@@ -55,6 +59,7 @@ _Updated after every change or finished experiment. Last update: 2026-12-04._
 | v10 / v8 / v7 milestones | `python scripts/milestone.py v10` (v8, v7) `--ssh ... --scp ...` | the runs |
 | v7 ablations | One switch off per run (`policy.<switch>=false`) | v7's result |
 | Memory | The actor forgets an object after the 1.5 s touch window; a recurrent or memory input | v15's result |
+| Target-absent training | Mix `env.target_absent` scenes into training (reward a no-pick there) | a decision |
 | Longer confidence window | Label and input over more than 1.5 s, so confidence can approach 1 in a hold | v15's result |
 | Physical grasps | Pad forces far above the 30 N sensor range: `w_overforce` / `pad_force_max` | a decision |
 | Physics speed-up | Sweep-and-prune broadphase, larger timestep | a decision |

@@ -223,6 +223,7 @@ def find_eval(cfg, out: Path, split: str, label: str, episodes: int, sampled_epi
             shown = write_clips(tr, recs, res, clips, out, split, label, names)
     tr.close()
     res |= {"label": label, "split": split, "worlds": tr.N, "seed": seed, "clips": shown, "definitions": DEFS,
+            "physics": "MuJoCo Warp" if cfg.env.sim == "warp" else f"MuJoCo {cfg.env.sim} backend",
             "episodes_per_world": {"mean": episodes, "sampled": sampled_episodes}}
     out.mkdir(parents=True, exist_ok=True)
     (out / f"eval_{split}.json").write_text(json.dumps(res, indent=1, default=_json))
