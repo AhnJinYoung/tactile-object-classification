@@ -243,8 +243,10 @@ def _build(cfg, split: str) -> tuple[Trainer, dict[int, str]]:
 def refilm(cfg, out: Path, split: str, label: str, film: int, keep: int) -> list[dict]:
     """Film the clips listed in `out`/eval_<split>.json again with the current layout, in place (file names kept).
 
-    Replays the mean-action rollouts of the clips' conditions for the first `keep` episodes per world only: the
-    evaluation's seed, worlds and physics give the same episodes (pass the evaluation's n_envs, device and env.sim).
+    Replays the mean-action rollouts in the evaluation's order, the last one needed for the first `keep` episodes per
+    world only. The target-present rollout runs in full when target-absent clips follow: the absent rollout starts
+    from the state it left (not all of the simulator and trainer state is reset), so only then do the evaluation's
+    seed, worlds and physics give the same episodes (pass the evaluation's n_envs, device and env.sim).
     Each clip's episode is found among the filmed ones by its recorded facts; the clip metadata is rewritten
     (`find_clips.clip_meta`) with `reproduced`: outcome, picked object, scene, objects touched and length all match.
     Returns:
@@ -255,8 +257,10 @@ def refilm(cfg, out: Path, split: str, label: str, film: int, keep: int) -> list
     res = json.loads(path.read_text())
     tr, names = _build(cfg, split)
     writer, shown = ClipWriter(tr, names, label, split), []
-    for absent in sorted({c["condition"] == "absent" for c in res["clips"]}):
-        rec = play(tr, False, absent, keep, res["seed"], film, keep)
+    absent_clips = any(c["condition"] == "absent" for c in res["clips"])
+    for absent in (False, True)[:1 + absent_clips]:
+        rec = play(tr, False, absent, res["episodes_per_world"]["mean"] if absent_clips and not absent else keep,
+                   res["seed"], film, keep)
         ep, _ = rec.records()
         nm = lambda j: names.get(int(j)) if int(j) >= 0 else None  # noqa: E731
         for c in (c for c in res["clips"] if (c["condition"] == "absent") == absent):
@@ -267,7 +271,8 @@ def refilm(cfg, out: Path, split: str, label: str, film: int, keep: int) -> list
             same = [r for r in rows if facts(r) == want and abs(float(ep["t_end"][r]) - c["t_end"]) < 0.01]
             scene = [r for r in rows if facts(r)[2:4] == want[2:4]]  # the same scene, the episode played otherwise
             if not same + scene:
-                print(f"refilm {c['file']}: episode not found", flush=True)
+                print(f"refilm {c['file']}: episode not found, clip and entry kept", flush=True)
+                shown.append(c)
                 continue
             meta = film_clip(writer, rec, (same + scene)[0], ep, out, c["file"], c["why"])
             shown.append(meta | {"reproduced": bool(same)})

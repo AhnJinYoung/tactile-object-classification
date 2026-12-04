@@ -87,7 +87,9 @@ class ClipWriter:
         self.env, self.names, self.split = tr.env, names, split
         self.version, self.actor = label.split("_")[0], "blind control" if tr.model.blind else "perception"
         self.ren = WorldRenderer(tr.env, list(VIEWS), "find_views")
-        self.dt, self.hold_time = tr.env.cfg.timestep * tr.env.cfg.substeps, float(tr.env.cfg.hold_time)
+        c = tr.env.cfg
+        self.dt = c.timestep * c.substeps
+        self.hold_time = float(c.collect.hold_time if "collect" in c else c.hold_time)  # the pick's hold (hold_s)
         self.lib = [int(j) for j in tr.env.lib_ids]  # column order of the stored cosines
         with torch.no_grad():
             zn = F.normalize(tr.model.encode_target(tr.clouds).z.float(), dim=-1)
