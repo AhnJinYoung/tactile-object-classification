@@ -102,7 +102,8 @@ def numbers(c: str, s: dict) -> tuple[list[dict], list[str], str]:
             "Released target carries: " + both(lambda x: f"{x['released']:,}") + "; median carry "
             + both(lambda x: f"{x['carry_s']:.1f} s"),
             "Episodes still carrying the target at the time limit: " + both(lambda x: f"{x['cut']}")], (
-            "The target was lifted and then released (or still carried when time ran out); nothing was picked.")
+            "The target was lifted and then released, or found so late that it was still being carried when the "
+            "time ran out; nothing was picked.")
     if c == "D":
         return [head, {"v": both(lambda x: f2(x["conf"])), "label": "confidence at the end (median; successes "
                        + both(lambda x: f2(x["conf_ok"])) + ")"},
@@ -252,7 +253,8 @@ DEFINITIONS = [
                    "similarity: cosine of the shape codes z_target, ranked among the scene's other objects."],
     ["Clips", "Two per class, one per object split: the episode closest to the class median of (the card's statistic, "
               "objects touched, episode length), each in units of its interquartile range, among each world's first "
-              "four episodes; replayed with the evaluation's seed and checked against the record."]]
+              "four episodes (class C: among those that released the target); replayed with the evaluation's seed and "
+              "checked against the record (outcome, target, length)."]]
 
 
 def failures_data(store: Path, version: str) -> tuple[dict, dict[str, Path]] | None:
