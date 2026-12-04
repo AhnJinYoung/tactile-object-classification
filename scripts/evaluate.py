@@ -15,6 +15,8 @@ with every intermediate of the perception networks (`tacfind/viz/trace.py`), for
 without it (`env.target_absent`), into <dir>/eval_<split>.json with typical clips (--clips <scene>_<outcome>=<count>):
     python scripts/evaluate.py --run <v15 run> --split train --find-eval <dir> --clips absent_pick=3,absent_none=3,\
 present_target=2,present_none=1 n_envs=128 device=cpu env.sim=cpu
+--failures <dir> replays the --find-eval mean-action rollouts (same seed and episodes) with per-episode records for the
+failure analysis (`tacfind/train/find_failures.py`) into <dir>/failures_<split>.npz.
 --probe <dir> trains linear and k-NN heads on frozen features of contact steps (sampled actions of the run's actor;
 `tacfind/train/probe_features.py`) on both splits; --probe-with adds runs whose matchers read the same windows:
     python scripts/evaluate.py --run <v14 run> --probe <dir> --probe-with <v13 run> n_envs=2048
@@ -65,6 +67,7 @@ def main() -> None:
     ap.add_argument("--film", type=int, default=24, help="find-eval: worlds whose first --keep episodes may be filmed")
     ap.add_argument("--clips", default="", help="find-eval: clips to film, comma-separated "
                     "<present|absent>_<target|other|none|fail|pick>=<count>")
+    ap.add_argument("--failures", type=Path, help="output directory of the failure records (needs --run)")
     ap.add_argument("--probe", type=Path, help="output directory of the frozen-feature probe (needs --run)")
     ap.add_argument("--probe-with", type=Path, nargs="*", default=[],
                     help="probe: further run directories with the same frozen touch encoder and actor")
@@ -73,7 +76,8 @@ def main() -> None:
     ap.add_argument("--cap", type=int, default=12_000, help="probe: most collected steps per object")
     ap.add_argument("overrides", nargs="*", help="config overrides key=value, e.g. n_envs=256 viz_steps=300")
     args = ap.parse_args()
-    if args.run is None and (args.actor == "policy" or args.showcase or args.trace or args.probe or args.find_eval):
+    if args.run is None and (args.actor == "policy" or args.showcase or args.trace or args.probe or args.find_eval
+                             or args.failures):
         ap.error("--actor policy needs --run")
     if args.run:
         cfg = OmegaConf.merge(OmegaConf.load(args.run / "config.yaml"), OmegaConf.from_dotlist(args.overrides))
@@ -99,6 +103,11 @@ def main() -> None:
         clips = {k: int(v) for k, v in (c.split("=") for c in args.clips.split(",") if c)}
         find_eval(cfg, args.find_eval, "heldout" if args.split == "test" else "train", f"{source} {args.ckpt}",
                   args.find_episodes, args.find_sampled, args.film, args.keep, clips)
+        return
+    if args.failures:
+        from tacfind.train.find_failures import failure_records
+        set_title(f"failures_{source}")
+        failure_records(cfg, args.failures, "heldout" if args.split == "test" else "train", args.find_episodes)
         return
     if args.probe:
         from tacfind.train.probe_features import run_probe

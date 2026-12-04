@@ -170,13 +170,13 @@ class FindRecorder:
 
 
 def play(tr: Trainer, deterministic: bool, absent: bool, episodes: int, seed: int, film: int = 0,
-         keep: int = 0, stride: int = 2) -> FindRecorder:
+         keep: int = 0, stride: int = 2, recorder: type = FindRecorder) -> FindRecorder:
     """Every world plays its first `episodes` episodes from a fresh reset (same seed for every condition and run)."""
     env = tr.env
     env.target_absent = absent
     env.gen.manual_seed(seed)
     torch.manual_seed(seed)
-    rec = FindRecorder(tr, episodes, film, keep, stride)
+    rec = recorder(tr, episodes, film, keep, stride)
     tr.deterministic, tr.obs = deterministic, env.reset()
     tr._store_obs(tr.T + tr.H - 1, tr.obs, None)
     stage = Stage("find_eval", "policy", 0, [], {}, 0.0, 1, tr.cfg.perceive_chunk)

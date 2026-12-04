@@ -1,0 +1,101 @@
+"""Per-episode records for the failure analysis of a target-finding run (`scripts/evaluate.py --failures <dir>`).
+
+Replays the mean-action rollouts of `find_eval.py` (same seed, same worlds: the same episodes) with `FailureRecorder`,
+which adds to `FindRecorder`'s rows what is needed to say where an episode broke down: per scene object the first
+touch, the first lift, the number of carries, the steps under the pads, the highest confidence while touching it and
+the closest tcp approach; the start positions of the tcp and the objects with their sizes; per carry its world,
+episode, slot, start, highest confidence and the object's height and pad contacts at the release. Written as
+`<dir>/failures_<split>.npz`; classified by `tacfind/report/failures.py`.
+"""
+
+import json
+from pathlib import Path
+
+import numpy as np
+import torch
+
+from tacfind.train.find_eval import FindRecorder, play
+from tacfind.train.find_metrics import condition_tables
+
+
+class FailureRecorder(FindRecorder):
+    """`FindRecorder` with the extra per-episode and per-carry fields of the failure analysis (module docstring)."""
+
+    def __init__(self, tr, episodes: int, film: int = 0, keep: int = 0, stride: int = 2):
+        super().__init__(tr, episodes, film, keep, stride)
+        n, k, dev = self.env.n, self.env.k, tr.dev
+        full = lambda v, *s: torch.full((n, *s), v, dtype=torch.float32, device=dev)  # noqa: E731
+        self.x = {"t_touch": full(-1.0, k), "t_lift": full(-1.0, k), "n_lift": full(0.0, k), "dmin": full(9.0, k),
+                  "conf_on_max": full(-1.0, k), "on_s": full(0.0, k), "tcp0": full(0.0, 3), "pos0": full(0.0, k, 3),
+                  "radius": full(0.0, k), "c_start": full(0.0, k), "c_max": full(0.0, k)}
+        self.conf = full(0.0)
+
+    def __call__(self, action: torch.Tensor):
+        env, x = self.env, self.x
+        rows = torch.arange(env.n, device=env.device)[:, None]
+        tcp, pos = env.sim.site_xpos[:, env.tcp_site], env.sim.xpos[rows, env.obj_body[env.active]]  # pre-step, m
+        first = (self.acc["steps"] == 0)[:, None]
+        x["tcp0"] = torch.where(first, tcp, x["tcp0"])
+        x["pos0"] = torch.where(first[..., None], pos, x["pos0"])
+        x["radius"] = torch.where(first, env.clouds[env.lib_of(env.active), :, :3].norm(dim=-1).amax(-1), x["radius"])
+        x["dmin"] = torch.minimum(x["dmin"], (pos - tcp[:, None]).norm(dim=-1))
+        out = super().__call__(action)
+        done = out[2]
+        for key, v in x.items():  # a new episode starts from its defaults
+            fresh = {"t_touch": -1.0, "t_lift": -1.0, "dmin": 9.0, "conf_on_max": -1.0}.get(key, 0.0)
+            x[key] = torch.where(done.view(-1, *[1] * (v.dim() - 1)), fresh, v)
+        return out
+
+    def _carries(self, up, picked, done, conf, scene, present, tslot):
+        a, x, last = self.acc, self.x, self.env.last
+        t = a["steps"].float()[:, None] * self.dt  # (N, 1) s since the episode start, this step
+        on = a["touched"] & ((last["tip_obj"][:, :, None] == scene[:, None]) & (scene[:, None] >= 0)).any(1)
+        x["t_touch"] = torch.where(a["touched"] & (x["t_touch"] < 0), t, x["t_touch"])
+        x["on_s"] += on * self.dt
+        x["conf_on_max"] = torch.where(on, torch.maximum(x["conf_on_max"], conf[:, None]), x["conf_on_max"])
+        n_prev = a["carry"]
+        start = up & (n_prev == 0)
+        x["t_lift"] = torch.where(start & (x["t_lift"] < 0), t, x["t_lift"])
+        x["n_lift"] += start
+        x["c_start"] = torch.where(start, t, x["c_start"])
+        x["c_max"] = torch.where(up, torch.maximum(x["c_max"] * ~start, conf[:, None]), x["c_max"])
+        rec = (((n_prev > 0) & ~up) | (up & done[:, None])) & (self.ep < self.episodes)[:, None]
+        ev = super()._carries(up, picked, done, conf, scene, present, tslot)
+        if ev is None:
+            return None
+        w, k = rec.nonzero(as_tuple=True)  # same order as the parent's rows
+        pads = (last["tip_obj"][w] == scene[w, k][:, None]).sum(1)
+        return ev | {"world": w, "ep": self.ep[w], "slot": k, "t_start": x["c_start"][w, k],
+                     "conf_max": x["c_max"][w, k], "h_release": last["height"][w, k], "pads_release": pads}
+
+    def _episodes(self, d, info, scene, present, tlib, z_t, conf, picked) -> None:
+        super()._episodes(d, info, scene, present, tlib, z_t, conf, picked)
+        self.episode_rows[-1] |= {k: v[d].cpu() for k, v in self.x.items() if k not in ("c_start", "c_max")}
+
+
+def failure_records(cfg, out: Path, split: str, episodes: int, seed: int = 0) -> dict:
+    """Mean-action rollouts with the target on the table and without it; writes `out`/failures_<split>.npz.
+
+    Args:
+        cfg: the run's config with `init_from` = its checkpoint. split: "train" | "heldout".
+        episodes: episodes per world (the evaluation's --find-episodes). seed: the evaluation's seed.
+    Returns:
+        {condition: outcome counts}, to compare with the published evaluation.
+    """
+    from tacfind.viz.showcase import build
+    tr = build(cfg, split, cfg.n_envs, {"env.objects.sets": None, "init_only": None, "heldout_probe.every": 0,
+                                        "env.render.view_size": [320, 240]})  # as find_eval
+    names = {int(j): o.family for j, o in zip(tr.env.lib_ids, tr.env.split_objects)}
+    arrays, counts = {"names": np.array(json.dumps(names))}, {}
+    for absent in (False, True):
+        rec = play(tr, False, absent, episodes, seed, recorder=FailureRecorder)
+        ep, ev = rec.records()
+        cond = "absent" if absent else "present"
+        arrays |= {f"{cond}/ep/{k}": v for k, v in ep.items()} | {f"{cond}/carry/{k}": v for k, v in ev.items()}
+        counts[cond] = {k: v["k"] for k, v in condition_tables(ep, ev, not absent, names)["outcomes"].items()
+                        if isinstance(v, dict) and "k" in v}
+        print(f"failures {split} {cond}: {counts[cond]}", flush=True)
+    tr.close()
+    out.mkdir(parents=True, exist_ok=True)
+    np.savez_compressed(out / f"failures_{split}.npz", **arrays)
+    return counts
