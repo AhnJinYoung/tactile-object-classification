@@ -79,16 +79,20 @@ def numbers(c: str, s: dict) -> tuple[list[dict], list[str], str]:
     head = {"v": both(lambda x: share(x["k"], x["n"])), "label": "of the episodes (training / held-out)",
             "title": both(lambda x: f"{x['k']:,} of {x['n']:,}")}
     if c == "A":
-        return [head, {"v": both(lambda x: pct(x["nothing"], x["k"])), "label": "touched no object at all"},
-                {"v": both(lambda x: f"{100 * x['start_dist']:.0f}"), "label": "cm from the hand's start to the "
-                 "target (median; successes " + both(lambda x: f"{100 * x['start_ok']:.0f}") + ")"}], [
+        return [head, {"v": both(lambda x: pct(x["k"] - x["nothing"], x["k"])), "label": "touched only other objects"},
+                {"v": both(lambda x: f"{100 * x['radius']:.1f}"), "label": "cm target radius (median; successes "
+                 + both(lambda x: f"{100 * x['radius_ok']:.1f}") + ")"}], [
+            "Contact in the last 5 s (still searching): " + both(lambda x: pct(x["searching"], x["k"])),
+            "Target centre from the middle of the object zone (median): " + both(lambda x: f"{100 * x['off']:.0f} cm")
+            + "; successes " + both(lambda x: f"{100 * x['off_ok']:.0f} cm"),
             "Closest tcp approach to the target's bounding sphere (median): "
             + both(lambda x: f"{100 * x['approach']:.0f} cm")], (
-            "The episode ran out of time, and the hand never touched the target.")
+            "The time ran out while the hand searched among the other objects; it never touched the target.")
     if c == "B":
         return [head, {"v": both(lambda x: f2(x["conf"])), "label": "highest confidence while touching the target "
                        "(median; successes " + both(lambda x: f2(x["conf_ok"])) + ")"},
-                {"v": both(lambda x: f"{x['on_s']:.1f} s"), "label": "pads on the target in all (median)"}], [], (
+                {"v": both(lambda x: f"{x['on_s']:.1f} s"), "label": "pads on the target in all (median; successes "
+                 + both(lambda x: f"{x['on_ok']:.1f} s") + ")"}], [], (
             "The hand touched the target but never lifted it before the time ran out.")
     if c == "C":
         return [head, {"v": both(lambda x: f2(x["conf"])), "label": "highest confidence in a released target carry "
@@ -104,8 +108,8 @@ def numbers(c: str, s: dict) -> tuple[list[dict], list[str], str]:
                        + both(lambda x: f2(x["conf_ok"])) + ")"},
                 {"v": both(lambda x: pct(x["rank1"], x["k"])), "label": "picked the distractor most similar in shape "
                  "to the target (chance " + both(lambda x: pct(x["chance"] or 0, 1)) + ")"}], [
-            "Before the wrong pick, target never touched / touched only / lifted and released: "
-            + both(lambda x: " / ".join(str(v) for v in x["stage"])),
+            "Before the wrong pick, the target was never touched / touched only / lifted and released: training "
+            + " / ".join(map(str, tr["stage"])) + "; held-out " + " / ".join(map(str, ho["stage"])),
             "Most common pairs (target -> picked), training: " + "; ".join(tr["pairs"]),
             "Held-out: " + "; ".join(ho["pairs"])], "Another object was held to the end: a wrong pick."
     if c == "E":
@@ -118,7 +122,7 @@ def numbers(c: str, s: dict) -> tuple[list[dict], list[str], str]:
         "The target was not on the table, and the robot picked an object anyway.")
 
 
-CHART = {"A": ("Distance from the hand's start to the target", "m", 2),
+CHART = {"A": ("Target bounding radius", "cm", 2),
          "B": ("Highest confidence while touching the target", "confidence", 1),
          "C": ("Highest confidence during a target carry", "confidence", 1),
          "D": ("Confidence at the end of the episode", "confidence", 1),
@@ -202,9 +206,9 @@ def block(an: dict, evals: dict, clips: list[dict], version: str, published: str
     scene = []
     for s in ("train", "heldout"):
         p = an[s]["present"]
-        scene += [by_bins(p, "n_obj", [0, 3.5, 4.5, 5.5, 6.5, 9], ["3", "4", "5", "6", "7-8"],
+        scene += [by_bins(p, "n_obj", [0, 2.5, 3.5, 4.5, 5.5, 9], ["2", "3", "4", "5", "6-8"],
                           f"By objects in the scene, {SPLITS[s]}", "objects in the scene"),
-                  by_bins(p, "radius", [0, 0.05, 0.075, 0.1, 0.15, 1], ["<5", "5-7.5", "7.5-10", "10-15", ">15"],
+                  by_bins(p, "radius", [0, 0.04, 0.06, 0.08, 0.12, 1], ["<4", "4-6", "6-8", "8-12", ">12"],
                           f"By target size, {SPLITS[s]}", "target bounding radius, cm")]
     return {"note": f"{e0.get('label', version)}, mean action, seed {e0.get('seed', 0)}: every episode of the "
                     f"evaluation ({n:,} with the target on the table and {n:,} without it, per object split) has "
@@ -239,11 +243,12 @@ DEFINITIONS = [
                 "failure ended the episode. Target absent: F an object held to the end (false pick)."],
     ["Funnel", "Furthest stage the target reached: touched (a pad on it), lifted (a carry began), kept (held to the "
                "end: success). The segments right of a bar are the episodes lost at that stage, by class."],
-    ["Statistics", "Distance from the start: horizontal distance from the tcp at the episode start to the target's "
-                   "centre. Closest approach: smallest tcp-to-centre distance minus the target's bounding radius. "
-                   "Confidence: the matcher's confidence the actor acted on; highest value while a pad touched the "
-                   "target, during a carry, or at the episode end. Shape similarity: cosine of the shape codes "
-                   "z_target, rank among the scene's other objects."],
+    ["Statistics", "Target radius: the bounding radius of its point cloud. Distance from the middle: horizontal "
+                   "distance of the target's centre from the mean start position of all objects of the split. Closest "
+                   "approach: smallest tcp-to-centre distance minus the bounding radius. Confidence: the matcher's "
+                   "confidence the actor acted on, highest while a pad touched the target, during a carry, or at the "
+                   "episode end. Set down: the released target's lowest point within 3 cm of the table. Shape "
+                   "similarity: cosine of the shape codes z_target, ranked among the scene's other objects."],
     ["Clips", "Two per class, one per object split: the episode closest to the class median of (the card's statistic, "
               "objects touched, episode length), each in units of its interquartile range, among each world's first "
               "four episodes; replayed with the evaluation's seed and checked against the record."]]

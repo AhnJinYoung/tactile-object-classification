@@ -7,7 +7,8 @@ from collections import Counter
 
 import numpy as np
 
-from tacfind.report.failures import CLASSES, SET_DOWN, carry_of, classify, derived, hist, median, objects, shape_rank
+from tacfind.report.failures import CLASSES, SET_DOWN, carry_of, classify, derived, hist, median, objects, shape_rank, \
+    typical
 
 
 def analyse(rec: dict) -> dict:
@@ -49,12 +50,14 @@ def cards(an: dict) -> dict:
             out[c][split] = {"k": int(m.sum()), "n": n, "fail": int((cls != "ok").sum()),
                              "objects": objects(ep, cls, c, names)}
         A, B, C, D = (cls == c for c in "ABCD")
-        out["A"][split] |= {"nothing": int((ep["touched"][A] == 0).sum()), "start_dist": median(d["start_dist"][A]),
-                            "start_ok": median(d["start_dist"][ok]), "approach": median(d["approach"][A]),
-                            "chart": hist({"never reached (A)": d["start_dist"][A], "success": d["start_dist"][ok]},
-                                          [0, .1, .2, .3, .4, .5, .6, .7])}
+        out["A"][split] |= {"nothing": int((ep["touched"][A] == 0).sum()), "radius": median(d["radius"][A]),
+                            "radius_ok": median(d["radius"][ok]), "approach": median(d["approach"][A]),
+                            "searching": int((ep["bins"][A, 3] > 0).sum()), "off": median(d["off_centre"][A]),
+                            "off_ok": median(d["off_centre"][ok]),
+                            "chart": hist({"never reached (A)": 100 * d["radius"][A], "success": 100 * d["radius"][ok]},
+                                          [2, 3, 4, 5, 6, 8, 10, 12, 15, 20])}
         out["B"][split] |= {"conf": median(d["conf_on_max"][B]), "conf_ok": median(d["conf_on_max"][ok]),
-                            "on_s": median(d["on_s"][B]),
+                            "on_s": median(d["on_s"][B]), "on_ok": median(d["on_s"][ok]),
                             "chart": hist({"touched, not lifted (B)": d["conf_on_max"][B],
                                            "success": d["conf_on_max"][ok]}, list(np.linspace(0, 1, 11)))}
         rel_c = tc["released"] & np.isin(row, np.flatnonzero(C))
@@ -87,3 +90,25 @@ def pairs(ep: dict, m: np.ndarray, names: dict, top: int = 3) -> list[str]:
     """The most common (target -> picked object) pairs of the episodes `m`, with counts."""
     got = Counter(zip(ep["target"][m].tolist(), ep["picked"][m].tolist())).most_common(top)
     return [f"{names.get(t, t)} -> {names.get(p, p)} ({c})".replace("_", " ") for (t, p), c in got]
+
+
+def clip_select(a: dict, split: str, episodes: int) -> dict:
+    """The typical episode of every class of one split (`failures.typical`) for `failure_clips.py`, keyed by the
+    statistic its card shows."""
+    out = []
+    for cond, letters in (("present", "ABCDE"), ("absent", "F")):
+        p = a[cond]
+        ep, d, cls = p["ep"], p["d"], p["cls"]
+        conf_carry = np.full(len(cls), np.nan)  # highest confidence of the episode's last released target carry
+        rel = target_carries(p)["released"] if cond == "present" else np.zeros(0, bool)
+        conf_carry[p["row"][rel]] = p["cv"]["conf_max"][rel]
+        key = {"A": d["radius"], "B": d["conf_on_max"], "C": conf_carry, "D": ep["conf_end"], "E": ep["t_end"],
+               "F": ep["conf_end"]}
+        for c in letters:
+            for r in typical(ep, cls == c, key[c]):
+                out.append({"class": c, "condition": cond, "world": int(ep["world"][r]), "episode": int(ep["ep"][r]),
+                            "outcome": int(ep["outcome"][r]), "target": int(ep["target"][r]),
+                            "t_end": float(ep["t_end"][r]), "file": f"clips/{split}_{c}.mp4",
+                            "why": f"typical of class {c}: closest to the class median of the card's statistic, "
+                                   "objects touched and episode length"})
+    return {"split": split, "episodes": episodes, "clips": out}
