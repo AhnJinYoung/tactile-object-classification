@@ -13,8 +13,8 @@ with every intermediate of the perception networks (`tacfind/viz/trace.py`), for
 --find-eval <dir> evaluates a target-finding run (`tacfind/train/find_eval.py`): every world plays its first
 --find-episodes episodes (mean action) and --find-sampled episodes (sampled actions) with the target on the table and
 without it (`env.target_absent`), into <dir>/eval_<split>.json with typical clips (--clips <scene>_<outcome>=<count>):
-    python scripts/evaluate.py --run <v15 run> --split train --find-eval <dir> --clips absent_pick=3 absent_none=3 \
-        present_target=2 present_none=1 n_envs=128 device=cpu env.sim=cpu
+    python scripts/evaluate.py --run <v15 run> --split train --find-eval <dir> --clips absent_pick=3,absent_none=3,\
+present_target=2,present_none=1 n_envs=128 device=cpu env.sim=cpu
 --probe <dir> trains linear and k-NN heads on frozen features of contact steps (sampled actions of the run's actor;
 `tacfind/train/probe_features.py`) on both splits; --probe-with adds runs whose matchers read the same windows:
     python scripts/evaluate.py --run <v14 run> --probe <dir> --probe-with <v13 run> n_envs=2048
@@ -63,8 +63,8 @@ def main() -> None:
     ap.add_argument("--find-episodes", type=int, default=32, help="find-eval: mean-action episodes per world")
     ap.add_argument("--find-sampled", type=int, default=8, help="find-eval: sampled-action episodes per world")
     ap.add_argument("--film", type=int, default=24, help="find-eval: worlds whose first --keep episodes may be filmed")
-    ap.add_argument("--clips", nargs="*", default=[], help="find-eval: clips to film, <present|absent>_<target|other|"
-                    "none|fail|pick>=<count>")
+    ap.add_argument("--clips", default="", help="find-eval: clips to film, comma-separated "
+                    "<present|absent>_<target|other|none|fail|pick>=<count>")
     ap.add_argument("--probe", type=Path, help="output directory of the frozen-feature probe (needs --run)")
     ap.add_argument("--probe-with", type=Path, nargs="*", default=[],
                     help="probe: further run directories with the same frozen touch encoder and actor")
@@ -96,7 +96,7 @@ def main() -> None:
     if args.find_eval:
         from tacfind.train.find_eval import find_eval
         set_title(f"find_eval_{source}")
-        clips = {k: int(v) for k, v in (c.split("=") for c in args.clips)}
+        clips = {k: int(v) for k, v in (c.split("=") for c in args.clips.split(",") if c)}
         find_eval(cfg, args.find_eval, "heldout" if args.split == "test" else "train", f"{source} {args.ckpt}",
                   args.find_episodes, args.find_sampled, args.film, args.keep, clips)
         return
