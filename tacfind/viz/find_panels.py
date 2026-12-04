@@ -38,15 +38,14 @@ def badge(d: ImageDraw.ImageDraw, x: float, y: float, text: str, colour: tuple, 
 
 def header(d: ImageDraw.ImageDraw, ep: dict, k: int) -> None:
     """Settings badges; the outcome badge once the episode is over."""
-    x = badge(d, GAP, 8, f"{ep['version']} {ep['actor']}", BLUE)
-    x = badge(d, x, 8, f"{ep['split_word']} objects ({ep['n_lib']})", LINE)
+    x = badge(d, GAP, 8, f"{ep['version']} {ep['actor']}", BLUE, 14)
+    x = badge(d, x, 8, f"{ep['split_word']} objects ({ep['n_lib']})", LINE, 14)
     x = badge(d, x, 8, f"target on the table: {name(ep['target_name'])}" if ep["present"] else
-              f"target NOT on the table: {name(ep['target_name'])}", GREEN if ep["present"] else PURPLE)
-    if k >= ep["steps"] - 1:
-        text, colour = ep["end"]
-        x = badge(d, x, 8, text, colour)
+              f"target NOT on the table: {name(ep['target_name'])}", GREEN if ep["present"] else PURPLE, 14)
+    if k >= ep["steps"] - 1:  # short texts here; the banner over the views has the long ones
+        x = badge(d, x, 8, ep["end_short"], ep["end"][1], 14)
         if ep["no_pick"]:
-            badge(d, x, 8, ep["contact_note"], LINE)
+            badge(d, x, 8, ep["contact_note"].replace(" at ", " "), LINE, 14)
     else:
         d.text((W - GAP, 14), f"t {ep['t'][k]:4.1f} s of {ep['t_end']:.1f} s", font=font(16, True), fill=FG,
                anchor="ra")
@@ -92,12 +91,16 @@ def confidence(d: ImageDraw.ImageDraw, ep: dict, k: int, box: tuple) -> None:
     X, Y = chart(d, ep, k, (x0 + 150, y0 + 34, x1 - 14, y1 - 26), ep["conf"], 0, 1, SKY, True, (0, 0.5, 1))
     d.text((x0 + 150, y1 - 22), "0 s", font=font(12), fill=MUTED)
     d.text((x1 - 14, y1 - 22), f"{ep['t_end']:.1f} s", font=font(12), fill=MUTED, anchor="ra")
+    last = {}  # x of the last labelled event per row: a close neighbour gets its mark only
     for i, kind in ep["events"]:
         if i <= k:
             colour = {"lift": FG, "release": AMBER, "pick": GREEN if ep["outcome"] == 0 else RED}[kind]
             mark = {"lift": "▲", "release": "▼", "pick": "★"}[kind]
-            yy = y1 - 44 if kind == "release" else y0 + 30  # releases low, so they do not cover the lift labels
-            d.text((min(X(i), x1 - 40), yy), f"{mark}{kind}", font=font(12, True), fill=colour, anchor="ma")
+            row = "low" if kind == "release" else "high"  # releases low, so they do not cover the lift labels
+            x = min(X(i), x1 - 40)
+            text = mark if x - last.get(row, -1e9) < 60 else f"{mark}{kind}"
+            last[row] = x if text != mark else last[row]
+            d.text((x, y1 - 44 if row == "low" else y0 + 30), text, font=font(12, True), fill=colour, anchor="ma")
 
 
 def top5(d: ImageDraw.ImageDraw, ep: dict, k: int, box: tuple) -> None:
@@ -128,10 +131,11 @@ def top5(d: ImageDraw.ImageDraw, ep: dict, k: int, box: tuple) -> None:
     rank = lambda lib: int(np.flatnonzero(order == ep["lib"].index(lib))[0]) + 1  # noqa: E731
     jt = ep["lib"].index(ep["target"])
     word = "target" if ep["present"] else "absent target"
-    d.text((x0 + 14, y1 - 44), f"touched object: {name(ep['names'].get(int(touched)))}, rank {rank(touched)} of {n} "
-                               f"(cos {cos[ep['lib'].index(touched)]:+.2f})", font=font(14), fill=fg)
+    d.text((x0 + 14, y1 - 44), ("touched object: " if live else "last touched (no contact now): ") +
+           f"{name(ep['names'].get(int(touched)))}, rank {rank(touched)} of {n} (cos "
+           f"{cos[ep['lib'].index(touched)]:+.2f})", font=font(14), fill=fg)
     d.text((x0 + 14, y1 - 24), f"{word} {name(ep['target_name'])}: rank {rank(ep['target'])} of {n} (cos "
-                               f"{cos[jt]:+.2f})" + ("" if live else "  (no contact: last values)"),
+                               f"{cos[jt]:+.2f})",
            font=font(14, True), fill=(GREEN if ep["present"] else PURPLE) if live else GREY)
 
 

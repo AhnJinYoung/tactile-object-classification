@@ -28,6 +28,7 @@ TEXT = {0: ("success", "TARGET PICKED (success)", fp.GREEN), 1: ("wrong pick", "
                                                                               fp.RED)}
 ABSENT_TEXT = {1: ("false pick", "FALSE PICK: {} (the target is not on the table)", fp.RED),
                2: ("correct rejection", "NO PICK: correct rejection", fp.GREEN), 3: TEXT[3]}
+SHORT = {0: "TARGET PICKED", 1: "{}: {}", 2: "NO PICK: {}", 3: "FAILURE"}  # header badge: "<OUTCOME>: <detail>"
 HOLD_END = 15  # frames the last frame is held with the outcome (1.5 s at 10 fps)
 SEARCH_END_S = 5.0  # "searched to the end" only with contact in the last 5 s
 CRF = 30
@@ -73,7 +74,7 @@ def end_text(row: dict, nm) -> tuple[str, str, tuple]:
     """(outcome word, end text, colour) of an episode record."""
     present, outcome = bool(row["present"]), int(row["outcome"])
     word, text, colour = (TEXT if present else ABSENT_TEXT).get(outcome, TEXT[3])
-    return word, text.format(nm(row["picked"]) if outcome == 1 else float(row["t_end"])), colour
+    return word, text.format(nm(row["picked"]).replace("_", " ") if outcome == 1 else float(row["t_end"])), colour
 
 
 class ClipWriter:
@@ -113,6 +114,9 @@ class ClipWriter:
         if int(row["outcome"]) in (0, 1):
             events.append((len(fs) - 1, "pick"))
         word, text, colour = end_text(row, nm)
+        outcome = int(row["outcome"])
+        detail = text.split(" (")[0].split(": ") if outcome == 1 else [word]  # ["FALSE PICK", "mug"]
+        short = SHORT.get(outcome, SHORT[3]).format(*detail)
         lc, t_end = float(row["last_contact"]), float(row["t_end"])
         zdiff = g("z_diff")
         return {"version": self.version, "actor": self.actor, "names": self.names, "lib": self.lib,
@@ -127,9 +131,10 @@ class ClipWriter:
                 "shape_scene": self.shape[jt, [self.lib.index(j) for j in scene]], "events": sorted(events),
                 "spans": [(a, b, present and scene[r] == target) for r in range(len(slots)) for a, b in runs(up[:, r])],
                 "zdiff": zdiff, "z_scale": float(np.percentile(np.abs(zdiff), 99)) or 1.0,
-                "znorm": np.linalg.norm(zdiff, axis=1), "end": (text, colour), "no_pick": int(row["outcome"]) == 2,
+                "znorm": np.linalg.norm(zdiff, axis=1), "end": (text, colour), "end_short": short,
+                "no_pick": outcome == 2,
                 "contact_note": "no contact in this episode" if lc <= 0 else f"last contact at {lc:.1f} s" + (
-                    " (searched to the end)" if t_end - lc <= SEARCH_END_S else ""),
+                    ", searched to the end" if outcome == 2 and t_end - lc <= SEARCH_END_S else ""),
                 "blind_note": "the actor does not receive these" if self.actor != "perception" else "",
                 "word": word}
 

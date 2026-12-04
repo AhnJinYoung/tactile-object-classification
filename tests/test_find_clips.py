@@ -38,6 +38,7 @@ def test_runs_and_end_text():
     assert runs(np.array([0, 1, 1, 0, 1], bool)) == [(1, 2), (4, 4)] and runs(np.zeros(3, bool)) == []
     nm = NAMES.get
     assert end_text(ROW, nm)[:2] == ("false pick", "FALSE PICK: mug (the target is not on the table)")
+    assert writer().episode(frames(), 0, ROW, 2)["end_short"] == "FALSE PICK: mug"
     assert end_text(ROW | {"outcome": 2}, nm)[0] == "correct rejection"
     assert end_text(ROW | {"outcome": 2, "present": True, "t_end": 20.0}, nm)[1] == \
         "NO PICK by the 20 s limit (timeout)"
@@ -52,6 +53,8 @@ def test_episode_series_and_frame():
     assert ep["src"][17] == 14 and ep["carried_obj"][12] == 11 and ep["carried_obj"][17] == -1
     assert np.isnan(ep["touch_cos"][3, 1]) and np.allclose(ep["touch_cos"][17, 1], 0.34)  # held after contact
     assert ep["shape_scene"].tolist() == [0, 0, 0]
-    assert ep["contact_note"] == "last contact at 4.0 s (searched to the end)"
+    assert ep["contact_note"] == "last contact at 4.0 s"  # a pick: no "searched to the end"
+    nopick = writer().episode(frames(), 0, ROW | {"outcome": 2, "t_end": 8.0}, 2)
+    assert nopick["contact_note"] == "last contact at 4.0 s, searched to the end" and nopick["events"][-1][1] == "lift"
     for k in (0, 17, 39):
         assert fp.frame(ep, k, [np.zeros((296, 416, 3), np.uint8)] * 3).shape == (fp.H, fp.W, 3)
