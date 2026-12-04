@@ -81,6 +81,7 @@
       box.append(h('p', {}, 'Links: ', v.links.flatMap((l, i) => [i ? ' · ' : '',
         h('a', { href: l.href, target: '_blank', rel: 'noopener' }, l.label)])));
     }
+    if (v.failures) box.append(root.TF.failures.render(v.failures, h));  // always the very bottom
     return box;
   }
 

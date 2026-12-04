@@ -16,8 +16,9 @@ from tacfind.report.versions import VERSIONS, collect_versions
 
 SRC = REPO / "docs" / "report" / "src"
 SCRIPTS = ("symbols.js", "compose.js", "charts.js", "diagram.js", "scene.js", "results.js", "arch.js", "selection.js",
-           "gallery.js", "showcase.js", "evaluation.js", "perception.js", "tracedraw.js", "trace.js", "probe.js",
-           "reports.js", "app.js")  # load order
+           "gallery.js", "showcase.js", "evaluation.js", "failures.js", "perception.js", "tracedraw.js", "trace.js",
+           "probe.js", "reports.js", "app.js")  # load order
+STYLES = ("style.css", "failures.css")
 ROBOT_FRAME = "table_sanity_150.png"  # a rendered frame of our scene: arm, hand and objects on the table
 ENV_VIDEO = "table_sanity.mp4"  # scripted explorer, no learning (environment check)
 YCB_FILE = REPO / "tacfind" / "envs" / "ycb.py"
@@ -101,8 +102,8 @@ def render_html(data: dict, src: Path = SRC) -> str:
     """The single-file page."""
     blob = json.dumps(data, separators=(",", ":")).replace("<", "\\u003c")
     scripts = "\n".join((src / name).read_text() for name in SCRIPTS)
-    html = (src / "page.html").read_text()
-    for key, value in (("STYLE", (src / "style.css").read_text()), ("DATA", blob), ("SCRIPTS", scripts)):
+    html, style = (src / "page.html").read_text(), "\n".join((src / n).read_text() for n in STYLES)
+    for key, value in (("STYLE", style), ("DATA", blob), ("SCRIPTS", scripts)):
         html = html.replace(f"{{{{{key}}}}}", value, 1)
     return html
 

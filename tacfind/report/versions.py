@@ -15,6 +15,7 @@ import yaml
 
 from tacfind.report.configs import REPO
 from tacfind.report.evaluation import eval_data
+from tacfind.report.failure_block import failures_data
 from tacfind.report.perception_figs import is_perception, perception_figures, perception_summary
 from tacfind.report.probe import probe_data
 from tacfind.report.progress import object_rates, status
@@ -183,6 +184,10 @@ def collect_versions(path: Path = VERSIONS, store: Path = STORE, top_n: int = TO
         probed = probe_data(store / v / "probe", f"reports/{v}/probe")
         if probed:
             data["probe"], side = probed
+            files |= side
+        failed = failures_data(store, v)
+        if failed:
+            data["failures"], side = failed
             files |= side
         versions.append(data)
     ranked = rank(runs)

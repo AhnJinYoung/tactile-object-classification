@@ -1,0 +1,39 @@
+/* Failure cases block (failures.js) at the bottom of a version report; reuses the Evaluation block's tables, badges
+   and facts. Class colours are the categorical --s tokens in fixed order (A --s1 ... E --s5, F --s7). */
+.failures { border-top: 2px solid var(--line); margin-top: 1.5rem; padding-top: 0.5rem; }
+.fc-overview { display: flex; flex-wrap: wrap; gap: 1rem 1.5rem; align-items: flex-start; }
+.fc-funnels { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; flex: 1 1 420px; }
+.fc-funnel { margin: 0; flex: 1 1 300px; max-width: 460px; }
+.fc-funnel svg, .fc-chart svg, .fc-small svg { width: 100%; height: auto; display: block; overflow: visible; }
+.fc-funnel figcaption, .fc-chart figcaption, .fc-small figcaption { color: var(--fg); font-size: 0.8rem; }
+.fc-stage { fill: var(--accent); }
+.fc-lab { fill: var(--fg); font-size: 10.5px; }
+.fc-sub { fill: var(--muted); color: var(--muted); font-size: 9.5px; font-variant-numeric: tabular-nums; }
+.fc-in { fill: #10141a; font-size: 10px; font-weight: 700; pointer-events: none; }
+.fc-funnel rect, .fc-chart rect, .fc-small rect { stroke: var(--panel); stroke-width: 0; }
+.fc-funnel rect:hover, .fc-chart rect:hover, .fc-small rect:hover { opacity: 0.8; }
+.fc-table { flex: 0 1 auto; }
+.fc-table td:last-child { white-space: normal; text-align: left; min-width: 14rem; color: var(--fg); }
+.fc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr)); gap: 0.5rem 1rem; }
+.fc-small, .fc-chart { margin: 0; }
+.fc-card { border: 1px solid var(--line); border-left: 5px solid var(--fc); border-radius: 6px; padding: 0.6rem 0.9rem;
+  margin-block: 0.9rem; }
+.fc-card h5 { margin: 0 0 0.2rem; font-size: 1rem; }
+.fc-card > p { margin: 0 0 0.4rem; }
+.fc-letter { display: inline-block; min-width: 1.5em; text-align: center; border-radius: 4px; background: var(--fc);
+  color: #10141a; font-weight: 700; }
+.fc-nums { display: flex; flex-wrap: wrap; gap: 0.4rem 1.6rem; margin-block: 0.3rem 0.6rem; }
+.fc-num { display: flex; flex-direction: column; max-width: 13rem; }
+.fc-big { font-size: 1.6rem; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.15; }
+.fc-num .fc-sub { font-size: 0.75rem; }
+.fc-body { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 0.5rem 1.2rem; }
+.fc-head { font-weight: 600; font-size: 0.85rem; margin: 0 0 0.2rem; }
+.fc-objs, .fc-facts { font-size: 0.85rem; }
+.fc-facts { margin: 0.4rem 0 0; padding-left: 1.1rem; color: var(--muted); }
+.fc-legend { list-style: none; padding: 0; margin: 0.2rem 0 0; font-size: 0.78rem; color: var(--fg); }
+.fc-key { display: inline-block; width: 0.8em; height: 0.8em; border-radius: 2px; margin-right: 0.35em; vertical-align: -1px; }
+.fc-clips { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 0.6rem 1rem;
+  margin-top: 0.5rem; }
+.fc-clip { margin: 0; max-width: none; }
+.fc-clip video { width: 100%; height: auto; display: block; background: #000; border-radius: 4px; }
+.fc-suggests li { margin-block: 0.25rem; }

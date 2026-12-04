@@ -18,7 +18,8 @@ present_target=2,present_none=1 n_envs=128 device=cpu env.sim=cpu
 --refilm with --find-eval <dir> films the clips listed in <dir>/eval_<split>.json again (same episodes, current
 layout; replays only the first --keep episodes per world; give the evaluation's n_envs, device and env.sim).
 --failures <dir> replays the --find-eval mean-action rollouts (same seed and episodes) with per-episode records for the
-failure analysis (`tacfind/train/find_failures.py`) into <dir>/failures_<split>.npz.
+failure analysis (`tacfind/train/find_failures.py`) into <dir>/failures_<split>.npz; with --failure-clips it films the
+episodes listed in <dir>/clip_select_<split>.json instead (`tacfind/viz/failure_clips.py`).
 --probe <dir> trains linear and k-NN heads on frozen features of contact steps (sampled actions of the run's actor;
 `tacfind/train/probe_features.py`) on both splits; --probe-with adds runs whose matchers read the same windows:
     python scripts/evaluate.py --run <v14 run> --probe <dir> --probe-with <v13 run> n_envs=2048
@@ -70,6 +71,7 @@ def main() -> None:
     ap.add_argument("--clips", default="", help="find-eval: clips to film, comma-separated "
                     "<present|absent>_<target|other|none|fail|pick>=<count>")
     ap.add_argument("--failures", type=Path, help="output directory of the failure records (needs --run)")
+    ap.add_argument("--failure-clips", action="store_true", help="failures: film the chosen failure episodes")
     ap.add_argument("--refilm", action="store_true", help="find-eval: only film the listed clips again")
     ap.add_argument("--probe", type=Path, help="output directory of the frozen-feature probe (needs --run)")
     ap.add_argument("--probe-with", type=Path, nargs="*", default=[],
@@ -115,6 +117,10 @@ def main() -> None:
     if args.failures:
         from tacfind.train.find_failures import failure_records
         set_title(f"failures_{source}")
+        if args.failure_clips:
+            from tacfind.viz.failure_clips import failure_clips
+            failure_clips(cfg, args.failures, "heldout" if args.split == "test" else "train", f"{source} {args.ckpt}")
+            return
         failure_records(cfg, args.failures, "heldout" if args.split == "test" else "train", args.find_episodes)
         return
     if args.probe:
