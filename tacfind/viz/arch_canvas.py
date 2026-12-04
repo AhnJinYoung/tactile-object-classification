@@ -55,17 +55,22 @@ class Canvas:
         self.ax.text(x, y, s, size=size, color=color, ha=ha, va=va, family=FONT, zorder=6, linespacing=1.25, **kw)
 
     def box(self, x: float, y: float, w: float, h: float, label: str, fill: str, size: float = 9.5,
-            sub: str = "", params: str = "", bold: bool = False) -> Box:
-        """Rounded box with a main label and an optional smaller second line; parameter count to its right."""
-        self.ax.add_patch(FancyBboxPatch((x - w / 2, y - h / 2), w, h, boxstyle="round,pad=0,rounding_size=0.09",
-                                         fc=fill, ec=INK, lw=0.9, zorder=3))
+            sub: str = "", params: str = "", bold: bool = False, ec: str = INK, lw: float = 0.9, ls: str = "-",
+            hatch: str = "", color: str = INK) -> Box:
+        """Rounded box with a main label and an optional smaller second line; parameter count to its right.
+        `hatch` (e.g. "////", drawn in light grey) marks frozen modules; ec / lw / ls style the outline."""
+        shape = dict(boxstyle="round,pad=0,rounding_size=0.09", zorder=3)
+        self.ax.add_patch(FancyBboxPatch((x - w / 2, y - h / 2), w, h, fc=fill, ec=ec, lw=lw, ls=ls, **shape))
+        if hatch:  # hatch takes the edge colour: a second, outline-free patch keeps the outline's colour free
+            self.ax.add_patch(FancyBboxPatch((x - w / 2, y - h / 2), w, h, fc="none", ec="#d2d2d2", lw=0,
+                                             hatch=hatch, **shape))
         if sub:  # stack the label (size pt) and the n-line sub text (size - 2 pt) around the centre
             n, lab_h, line = 1 + sub.count("\n"), size / 60, (size - 2) * 1.25 / 72
             total = lab_h + 0.05 + n * line
-            self.text(x, y + total / 2 - lab_h / 2, label, size, weight="bold" if bold else "normal")
+            self.text(x, y + total / 2 - lab_h / 2, label, size, color, weight="bold" if bold else "normal")
             self.text(x, y - total / 2 + n * line / 2, sub, size - 2, MUTED)
         else:
-            self.text(x, y, label, size, weight="bold" if bold else "normal")
+            self.text(x, y, label, size, color, weight="bold" if bold else "normal")
         if params:
             self.text(x + w / 2 + 0.08, y, params, 7, MUTED, ha="left", style="italic")
         return Box(x, y, w, h)
@@ -86,7 +91,8 @@ class Canvas:
             self.text(x, (y0 + y1) / 2, label, 11, ha="right" if where == "left" else "left", weight="bold")
 
     def arrow(self, *pts: tuple[float, float], label: str = "", lx: float = 0.08, ly: float = 0.0,
-              dashed: bool = False, head: bool = True, lha: str = "left", color: str = INK) -> None:
+              dashed: bool = False, head: bool = True, lha: str = "left", color: str = INK,
+              lw: float = 1.0, lcolor: str = MUTED) -> None:
         """Polyline through pts with an arrow head at the end; a shape label beside the first segment."""
         label_seg = pts[:2]
         if dashed and head:  # dashed shaft, solid head: the head is a separate last 0.1-inch segment
@@ -95,13 +101,13 @@ class Canvas:
             pts = (*pts[:-1], (xb - 0.1 * (xb - xa) / d, yb - 0.1 * (yb - ya) / d), (xb, yb))
         ls = (0, (3, 2)) if dashed else "-"
         for a, b in zip(pts[:-2], pts[1:-1]):
-            self.ax.plot([a[0], b[0]], [a[1], b[1]], color=color, lw=1.0, ls=ls, zorder=2, solid_capstyle="butt")
-        style = "-|>,head_length=4.5,head_width=2.4" if head else "-"
-        self.ax.add_patch(FancyArrowPatch(pts[-2], pts[-1], arrowstyle=style, color=color, lw=1.0,
+            self.ax.plot([a[0], b[0]], [a[1], b[1]], color=color, lw=lw, ls=ls, zorder=2, solid_capstyle="butt")
+        style = f"-|>,head_length={4.5 * lw ** 0.5},head_width={2.4 * lw ** 0.5}" if head else "-"
+        self.ax.add_patch(FancyArrowPatch(pts[-2], pts[-1], arrowstyle=style, color=color, lw=lw,
                                           ls="-" if head else ls, shrinkA=0, shrinkB=0, zorder=2, mutation_scale=1))
         if label:
             (xa, ya), (xb, yb) = label_seg
-            self.text((xa + xb) / 2 + lx, (ya + yb) / 2 + ly, label, 7.5, MUTED, ha=lha, style="italic")
+            self.text((xa + xb) / 2 + lx, (ya + yb) / 2 + ly, label, 7.5, lcolor, ha=lha, style="italic")
 
     def caption(self, x: float, y: float, s: str) -> None:
         self.text(x, y, s, 10.5, va="top")
