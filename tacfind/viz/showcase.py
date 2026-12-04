@@ -111,12 +111,13 @@ class Recorder:
 
 def build(cfg, split: str, n_envs: int, overrides: dict) -> Trainer:
     """Trainer (no run directory) on `split` with the run config + `overrides` (dotted keys); every world starts its
-    first episode at t = 0. A run config without `render.showcase_views` gets the current default ones."""
+    first episode at t = 0. A run config without `render.showcase_views` / `find_views` gets the current defaults."""
     cfg = cfg.copy()
     for k, v in overrides.items():
         OmegaConf.update(cfg, k, v, merge=False)
-    if "showcase_views" not in cfg.env.render:
-        cfg.env.render.showcase_views = OmegaConf.load(REPO / "configs/env/bin.yaml").render.showcase_views
+    for views in ("showcase_views", "find_views"):
+        if views not in cfg.env.render:
+            cfg.env.render[views] = OmegaConf.load(REPO / "configs/env/bin.yaml").render[views]
     cfg.n_envs, cfg.env.stagger_start, cfg.live_port, cfg.gpus, cfg.resume = n_envs, False, None, None, None
     tr = Trainer(cfg, None, split)
     tr.model.set_trainable([])

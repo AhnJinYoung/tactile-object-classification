@@ -15,6 +15,8 @@ with every intermediate of the perception networks (`tacfind/viz/trace.py`), for
 without it (`env.target_absent`), into <dir>/eval_<split>.json with typical clips (--clips <scene>_<outcome>=<count>):
     python scripts/evaluate.py --run <v15 run> --split train --find-eval <dir> --clips absent_pick=3,absent_none=3,\
 present_target=2,present_none=1 n_envs=128 device=cpu env.sim=cpu
+--refilm with --find-eval <dir> films the clips listed in <dir>/eval_<split>.json again (same episodes, current
+layout; replays only the first --keep episodes per world; give the evaluation's n_envs, device and env.sim).
 --failures <dir> replays the --find-eval mean-action rollouts (same seed and episodes) with per-episode records for the
 failure analysis (`tacfind/train/find_failures.py`) into <dir>/failures_<split>.npz.
 --probe <dir> trains linear and k-NN heads on frozen features of contact steps (sampled actions of the run's actor;
@@ -68,6 +70,7 @@ def main() -> None:
     ap.add_argument("--clips", default="", help="find-eval: clips to film, comma-separated "
                     "<present|absent>_<target|other|none|fail|pick>=<count>")
     ap.add_argument("--failures", type=Path, help="output directory of the failure records (needs --run)")
+    ap.add_argument("--refilm", action="store_true", help="find-eval: only film the listed clips again")
     ap.add_argument("--probe", type=Path, help="output directory of the frozen-feature probe (needs --run)")
     ap.add_argument("--probe-with", type=Path, nargs="*", default=[],
                     help="probe: further run directories with the same frozen touch encoder and actor")
@@ -100,6 +103,11 @@ def main() -> None:
     if args.find_eval:
         from tacfind.train.find_eval import find_eval
         set_title(f"find_eval_{source}")
+        if args.refilm:
+            from tacfind.train.find_eval import refilm
+            refilm(cfg, args.find_eval, "heldout" if args.split == "test" else "train", f"{source} {args.ckpt}",
+                   args.film, args.keep)
+            return
         clips = {k: int(v) for k, v in (c.split("=") for c in args.clips.split(",") if c)}
         find_eval(cfg, args.find_eval, "heldout" if args.split == "test" else "train", f"{source} {args.ckpt}",
                   args.find_episodes, args.find_sampled, args.film, args.keep, clips)

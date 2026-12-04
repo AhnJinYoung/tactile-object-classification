@@ -78,7 +78,8 @@ class FindRecorder:
         present, tslot, tlib = env.target_present.clone(), env.target.clone(), env.target_lib()
         z_t = self.zn[self.tr.lib_pos[tlib]]  # (N, C) shape code of the target given to the networks
         conf = torch.sigmoid(self.out["conf_logit"].float())  # (N,) the confidence the actor acted on
-        cos = (F.normalize(self.out["e_touch"].float(), dim=-1) * z_t).sum(1)  # (N,) touch vs target shape
+        e = F.normalize(self.out["e_touch"].float(), dim=-1)
+        cos = (e * z_t).sum(1)  # (N,) touch vs target shape
         obs, reward, done, info = self.step(action)
         up, picked = info["slot_up"], info["slot_picked"]  # (N, K) carried / held to the end
         on = ((info["tip_obj"][:, :, None] == scene[:, None]) & (scene[:, None] >= 0)).any(1)  # (N, K) pads on it
@@ -103,7 +104,7 @@ class FindRecorder:
             a[key] = v * ~done.view(-1, *[1] * (v.dim() - 1))
         self.ep += done
         if self.keep and bool(((env.t[:self.film] % self.stride == 0) & (self.ep[:self.film] < self.keep)).any()):
-            self._frame(info, conf, done, up)
+            self._frame(info, conf, done, up, e @ self.zn.T)
         return obs, reward, done, info
 
     def _carries(self, up, picked, done, conf, scene, present, tslot) -> dict | None:
@@ -151,15 +152,18 @@ class FindRecorder:
                "conf_obj": torch.where(a["n_on"] > 0, a["conf_sum"] / n_on, nan)}
         self.episode_rows.append({k: v[d].cpu() for k, v in row.items()})
 
-    def _frame(self, info, conf, done, up) -> None:
-        """Display state of worlds 0..film-1 after this step (a finished world already shows its next episode)."""
+    def _frame(self, info, conf, done, up, cos_lib) -> None:
+        """Display state of worlds 0..film-1 after this step (a finished world already shows its next episode), with
+        what the networks computed before it: confidence, cosines of e_touch to the split's shape codes (N, L) and
+        z_diff."""
         env, f = self.env, slice(0, self.film)
         keep = ~done[f]
         st = {"qpos": env.sim.qpos[f], "tcp": env.sim.site_xpos[f, env.tcp_site], "pts": env.reading["point_base"][f],
               "pts_valid": env.reading["valid"][f], "active_body": env.obj_body[env.active[f]],
               "target_slot": env.target[f], "target_present": env.target_present[f], "target_lib": env.target_lib()[f],
               "conf": conf[f], "touched": torch.where(keep, info["touched"][f], -1), "carried": up[f].any(1) & keep,
-              "hold": info["hold_s"][f] * keep, "t": env.t[f], "ep": self.ep[f],
+              "hold": info["hold_s"][f] * keep, "t": env.t[f], "ep": self.ep[f], "up": up[f] & keep[:, None],
+              "cos_lib": cos_lib[f], "z_diff": self.out["z_diff"][f].float(),
               "on": (env.t[f] % self.stride == 0) & (self.ep[f] < self.keep)}
         self.frames.append({k: v.detach().cpu().clone() for k, v in st.items()})
 
@@ -202,10 +206,7 @@ def find_eval(cfg, out: Path, split: str, label: str, episodes: int, sampled_epi
         the written evaluation.
     """
     from tacfind.viz.find_clips import write_clips
-    from tacfind.viz.showcase import build
-    tr = build(cfg, split, cfg.n_envs, {"env.objects.sets": None, "init_only": None, "heldout_probe.every": 0,
-                                        "env.render.view_size": [320, 240]})
-    names = {int(j): o.family for j, o in zip(tr.env.lib_ids, tr.env.split_objects)}
+    tr, names = _build(cfg, split)
     res, shown = {"conditions": {}}, []
     for action, n_ep in (("mean", episodes), ("sampled", sampled_episodes)):
         recs = {}
@@ -228,6 +229,53 @@ def find_eval(cfg, out: Path, split: str, label: str, episodes: int, sampled_epi
     out.mkdir(parents=True, exist_ok=True)
     (out / f"eval_{split}.json").write_text(json.dumps(res, indent=1, default=_json))
     return res
+
+
+def _build(cfg, split: str) -> tuple[Trainer, dict[int, str]]:
+    """The evaluation trainer (frozen run weights, clip-sized views) and {library index: object name}."""
+    from tacfind.viz.find_clips import VIEW_SIZE
+    from tacfind.viz.showcase import build
+    tr = build(cfg, split, cfg.n_envs, {"env.objects.sets": None, "init_only": None, "heldout_probe.every": 0,
+                                        "env.render.view_size": VIEW_SIZE})
+    return tr, {int(j): o.family for j, o in zip(tr.env.lib_ids, tr.env.split_objects)}
+
+
+def refilm(cfg, out: Path, split: str, label: str, film: int, keep: int) -> list[dict]:
+    """Film the clips listed in `out`/eval_<split>.json again with the current layout, in place (file names kept).
+
+    Replays the mean-action rollouts of the clips' conditions for the first `keep` episodes per world only: the
+    evaluation's seed, worlds and physics give the same episodes (pass the evaluation's n_envs, device and env.sim).
+    Each clip's episode is found among the filmed ones by its recorded facts; the clip metadata is rewritten
+    (`find_clips.clip_meta`) with `reproduced`: outcome, picked object, scene, objects touched and length all match.
+    Returns:
+        the new clip entries.
+    """
+    from tacfind.viz.find_clips import ClipWriter, film as film_clip
+    path = out / f"eval_{split}.json"
+    res = json.loads(path.read_text())
+    tr, names = _build(cfg, split)
+    writer, shown = ClipWriter(tr, names, label, split), []
+    for absent in sorted({c["condition"] == "absent" for c in res["clips"]}):
+        rec = play(tr, False, absent, keep, res["seed"], film, keep)
+        ep, _ = rec.records()
+        nm = lambda j: names.get(int(j)) if int(j) >= 0 else None  # noqa: E731
+        for c in (c for c in res["clips"] if (c["condition"] == "absent") == absent):
+            facts = lambda r: (int(ep["outcome"][r]), nm(ep["picked"][r]), nm(ep["target"][r]),  # noqa: E731
+                               [nm(j) for j in ep["scene"][r] if j >= 0], int(ep["touched"][r]))
+            want = (c["outcome"], c["picked"], c["target"], c["objects"], c["touched"])
+            rows = [r for r in range(len(ep["world"])) if ep["world"][r] < film and ep["ep"][r] < keep]
+            same = [r for r in rows if facts(r) == want and abs(float(ep["t_end"][r]) - c["t_end"]) < 0.01]
+            scene = [r for r in rows if facts(r)[2:4] == want[2:4]]  # the same scene, the episode played otherwise
+            if not same + scene:
+                print(f"refilm {c['file']}: episode not found", flush=True)
+                continue
+            meta = film_clip(writer, rec, (same + scene)[0], ep, out, c["file"], c["why"])
+            shown.append(meta | {"reproduced": bool(same)})
+    writer.close()
+    tr.close()
+    res["clips"] = sorted(shown, key=lambda m: [c["file"] for c in res["clips"]].index(m["file"]))
+    path.write_text(json.dumps(res, indent=1, default=_json))
+    return res["clips"]
 
 
 def _json(v):

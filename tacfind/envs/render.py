@@ -28,11 +28,12 @@ class WorldRenderer:
         env: the environment.
         views: names of the views in the config node `render.<group>` tiled left to right (each `render.view_size`);
             None = the single config `render.camera` at the full buffer size. A view may `track` the tcp or the pinch
-            point (midway between the thumb pad and the index / middle pads) and, with `face: arm`, take its azimuth
-            relative to looking at the hand towards the forearm, turned per frame by the first of `TURNS` whose lines
-            of sight are clear (rays from the camera to the tracked point, the five pads and, tracking the tcp, the palm meet no arm link); the
-            turn in use is kept while it stays clear, so the camera does not flicker.
-        group: the render node holding the views ("views": training videos; "showcase_views").
+            point (midway between the thumb pad and the index / middle pads), or (`lift`) rise with a lifted hand,
+            and, with `face: arm`, take its azimuth relative to looking at the hand towards the forearm, turned per
+            frame by the first of `TURNS` whose lines of sight are clear (rays from the camera to the tracked point,
+            the five pads and, tracking the tcp, the palm meet no arm link); the turn in use is kept while it stays
+            clear, so the camera does not flicker.
+        group: the render node holding the views ("views": training videos; "showcase_views"; "find_views").
     """
 
     def __init__(self, env: BinEnv, views: list[str] | None = None, group: str = "views"):
@@ -70,6 +71,8 @@ class WorldRenderer:
             self.turn, self.world = {}, i
         for name, v in self.views:
             self.cam.lookat[:] = np.asarray(v.lookat) + anchor.get(getattr(v, "track", None), 0.0)
+            if getattr(v, "track", None) == "lift":  # rise with a lifted hand by half its height above the lookat
+                self.cam.lookat[2] += max(0.0, st["tcp"][2] - v.lookat[2]) / 2
             self.cam.distance, self.cam.elevation, self.cam.azimuth = v.distance, v.elevation, v.azimuth
             if getattr(v, "face", None) == "arm":
                 az = v.azimuth + facing
