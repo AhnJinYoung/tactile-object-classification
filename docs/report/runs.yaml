@@ -3,7 +3,8 @@
 # files fetched into runs/reports/<version>/ by `python scripts/milestone.py <version>`.
 # Fields: version, name (short), date (start, YYYY-MM-DD), run (run directory or glob under the server's runs dir),
 # status (running | stopped | invalid; empty: the run's own), model (object model state), changes (versus the
-# previous version), outcome (why it ended), warnings (shown as callouts), hf (Hugging Face model repo, optional).
+# previous version), outcome (why it ended), warnings (shown as callouts), hf (Hugging Face model repo, optional),
+# compare_with (a version shown side by side in the Evaluation block, optional).
 # Newest first on the page: by date, then by version number.
 
 - version: v1
@@ -187,6 +188,7 @@
   date: 2026-12-04
   run: "*_v15_find_perception"
   hf: napalna/tactile-v15-find-perception
+  compare_with: v16
   status: done
   model: "hulls and rendering fixed; stiff contacts"
   changes: "Target finding (env.collect.target): v12's actor from the v14 checkpoint now also reads the frozen v14 z_diff and confidence (detached; their first-layer columns start at zero, so it starts as v12). Grab-type shaping on the target only, success +10 (target held as v12's success), wrong pick -5 (a distractor held; ends the episode), -0.02 per step carrying a distractor. 20 s episodes, normal starts, arm action noise raised to std 0.37. PPO on the policy only; touch encoder, target encoder, matcher frozen."
@@ -196,6 +198,7 @@
   name: "find, blind control"
   date: 2026-12-04
   run: "*_v16_find_blind"
+  compare_with: v15
   hf: napalna/tactile-v16-find-blind
   status: done
   model: "hulls and rendering fixed; stiff contacts"

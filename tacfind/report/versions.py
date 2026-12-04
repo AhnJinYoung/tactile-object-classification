@@ -1,8 +1,8 @@
 """Run versions for the report page's Reports tab and the README "Runs" table.
 
 Input: `docs/report/runs.yaml` (the hand-typed facts of each version: name, date, run directory, status, changes,
-outcome, warnings, Hugging Face repo) and the fetched small files of each run in `runs/reports/<version>/`
-(metrics.jsonl, config.yaml, summary.json, git.txt, latest.mp4; `scripts/milestone.py` fetches them). Everything
+outcome, warnings, Hugging Face repo, the version to compare with in the Evaluation block) and the fetched small
+files of each run in `runs/reports/<version>/` (metrics.jsonl, config.yaml, summary.json, git.txt, latest.mp4; `scripts/milestone.py` fetches them). Everything
 numeric comes from the fetched files. Output: the page data of the tab (versions newest first) and the figure /
 video side files (`tacfind.report.version_figs`), published under `reports/`.
 """
@@ -14,6 +14,7 @@ from pathlib import Path
 import yaml
 
 from tacfind.report.configs import REPO
+from tacfind.report.evaluation import eval_data
 from tacfind.report.perception_figs import is_perception, perception_figures, perception_summary
 from tacfind.report.probe import probe_data
 from tacfind.report.progress import object_rates, status
@@ -174,6 +175,10 @@ def collect_versions(path: Path = VERSIONS, store: Path = STORE, top_n: int = TO
         traced = trace_data(store / v / "trace", f"reports/{v}/trace")
         if traced:
             data["trace"], side = traced
+            files |= side
+        evaluated = eval_data(store, v, entry.get("compare_with"), data.get("perception"))
+        if evaluated:
+            data["evaluation"], side = evaluated
             files |= side
         probed = probe_data(store / v / "probe", f"reports/{v}/probe")
         if probed:

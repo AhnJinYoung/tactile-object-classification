@@ -49,6 +49,7 @@
     box.append(h('h4', {}, 'What defines this version'), h('div', { class: 'scroll-x' }, h('table', { class: 'defs' },
       h('tbody', {}, v.defines.map(([k, val]) => h('tr', {}, h('th', { scope: 'row' }, k), h('td', {}, val)))))));
     box.append(h('h4', {}, 'Status at the last log (measured)'), h('ul', {}, v.lines.map((l) => h('li', {}, l))));
+    if (v.evaluation) box.append(root.TF.evaluation.render(v.evaluation, h));
     const f = v.figures;
     if (v.perception) box.append(...root.TF.perception.detail(v, h, plot));
     if (v.trace && v.trace.video) {
