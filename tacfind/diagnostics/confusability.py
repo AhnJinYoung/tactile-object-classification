@@ -36,8 +36,6 @@ def library(tr, out: Path) -> None:
 
 def run(cfg, out: Path, split: str, n_worlds: int, samples: int, stride: int, cap: int, max_iters: int) -> None:
     """Library part (see the module docstring) and the touch part of one split ("train" | "heldout")."""
-    import torch._dynamo  # noqa: F401  (osmesa CPU route: importing triton after the first render segfaults)
-
     from tacfind.viz.showcase import build
     out.mkdir(parents=True, exist_ok=True)
     tr = build(cfg, split, n_worlds, {"env.objects.sets": None, "init_only": None, "heldout_probe.every": 0})
