@@ -2,7 +2,7 @@
 and among the whole library, the confidence's AUROC target vs. distractor touches, both by contact time, and the data
 coverage of the collected windows (touch points per window, share of windows per object).
 
-Called by `Trainer.losses` on every perception minibatch and by the held-out probe (`probe.py`); pure functions on
+Called by `Trainer.losses` on every perception minibatch and by the zero-shot probe (`probe.py`); pure functions on
 device tensors, no host sync.
 """
 

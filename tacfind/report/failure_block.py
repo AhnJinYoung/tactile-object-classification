@@ -76,7 +76,7 @@ def numbers(c: str, s: dict) -> tuple[list[dict], list[str], str]:
     """(Key numbers, facts, one-sentence description) of class `c` from its per-split statistics `s`."""
     tr, ho = s["train"], s["heldout"]
     both = lambda f: f"{f(tr)} / {f(ho)}"  # noqa: E731
-    head = {"v": both(lambda x: share(x["k"], x["n"])), "label": "of the episodes (training / held-out)",
+    head = {"v": both(lambda x: share(x["k"], x["n"])), "label": "of the episodes (training / zero-shot)",
             "title": both(lambda x: f"{x['k']:,} of {x['n']:,}")}
     if c == "A":
         return [head, {"v": both(lambda x: pct(x["k"] - x["nothing"], x["k"])), "label": "touched only other objects"},
@@ -110,16 +110,16 @@ def numbers(c: str, s: dict) -> tuple[list[dict], list[str], str]:
                 {"v": both(lambda x: pct(x["rank1"], x["k"])), "label": "picked the distractor most similar in shape "
                  "to the target (chance " + both(lambda x: pct(x["chance"] or 0, 1)) + ")"}], [
             "Before the wrong pick, the target was never touched / touched only / lifted and released: training "
-            + " / ".join(map(str, tr["stage"])) + "; held-out " + " / ".join(map(str, ho["stage"])),
+            + " / ".join(map(str, tr["stage"])) + "; zero-shot " + " / ".join(map(str, ho["stage"])),
             "Most common pairs (target -> picked), training: " + "; ".join(tr["pairs"]),
-            "Held-out: " + "; ".join(ho["pairs"])], "Another object was held to the end: a wrong pick."
+            "Zero-shot: " + "; ".join(ho["pairs"])], "Another object was held to the end: a wrong pick."
     if c == "E":
         return [head], [], "A wedge grasp (carried without a pad clamp for too long) ended the episode."
     return [head, {"v": both(lambda x: f2(x["conf"])), "label": "confidence at the false pick (median)"},
             {"v": both(lambda x: pct(x["rank1"], x["k"])), "label": "picked the scene object most similar in shape "
              "to the absent target (chance " + both(lambda x: pct(x["chance"] or 0, 1)) + ")"}], [
         "Most common pairs (absent target -> picked), training: " + "; ".join(tr["pairs"]),
-        "Held-out: " + "; ".join(ho["pairs"])], (
+        "Zero-shot: " + "; ".join(ho["pairs"])], (
         "The target was not on the table, and the robot picked an object anyway.")
 
 
@@ -151,7 +151,7 @@ def clip_entries(clips: list[dict], version: str, published: str) -> dict[str, l
         out.setdefault(c["class"], []).append({
             "src": f"{published}/{c['file']}", "label": f"{c['class']}, {name(c['target'])}",
             "badges": [{"k": "Version", "v": f"{version} {c.get('actor', '')}".strip(), "tone": "version"},
-                       {"k": "Objects", "v": "training" if c["split"] == "train" else "held-out", "tone": c["split"]},
+                       {"k": "Objects", "v": "training" if c["split"] == "train" else "zero-shot", "tone": c["split"]},
                        {"k": "Target", "v": f"{'NOT on the table' if absent else 'on the table'}: {name(c['target'])}",
                         "tone": "absent" if absent else "present"},
                        {"k": "Class", "v": f"{c['class']} {CLASSES[c['class']].lower()}", "tone": "bad"},
@@ -219,7 +219,7 @@ def block(an: dict, evals: dict, clips: list[dict], version: str, published: str
             "funnel": [funnel(an[s]["present"], s) for s in ("train", "heldout")],
             "table": table("Failure classes", "Share of the episodes of their scene type (count small); share of all "
                            "failures of that type on training objects. A-E: target on the table; F: target absent.",
-                           ["Training", "Held-out", "Of failures", "Cause"], [(r["head"], r["cells"]) for r in rows]),
+                           ["Training", "Zero-shot", "Of failures", "Cause"], [(r["head"], r["cells"]) for r in rows]),
             "scene_title": "Failure share by scene size and target size (target on the table)", "scene": scene,
             "legend": [{"cls": c, "name": CLASSES[c]} for c in "ABCDE"],
             "classes": [card_data(c, st[c], cls_clips.get(c, [])) for c in order if st[c]["train"]["k"] +
@@ -239,6 +239,7 @@ def card_data(c: str, s: dict, clips: list[dict]) -> dict:
 
 
 DEFINITIONS = [
+    ["Objects", "Zero-shot objects: objects never seen in training; only their shape (point cloud) is given."],
     ["Classes", "Target on the table: A no pick and the target never touched; B no pick, the target touched but never "
                 "lifted; C no pick, the target lifted (carried off the table) at least once; D another object held "
                 "to the end (wrong pick, whatever happened to the target before); E a wedge, physics or force "

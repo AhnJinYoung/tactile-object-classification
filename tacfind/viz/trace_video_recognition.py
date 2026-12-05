@@ -36,7 +36,7 @@ def prepare(ep: dict) -> dict:
     hits = [(t is not None, t is not None and t == a, t is not None and t == b)
             for t, a, b in zip(ep["touched"], ep["top1"], ep["top1_lib"])]
     return ep | {"sim_lib": sim, "order": order, "tally": np.cumsum(np.array(hits, dtype=int), 0),
-                 "split_word": "training" if ep["split"] == "train" else "held-out"}
+                 "split_word": "training" if ep["split"] == "train" else "zero-shot"}
 
 
 def title(letter: str, ep: dict, ctx: dict) -> np.ndarray:
@@ -64,7 +64,7 @@ def settings(d: ImageDraw.ImageDraw, ep: dict, ctx: dict, box: tuple[int, int, i
              ("Rule", "highest cosine = best guess. Scored only at steps with a touch in the last 1.5 s (touched = "
                       "the object with most contacts); right if best guess = touched object."),
              (f"Whole run {ctx['run']}", f"top-1 among the scene {f2(s['scene'])} train / {f2(s['sceneHeld'])} "
-                                         f"held-out (chance {f2(s['chance'])}); among the library {f2(s['library'])} "
+                                         f"zero-shot (chance {f2(s['chance'])}); among the library {f2(s['library'])} "
                                          f"/ {f2(s['libraryHeld'])}; confidence AUROC {f2(s['auroc'])} / "
                                          f"{f2(s['aurocHeld'])}.")]
     for head, text in items:

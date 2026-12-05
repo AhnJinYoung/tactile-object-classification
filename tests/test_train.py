@@ -193,7 +193,7 @@ def test_staged(tmp_path, matcher):
 
 
 def evaluate_script(tmp_path, run: Path):
-    """scripts/evaluate.py on the held-out objects: one eval row with finished episodes, a video, status done."""
+    """scripts/evaluate.py on the zero-shot objects: one eval row with finished episodes, a video, status done."""
     out = subprocess.run([sys.executable, str(REPO / "scripts" / "evaluate.py"), "--run", str(run), "--episodes", "2",
                           "--split", "test", "env.timeout=0.4", "viz_steps=3", "perceive_chunk=4"],
                          cwd=tmp_path, capture_output=True, text=True, timeout=600)
@@ -310,7 +310,7 @@ def test_collector_preset(tmp_path):
 def test_perception_with_frozen_actor(tmp_path, preset):
     """Stage 1 presets: the pretrained blind policy and touch encoder (`init_only`) act frozen with their own action
     noise; contrastive trains target encoder + matcher.embed, confidence trains matcher.confidence; retrieval,
-    confidence, coverage and held-out metrics are logged; the video caption carries the matcher's view."""
+    confidence, coverage and zero-shot metrics are logged; the video caption carries the matcher's view."""
     small = ["heldout_probe.n_envs=2", "env.start.tilt_prob=0.0"]
     base = make_cfg(tmp_path, "+experiment=perception_points", "init_from=null", "heldout_probe.every=0")
     source = Trainer(base, None)
@@ -362,7 +362,7 @@ def test_find_presets(tmp_path):
     perception): every module loads; at step 0 the sighted and direct policies act and value exactly as the blind one
     on the same windows (zero columns), while they really receive the matcher's outputs / z_target and the blind one
     zeros; only the policy trains; the task metrics,
-    the confidence at its events and the held-out task probe are logged; the video caption carries the task lines."""
+    the confidence at its events and the zero-shot task probe are logged; the video caption carries the task lines."""
     small = ["heldout_probe.n_envs=2", "heldout_probe.iters=1", "env.start.tilt_prob=0.0", "viz_steps=3"]
     base = make_cfg(tmp_path, "+experiment=perception_latent", "init_from=null", "heldout_probe.every=0")
     source = Trainer(base, None)

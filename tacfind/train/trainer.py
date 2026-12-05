@@ -75,7 +75,7 @@ class Trainer:
             self._init_weights(load_checkpoint(cfg.init_from, self.dev)["model"], cfg.get("init_only"))
         if self.world > 1:
             dist.broadcast_module(self.model)
-        # contrastive library = this split's objects only: held-out shapes are never seen in training
+        # contrastive library = this split's objects only: zero-shot shapes are never seen in training
         self.clouds = env.clouds[env.lib_ids]
         self.lib_pos = torch.full((len(env.clouds),), -1, dtype=torch.long, device=self.dev)
         self.lib_pos[env.lib_ids] = torch.arange(len(env.lib_ids), device=self.dev)
@@ -112,7 +112,7 @@ class Trainer:
             self.live._perturb = lambda world: None  # browser pushes never reach the training worlds
             self.live.bridge.cmd.world = cfg.viz_world
             print(f"live view: http://localhost:{self.live.port}/ (spectating only; tunnel the port)", flush=True)
-        if cfg.get("heldout_probe") and cfg.heldout_probe.every:  # held-out-object worlds scored now and then
+        if cfg.get("heldout_probe") and cfg.heldout_probe.every:  # zero-shot-object worlds scored now and then
             from tacfind.train.probe import HeldoutProbe
             self.probe = HeldoutProbe(self, cfg.heldout_probe)
         gpu = torch.cuda.get_device_name(self.dev) if self.dev.type == "cuda" else None

@@ -73,7 +73,7 @@ class BinEnv:
         lib = build_library(cfg.objects, self.root)
         self.lib_ids = torch.as_tensor(split_indices(cfg.objects, split))  # library index of split object s
         self.split_objects = [lib[i] for i in self.lib_ids.tolist()]
-        self.k = min(cfg.n_slots, len(self.lib_ids))  # slots in use (a small held-out split may have fewer objects)
+        self.k = min(cfg.n_slots, len(self.lib_ids))  # slots in use (a small zero-shot split may have fewer objects)
         self.mjm = build_scene(cfg, self.root, self.split_objects, slots=self.k)
         sets = getattr(cfg.objects, "sets", None)
         if sets:  # explicit sets of split object names, each repeated over the K slots (one name: that object alone)

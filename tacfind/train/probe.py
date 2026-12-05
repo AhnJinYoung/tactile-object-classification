@@ -1,10 +1,10 @@
-"""Held-out probe: perception metrics on worlds of held-out objects, measured during a perception stage.
+"""Zero-shot probe: perception metrics on worlds of zero-shot objects, measured during a perception stage.
 
-A second, smaller `BinEnv` on the held-out split runs beside the training worlds on the same device. Every `every`
+A second, smaller `BinEnv` on the zero-shot split runs beside the training worlds on the same device. Every `every`
 iterations the trainer lends it its collect / window / loss code (by swapping in the probe's env, rollout storage and
-library for the duration of `run`): the stage's actor drives the held-out worlds for `iters` rollouts, then every
-window of the last rollout is scored without gradients against the held-out library (retrieval among the scene's
-objects and among the 16 held-out objects, confidence loss and AUROC, data coverage). Nothing is trained on it.
+library for the duration of `run`): the stage's actor drives the zero-shot worlds for `iters` rollouts, then every
+window of the last rollout is scored without gradients against the zero-shot library (retrieval among the scene's
+objects and among the 16 zero-shot objects, confidence loss and AUROC, data coverage). Nothing is trained on it.
 In a target-finding PPO stage (`trainer.find`) the probe instead reports the task's rates over its `iters` rollouts
 (`logger.rates`: success, wrong pick, timeout, pick precision, confidence at the events) as `heldout/...`.
 """
@@ -26,7 +26,7 @@ SWAPPED = ("env", "N", "buf", "obs", "clouds", "lib_pos", "explorer", "ep_ret", 
 
 
 class HeldoutProbe:
-    """Held-out-object worlds and their scoring.
+    """Zero-shot-object worlds and their scoring.
 
     Args:
         tr: the trainer (its config, device, model and history length). cfg: `heldout_probe` (every, n_envs, iters).
@@ -87,7 +87,7 @@ class HeldoutProbe:
 
     @torch.no_grad()
     def task_rates(self, tr, stage: Stage, it: int) -> dict:
-        """The stage's actor on the held-out worlds for `iters` rollouts (no loss, no learning); their summed episode
+        """The stage's actor on the zero-shot worlds for `iters` rollouts (no loss, no learning); their summed episode
         and event counts as rates: `heldout/<rollout or conf name>` scalars (device tensors)."""
         act = Stage("heldout", stage.actor, 0, [], {}, 0.0, 1, stage.batch_size)
         with self.lent(tr):

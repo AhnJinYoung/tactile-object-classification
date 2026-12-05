@@ -23,7 +23,7 @@ STORE = REPO / "runs" / "reports"
 VIDEO = "recognition.mp4"  # the recognition explainer in the store's trace folder
 SCENARIOS = (("train_target", "A", "the hand lifts the target"),
              ("train_distractor", "B", "the hand lifts a distractor"),
-             ("heldout_target", "C", "held-out objects: the hand lifts the target"))  # page order
+             ("heldout_target", "C", "zero-shot objects: the hand lifts the target"))  # page order
 
 
 def import_trace(src: Path, version: str, store: Path = STORE) -> Path:

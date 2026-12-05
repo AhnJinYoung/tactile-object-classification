@@ -28,9 +28,9 @@ _Updated after every change or finished experiment. Last update: 2026-12-04._
   are the `failures/v15/*` comments of `docs/report/notes.yaml`.
 - **Why:** the user asked to see v15's failure cases, organised and visualised.
 - **Results** (measured; 4,096 episodes per condition and split, totals identical to the published evaluation;
-  training / held-out objects, share of the target-present episodes):
+  training / zero-shot objects, share of the target-present episodes):
 
-  | Class (target on the table) | training | held-out | what sets it apart (training / held-out) |
+  | Class (target on the table) | training | zero-shot | what sets it apart (training / zero-shot) |
   |---|---|---|---|
   | A never reached the target | 0.12 (506) | 0.10 (424) | 98 % / 95 % touched only other objects; small targets (radius 4.5 / 4.3 cm vs 6.1 / 5.7 cm in successes) |
   | D wrong pick | 0.09 (362) | 0.16 (670) | target never touched before it in 86 % / 81 %; most similar shape 68 % / 55 % (chance 37 %); share 0.03 -> 0.21 (0.05 -> 0.35) from 2 to 6-8 objects |
@@ -40,7 +40,7 @@ _Updated after every change or finished experiment. Last update: 2026-12-04._
 
   Target absent: F false pick 0.27 (1,119) / 0.32 (1,326), the most similar shape 66 % / 59 % (chance 31 % / 29 %).
   The funnel target on the table -> touched -> lifted -> kept is 1.00 -> 0.80 -> 0.73 -> 0.67 on training objects and
-  1.00 -> 0.76 -> 0.68 -> 0.54 on held-out ones. Run on the CPU MuJoCo backend.
+  1.00 -> 0.76 -> 0.68 -> 0.54 on zero-shot ones. Run on the CPU MuJoCo backend.
 
 ### Ongoing
 
@@ -48,7 +48,7 @@ _Updated after every change or finished experiment. Last update: 2026-12-04._
 - **Why:** the next version waits for the user's decision (search memory, confidence window, checking without lifting).
 - **Predicted outcomes (predictions):** a memory of touched objects mainly cuts class A (0.12) and the wrong picks
   made without touching the target (class D); a longer confidence window cuts the false rejections of class C, most on
-  held-out objects; training with target-absent scenes would teach an explicit "not here" stop (class F).
+  zero-shot objects; training with target-absent scenes would teach an explicit "not here" stop (class F).
 
 ### Future works
 
@@ -71,11 +71,11 @@ page's Reports tab.
 <!-- runs:begin (generated from docs/report/runs.yaml) -->
 | Version | Name | Date | Reward | Physics | Env steps | Status | Outcome |
 |---|---|---|---|---|---|---|---|
-| v16 | find, blind control | 2026-12-04 | new_point, new_object, lift, overforce, target_success, wrong_pick, carry_distractor | contacts stiff; arm force limit 40.0 N; staggered starts yes | 300.2 M | done | Finished 300 M env steps (2 H100). Success 0.31, wrong pick 0.65, timeout 0.04; pick precision 0.33 = chance. Held-out: success 0.33, pick precision 0.34. Unchanged from step 0: the blind actor cannot pick the target. |
-| v15 | find, with perception | 2026-12-04 | new_point, new_object, lift, overforce, target_success, wrong_pick, carry_distractor | contacts stiff; arm force limit 40.0 N; staggered starts yes | 300.2 M | done | Finished 300 M env steps (2 H100). Success (target held) 0.69, wrong pick 0.08, timeout 0.22; pick precision 0.90 (chance 0.33); target touched in 0.81 of episodes; time to success 8.0 s. Held-out objects: success 0.57, wrong pick 0.17, pick precision 0.78. Flat from about 100 M steps. |
-| v14 | perception, latent touch | 2026-12-02 | new_point, new_object, lift, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 150.2 M | done | Finished 150 M env steps (2 H100). Top-1 among the scene's objects 0.90 on training objects, 0.80 held-out (chance about 0.33); among the library 0.55 of 40 / 0.41 of 16. Confidence AUROC target vs distractor 0.93 training, 0.86 held-out. |
-| v13 | perception, contact points | 2026-12-02 | new_point, new_object, lift, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 150.2 M | done | Finished 150 M env steps (2 H100). Top-1 among the scene's objects 0.86 on training objects, 0.78 held-out (chance about 0.33); among the library 0.49 of 40 / 0.39 of 16. Confidence AUROC target vs distractor 0.92 training, 0.85 held-out. |
-| v12 | blind pinch, continued | 2026-12-02 | new_point, new_object, lift, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 1000.3 M | done | Finished 1 B env steps (4 H100, 4096 worlds each). Success 95 % from about 500 M steps on (same from normal starts), first touch within 5 s 95 %, holds surviving the shake 75 % at 500 M and 80 % from 600 M on, pad readings above 50 N 0.5 %. Showcase at 500 M: 98.5 % / 99 % in standard scenes (train / held-out), 76 % / 75 % with one object alone. |
+| v16 | find, blind control | 2026-12-04 | new_point, new_object, lift, overforce, target_success, wrong_pick, carry_distractor | contacts stiff; arm force limit 40.0 N; staggered starts yes | 300.2 M | done | Finished 300 M env steps (2 H100). Success 0.31, wrong pick 0.65, timeout 0.04; pick precision 0.33 = chance. Zero-shot: success 0.33, pick precision 0.34. Unchanged from step 0: the blind actor cannot pick the target. |
+| v15 | find, with perception | 2026-12-04 | new_point, new_object, lift, overforce, target_success, wrong_pick, carry_distractor | contacts stiff; arm force limit 40.0 N; staggered starts yes | 300.2 M | done | Finished 300 M env steps (2 H100). Success (target held) 0.69, wrong pick 0.08, timeout 0.22; pick precision 0.90 (chance 0.33); target touched in 0.81 of episodes; time to success 8.0 s. Zero-shot objects: success 0.57, wrong pick 0.17, pick precision 0.78. Flat from about 100 M steps. |
+| v14 | perception, latent touch | 2026-12-02 | new_point, new_object, lift, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 150.2 M | done | Finished 150 M env steps (2 H100). Top-1 among the scene's objects 0.90 on training objects, 0.80 zero-shot (chance about 0.33); among the library 0.55 of 40 / 0.41 of 16. Confidence AUROC target vs distractor 0.93 training, 0.86 zero-shot. |
+| v13 | perception, contact points | 2026-12-02 | new_point, new_object, lift, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 150.2 M | done | Finished 150 M env steps (2 H100). Top-1 among the scene's objects 0.86 on training objects, 0.78 zero-shot (chance about 0.33); among the library 0.49 of 40 / 0.39 of 16. Confidence AUROC target vs distractor 0.92 training, 0.85 zero-shot. |
+| v12 | blind pinch, continued | 2026-12-02 | new_point, new_object, lift, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 1000.3 M | done | Finished 1 B env steps (4 H100, 4096 worlds each). Success 95 % from about 500 M steps on (same from normal starts), first touch within 5 s 95 %, holds surviving the shake 75 % at 500 M and 80 % from 600 M on, pad readings above 50 N 0.5 %. Showcase at 500 M: 98.5 % / 99 % in standard scenes (train / zero-shot), 76 % / 75 % with one object alone. |
 | v11 | blind grab primitive | 2026-12-02 |  |  | n/a | planned |  |
 | v10 | blind pinch, pregrasp curriculum | 2026-12-02 | new_point, new_object, lift, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 500.2 M | done | Finished at 500 M env steps. Success (pad clamp held 2 s at 10 cm under shake) 77 % of episodes at the end, 75 % from normal starts and 87 % from pregrasp starts, still rising; 95 % of lifted steps are thumb-against-finger clamps; 70 % of holds survive the shake; first touch within 5 s in 87 % of episodes; 1.1 % of pad readings above 50 N; all 40 objects held at least once (dice, wrench, marker, pitcher base lowest). |
 | v9 | blind claw, thumb ladder | 2026-12-02 | new_point, new_object, lift, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 53.5 M | stopped | Stopped at 101 M env steps. The claw start and the thumb ladder did not change the wedge grasp - the hand left the claw at once and wedged objects between straight fingers; thumb contact 0.03 % of steps, clamp share 0, success 0. A scripted check then showed the top-down claw almost never clamps, while the tilted pinch does. |
@@ -117,7 +117,7 @@ Status: **not started**, waiting for the user's OK after the pre-launch preview.
 - **Episode end:** success when a held object stays at h >= 0.10 m for `hold_time` = 0.5 s, then the world resets;
   otherwise the 15 s time-out. Both ends are bootstrapped with the value (a truncation for PPO), so succeeding never
   costs the policy its per-step rewards.
-- **Objects:** 40 training and 16 held-out YCB objects, chosen by hand in the report's Objects tab (heavy and long
+- **Objects:** 40 training and 16 zero-shot YCB objects (zero-shot objects: objects never seen in training; only their shape (point cloud) is given), chosen by hand in the report's Objects tab (heavy and long
   ones included, e.g. bleach bottle 1.13 kg, hammer 34 cm). Soft, deformable and articulated objects (sponge, chain,
   padlock, scissors) are single rigid bodies. Scenes draw 3-8 objects; an object whose bounding circle meets an
   earlier one is left out, so scenes with large objects hold fewer.

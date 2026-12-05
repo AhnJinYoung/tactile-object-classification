@@ -20,7 +20,8 @@ from PIL import Image
 from tacfind.report.configs import REPO
 
 STORE = REPO / "runs" / "reports"
-SPLITS = {"train": "Training objects", "heldout": "Held-out objects (never seen in training)"}
+SPLITS = {"train": "Training objects",
+          "heldout": "Zero-shot objects (never seen in training; only their shape, a point cloud, is given)"}
 FORCE_LIMIT = 50.0  # N: the hand's maximum load; the real pad sensor reads up to 30 N
 SPRITE_WIDTH, SPRITE_COLS = 400, 8  # px per poster cell, cells per sprite row
 
@@ -115,7 +116,7 @@ def showcase_data(folder: Path, prefix: str) -> tuple[dict, dict[str, Path]] | N
     Returns:
         ({"summary", "forceLimit", "objects" (split order, worst first), "sheets", "reel" (path | None),
           "groups": [{"title", "sprite" ({"src", "cols", "rows", "w", "h"} | None), "tiles": [{"clip", "label",
-          "caption"}]}] (cluttered scenes, training, held-out, failures)},
+          "caption"}]}] (cluttered scenes, training, zero-shot, failures)},
          {published path: source file}).
     """
     order = lambda p: (list(SPLITS) + [p.stem]).index(p.stem.removeprefix("results_"))  # noqa: E731 - train first

@@ -13,7 +13,7 @@ Sources of the numbers below:
       wood/wood 0.25-0.5, wood/clean metal 0.2-0.6, polystyrene/steel 0.3-0.35, nylon/steel 0.4, leather/wood 0.3-0.4,
       rubber/cardboard 0.5-0.8, rubber/dry concrete 0.6-0.85, paper/cast iron 0.2. No table gives plastic on wood or
       rubber on wood directly, so every class value is an estimate (E) inside or next to those ranges.
-The object set (`OBJECTS`) is chosen by hand in the report's Objects tab (40 train, 16 held out), including heavy,
+The object set (`OBJECTS`) is chosen by hand in the report's Objects tab (40 train, 16 zero-shot), including heavy,
 long and non-rigid objects. Every object is one rigid free body: the sponge (soft), the chain (deformable), the padlock
 and the scissors (articulated) keep the shape of their scan; set parts (toy airplane parts, one marble) carry an
 estimated mass (`MASS_NOTE`). `LIMITS` is only the size and mass guide the gallery shows (`unused_reasons` applies it
@@ -38,7 +38,7 @@ FRICTION = {"plastic": 0.35, "rubber": 0.7, "leather": 0.35, "metal": 0.4, "card
             "wood": 0.35, "glass": 0.4}  # wood: inside wood/wood 0.25-0.5; glass: no table entry (E)
 LIMITS = {"longest_m": 0.11, "mass_kg": 0.2, "shortest_m": 0.02}
 
-# name: (mass kg [M], material class, split). Chosen by hand in the report's Objects tab: 40 train, 16 held out.
+# name: (mass kg [M], material class, split). Chosen by hand in the report's Objects tab: 40 train, 16 zero-shot.
 OBJECTS = {
     "a_cups": (0.013, "plastic", "train"),
     "b_cups": (0.014, "plastic", "heldout"),

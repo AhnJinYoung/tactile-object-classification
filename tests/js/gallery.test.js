@@ -28,7 +28,7 @@ const GALLERY = {
 
 test('training objects first, then rule-passing candidates, then the rest', () => {
   assert.deepEqual(objectCards(GALLERY).map((c) => [c.name, c.splitLabel]), [
-    ['a_lego_duplo', 'in training set (train)'], ['lemon', 'in training set (train)'], ['plum', 'in training set (held out)'],
+    ['a_lego_duplo', 'in training set (train)'], ['lemon', 'in training set (train)'], ['plum', 'in training set (zero-shot)'],
     ['b_cups', 'not used: passes the selection rule, not selected'], ['hammer', 'not used: too heavy, too long']]);
 });
 
@@ -67,7 +67,7 @@ test('notes carry the hand reference, the scale, the rule and the lift variants'
   assert.match(notes.Hand, /thumb-to-index fingertip pad distance 12\.4 cm/);
   assert.match(notes.Scale, /lines 1 cm apart \(bold every 5 cm\)/);
   assert.match(notes['Selection rule'], /at most 11 cm, mass at most 200 g, shortest extent at least 2 cm/);
-  assert.match(notes.Objects, /^5 YCB objects .*: 2 in training worlds, 1 held out, 2 not used/);
+  assert.match(notes.Objects, /^5 YCB objects .*: 2 in training worlds, 1 zero-shot, 2 not used/);
   assert.match(notes['Scripted lift'], /pinch \(as committed\); wide \(pre open\)/);
   assert.match(notes['Scripted lift'], /lifted 10 cm above the table and held there for 1 s/);
 });

@@ -32,7 +32,7 @@
   const group = (o) => (o.split === 'train' ? 0 : o.split === 'heldout' ? 1 : o.unused_reasons.length ? 3 : 2);
 
   function status(o) {
-    if (o.split) return `in training set (${o.split === 'heldout' ? 'held out' : 'train'})`;
+    if (o.split) return `in training set (${o.split === 'heldout' ? 'zero-shot' : 'train'})`;
     if (!o.unused_reasons.length) return 'not used: passes the selection rule, not selected';
     return `not used: ${o.unused_reasons.join(', ')}`;
   }
@@ -59,7 +59,7 @@
     return warn;
   }
 
-  // Cards in display order (train, held out, rule-passing candidates, the rest; catalogue order within a group).
+  // Cards in display order (train, zero-shot, rule-passing candidates, the rest; catalogue order within a group).
   function objectCards(gallery) {
     const labels = { ...VIEWS, ...(gallery.grasp_views || {}) };
     return gallery.objects.map((o, i) => ({ o, i }))
@@ -107,7 +107,7 @@
       ['Size', `PCA: extents of the scan along the principal axes of the object's ${g.n_points}-point cloud, smallest to largest. For objects without a dominant axis (balls, cubes, the mug) the axes are arbitrary and these extents can exceed the true size (up to the diagonal). Scan axes: the bounding box of the scan in its own file frame (YCB scans are stored centred on their oriented bounding box).`],
       ['Height at rest', `Top of the scan above the table after the object is dropped upright (scan frame, z up) ${num(g.rest.drop_mm)} mm above the table and simulated until it rests (speed below ${g.rest.speed}: m/s and rad/s of its free joint), at most ${num(g.rest.settle_s)} s. Training worlds drop objects at random orientations.`],
       ['Selection rule', `A guide only (the object set is chosen by hand): longest scan-axis extent at most ${num(100 * l.longest_m)} cm, mass at most ${num(1000 * l.mass_kg)} g, shortest extent at least ${num(100 * l.shortest_m)} cm, rigid single objects only (not soft or deformable, articulated, or part of a set whose listed mass is the whole set's). In simulation every object is one rigid body, soft, deformable and articulated ones included. Masses: YCB object list (ycb_mass.json of the mesh repository).`],
-      ['Objects', `${n} YCB objects (every object of the mesh repository): ${train} in training worlds, ${held} held out, ${n - train - held} not used.`],
+      ['Objects', `${n} YCB objects (every object of the mesh repository): ${train} in training worlds, ${held} zero-shot, ${n - train - held} not used.`],
     ];
     if (g.lift) {
       const v = Object.entries(g.lift.variants).map(([k, x]) => `${k} (${Object.entries(x).map(([a, b]) => `${a} ${b}`).join(', ') || 'as committed'})`).join('; ');

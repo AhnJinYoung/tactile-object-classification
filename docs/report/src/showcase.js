@@ -1,5 +1,5 @@
 // Showcase block of a version's report (Reports tab), from tacfind/report/showcase.py: summary, per-object outcome
-// table (worst first within each split), contact sheets, and the clips (cluttered scenes, training, held-out, failed
+// table (worst first within each split), contact sheets, and the clips (cluttered scenes, training, zero-shot, failed
 // attempts). One shared player loads a clip only when its tile is chosen, so the page stays light; tiles are buttons
 // whose picture is a cell of one poster sprite per group.
 (function (root) {
@@ -72,7 +72,7 @@
         + `Peak pad forces above ${sc.forceLimit} N are marked ▲.`)];
     if (sc.reel) {
       parts.push(h('h5', {}, 'All clips in one video'),
-        h('p', { class: 'muted' }, 'Every training object, then every held-out object, then the failure cases.'),
+        h('p', { class: 'muted' }, 'Every training object, then every zero-shot object, then the failure cases.'),
         h('video', { src: sc.reel, controls: '', preload: 'none', playsinline: '', class: 'reel',
           style: 'width:100%', 'aria-label': 'All showcase clips joined into one video' }));
     }

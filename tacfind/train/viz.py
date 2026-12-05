@@ -59,10 +59,10 @@ class Clip:
 
 
 PER_OBJECT = "lift_obj/"  # per-object scalars: a bar chart (`plot_per_object`), not one curve panel each
-DATA_OBJECT, HELDOUT_OBJECT = "data_obj/", "heldout_obj/"  # share of touched windows per (held-out) object
+DATA_OBJECT, HELDOUT_OBJECT = "data_obj/", "heldout_obj/"  # share of touched windows per (zero-shot) object
 BARS = {PER_OBJECT: ("lift_per_object.png", "lift success rate"),  # prefix -> figure file, y label
         DATA_OBJECT: ("data_per_object.png", "share of touched windows"),
-        HELDOUT_OBJECT: ("heldout_data_per_object.png", "share of touched windows (held-out)")}
+        HELDOUT_OBJECT: ("heldout_data_per_object.png", "share of touched windows (zero-shot)")}
 
 
 def plot_curves(records: list[dict], path: Path) -> None:

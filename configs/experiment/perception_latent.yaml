@@ -3,7 +3,7 @@
 # blind collector (policy + touch encoder from v12's final weights, sampled actions, z_diff / confidence inputs zero).
 # v12's scenes and physics (3-8 objects, claw coupling, pinch start, stiff contacts, arm force limit), normal starts
 # only. Touch side of the matcher: v12's frozen z_touch split into 8 tokens (the touch encoder does not train).
-# Train on the 40 training objects; held-out worlds (16 held-out objects) are scored every 10 iterations.
+# Train on the 40 training objects; zero-shot worlds (16 zero-shot objects) are scored every 10 iterations.
 defaults:
   - blind_pinch_lift            # v12's env, blind policy and network sizes
   - override /train: perception

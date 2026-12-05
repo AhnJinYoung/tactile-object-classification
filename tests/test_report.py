@@ -350,7 +350,7 @@ def test_showcase_summary_table_and_grouping(tmp_path):
     folder = import_showcase(src, "v9", tmp_path / "store")
     data, files = showcase_data(folder, "reports/v9/showcase")
     assert data["summary"][0] == ("Lift success, fake (mean action): training objects 23/40 (57.5 %, 2 objects); "
-                                  "held-out objects 20/20 (100.0 %, 1 objects).")
+                                  "zero-shot objects 20/20 (100.0 %, 1 objects).")
     assert [o["object"] for o in data["objects"]] == ["plum", "apple", "pear"]  # train first, worst first
     assert [(g["title"], [t["label"] for t in g["tiles"]], g["sprite"]) for g in data["groups"]] == [
         ("Training objects", ["apple · 18/20"], None),
@@ -387,7 +387,7 @@ def test_build_refuses_too_many_files(tmp_path):
 
 
 def perception_rows(n: int = 30) -> list[dict]:
-    """Metrics of a fake perception run: training every iteration, the held-out probe every 10."""
+    """Metrics of a fake perception run: training every iteration, the zero-shot probe every 10."""
     rows = []
     for i in range(n):
         r = {"step": 1024 * (i + 1), "iter": i, "stage": "contrastive" if i < 20 else "confidence",

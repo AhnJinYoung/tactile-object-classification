@@ -42,7 +42,7 @@ def write_eval(folder, version: str) -> None:
                           "outcome": 1, "target": "box", "picked": "mug", "objects": ["ball", "can", "mug"],
                           "touched": 2, "t_end": 7.5, "why": "the most common confused pair"}]}
         (folder / f"eval_{split}.json").write_text(json.dumps(res, default=float))
-    (folder / "clips" / "train_absent_pick_1.mp4").write_bytes(b"\0")  # the held-out clip is missing: left out
+    (folder / "clips" / "train_absent_pick_1.mp4").write_bytes(b"\0")  # the zero-shot clip is missing: left out
 
 
 def test_find_evaluation_block_with_comparison(tmp_path):
@@ -51,7 +51,7 @@ def test_find_evaluation_block_with_comparison(tmp_path):
     block, files = eval_data(tmp_path, "v15", "v16")
     head = block["headline"]
     assert head["head"] == ["Success", "Precision", "Rejection", "F1", "Acc"]
-    assert [r["head"] for r in head["rows"]] == ["training objects", "held-out objects"]
+    assert [r["head"] for r in head["rows"]] == ["training objects", "zero-shot objects"]
     first = head["rows"][0]["cells"][0]  # ours bold, the control small, counts in the tooltip
     assert first["b"] and first["sub"].startswith("vs ") and " of " in first["title"] and len(first["v"]) == 4
     titles = [s["title"] for s in block["sections"]]
@@ -65,7 +65,7 @@ def test_find_evaluation_block_with_comparison(tmp_path):
             assert t["caption"] and all(len(r["cells"]) == len(t["head"]) for r in t["rows"]), s["title"]
             assert all(isinstance(c, str) and len(c) < 12 or isinstance(c, dict) and len(c["v"]) < 12
                        for r in t["rows"] for c in r["cells"]), s["title"]  # cells hold a number only
-    assert [d[0] for d in block["definitions"]][:2] == ["Setup", "Outcomes"]
+    assert [d[0] for d in block["definitions"]][:3] == ["Setup", "Objects", "Outcomes"]
     assert list(files) == ["reports/v15/eval/clips/train_absent_pick_1.mp4"] and len(block["clips"]) == 1
     clip = block["clips"][0]
     assert [(b["k"], b["tone"]) for b in clip["badges"]] == [("Version", "version"), ("Objects", "train"),

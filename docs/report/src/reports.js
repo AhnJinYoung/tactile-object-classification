@@ -58,7 +58,7 @@
     if (v.trace && v.trace.video) {
       box.append(h('h4', {}, 'How recognition is scored (video)'), h('figure', { class: 'plot-video' },
         h('video', { src: v.trace.video, controls: '', muted: '', playsinline: '', preload: 'metadata' }),
-        h('figcaption', {}, 'The three recorded episodes below (A target lift, B distractor lift, C held-out target '
+        h('figcaption', {}, 'The three recorded episodes below (A target lift, B distractor lift, C zero-shot target '
           + 'lift) in real time: at every step the touch code is compared with the shape code of every library object '
           + 'by cosine similarity, the most similar one is the best guess, and a step is scored only while an object '
           + 'is touched. All numbers are read from the recorded trace; the confidence and its label are drawn beside them.')));

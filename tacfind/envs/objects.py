@@ -272,7 +272,7 @@ def _build_procedural(cfg) -> list[LibObject]:
 
 def split_indices(cfg, split: str) -> np.ndarray:
     """Library indices of the "train" or "heldout" split. YCB: the split column of `ycb.OBJECTS`; procedural: a
-    seeded permutation of which `heldout_frac` is held out."""
+    seeded permutation whose first `heldout_frac` share is the zero-shot split."""
     if getattr(cfg, "set", "procedural") == "ycb":
         return np.array([i for i, (*_, s) in enumerate(ycb.OBJECTS.values()) if s == split])
     perm = np.random.default_rng(cfg.seed + 1).permutation(cfg.n_objects)

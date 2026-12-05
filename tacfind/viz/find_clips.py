@@ -121,7 +121,7 @@ class ClipWriter:
         lc, t_end = float(row["last_contact"]), float(row["t_end"])
         zdiff = g("z_diff")
         return {"version": self.version, "actor": self.actor, "names": self.names, "lib": self.lib,
-                "n_lib": len(self.lib), "split_word": "training" if self.split == "train" else "held-out",
+                "n_lib": len(self.lib), "split_word": "training" if self.split == "train" else "zero-shot",
                 "target": target, "target_name": nm(target), "present": present, "scene": scene,
                 "outcome": int(row["outcome"]), "t": g("t") * self.dt, "t_end": t_end, "steps": len(fs),
                 "conf": g("conf"), "touched": touched, "hold": g("hold"), "hold_time": self.hold_time, "up": up,

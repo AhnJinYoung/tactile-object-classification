@@ -22,7 +22,7 @@ from tacfind.report.progress import COLORS, STYLE
 from tacfind.report.version_figs import save
 
 STORE = REPO / "runs" / "reports"
-SPLITS = (("train", "training objects"), ("heldout", "held-out objects"))
+SPLITS = (("train", "training objects"), ("heldout", "zero-shot objects"))
 FIGURES = {"objects": "probe_objects.webp", "confusion_train": "probe_confusion_train.webp",
            "confusion_heldout": "probe_confusion_heldout.webp", "ctime": "probe_ctime.webp"}
 

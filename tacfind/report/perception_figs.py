@@ -1,7 +1,7 @@
 """Perception figures of a version's report (Reports tab) for runs that train the target encoder and the point
 transformer with a frozen actor (stage 1/2: rows with `acc/top1_scene`). They replace the rollout figures (return,
 reward terms, behaviour, lift success), which only describe the frozen actor. Same style as `version_figs`:
-training curves smoothed with a band, the held-out probe (every 10 iterations) as dots and a dashed line, chance as a
+training curves smoothed with a band, the zero-shot probe (every 10 iterations) as dots and a dashed line, chance as a
 thin grey line, the stage boundary dotted; measured recognition kept apart from the losses.
 
 Input: metrics rows of `runs/reports/<version>/metrics.jsonl`; output: WebP files in the version's figures folder.
@@ -32,7 +32,7 @@ def last_mean(rows: list[dict], key: str, n: int = 10) -> float | None:
 
 
 def library_sizes(rows: list[dict]) -> tuple[int, int]:
-    """(training library, held-out library) object counts, from the per-object touch shares logged."""
+    """(training library, zero-shot library) object counts, from the per-object touch shares logged."""
     keys = {k for r in rows for k in r}
     return sum(k.startswith("data_obj/") for k in keys), sum(k.startswith("heldout_obj/") for k in keys)
 
@@ -47,11 +47,11 @@ def stages(ax, rows: list[dict]) -> None:
 
 
 def pair(ax, rows: list[dict], train: str, held: str | None, ylabel: str) -> None:
-    """Training curve (smoothed, band) and held-out probe points of one measure."""
+    """Training curve (smoothed, band) and zero-shot probe points of one measure."""
     curve(ax, *series(rows, train), TRAIN, "training objects", ylabel)
     x, y = series(rows, held) if held else (np.zeros(0), np.zeros(0))
     if len(y):
-        ax.plot(x, y, color=HELD, ls="--", marker="o", ms=3.5, lw=1.4, label="held-out objects (probe)")
+        ax.plot(x, y, color=HELD, ls="--", marker="o", ms=3.5, lw=1.4, label="zero-shot objects (probe)")
     stages(ax, rows)
 
 
@@ -70,7 +70,7 @@ def panels(n: int, height: float = 3.6):
 
 
 def recognition(rows: list[dict], path: Path) -> None:
-    """Top-1 among the scene's objects and among the whole library, training vs held-out, with chance."""
+    """Top-1 among the scene's objects and among the whole library, training vs zero-shot, with chance."""
     n_train, n_held = library_sizes(rows)
     with plt.rc_context(STYLE):
         fig, (a, b) = panels(2, 4.0)
@@ -79,7 +79,7 @@ def recognition(rows: list[dict], path: Path) -> None:
         a.set_title("Which object in the scene was touched (top-1 among the scene's objects)", fontsize=9.5)
         pair(b, rows, "acc/top1_library", "heldout/acc_top1_library", "top-1 accuracy")
         chance(b, 1 / n_train if n_train else None, f"chance, training library (1/{n_train})", below=True)
-        chance(b, 1 / n_held if n_held else None, f"chance, held-out library (1/{n_held})")
+        chance(b, 1 / n_held if n_held else None, f"chance, zero-shot library (1/{n_held})")
         b.set_title("Which object in the library (top-1 among all objects of the split)", fontsize=9.5)
         for ax in (a, b):
             ax.set_ylim(0, 1)
@@ -89,7 +89,7 @@ def recognition(rows: list[dict], path: Path) -> None:
 
 
 def losses(rows: list[dict], path: Path) -> None:
-    """Training losses (and the held-out probe's where logged)."""
+    """Training losses (and the zero-shot probe's where logged)."""
     keys = [k for k in (("loss/contrastive", "heldout/loss_contrastive"), ("loss/uniform", None),
                         ("loss/confidence", "heldout/loss_confidence")) if len(series(rows, k[0])[1])]
     with plt.rc_context(STYLE):
@@ -114,8 +114,8 @@ def confidence(rows: list[dict], path: Path) -> None:
         a.set_title("Confidence: target vs distractor touches (AUROC)", fontsize=9.5)
         curve(b, *series(rows, "conf/pred_mean"), TRAIN, "predicted mean (training)", "share")
         curve(b, *series(rows, "conf/gt_mean"), COLORS[2], "label mean (training)", "share")
-        for key, color, label in (("heldout/conf_pred_mean", TRAIN, "predicted mean (held-out)"),
-                                  ("heldout/conf_gt_mean", COLORS[2], "label mean (held-out)")):
+        for key, color, label in (("heldout/conf_pred_mean", TRAIN, "predicted mean (zero-shot)"),
+                                  ("heldout/conf_gt_mean", COLORS[2], "label mean (zero-shot)")):
             x, y = series(rows, key)
             if len(y):
                 b.plot(x, y, color=color, ls="--", marker="o", ms=3, lw=1.2, label=label)
@@ -129,12 +129,12 @@ def confidence(rows: list[dict], path: Path) -> None:
 
 
 def touches(rows: list[dict], path: Path) -> None:
-    """Share of touched windows per object (training: mean of the last 10 logs; held-out: last probe), rarest
+    """Share of touched windows per object (training: mean of the last 10 logs; zero-shot: last probe), rarest
     first, with the uniform share as a line. Per-object recognition accuracy is not logged by these runs."""
     with plt.rc_context(STYLE):
         fig, (a, b) = plt.subplots(1, 2, figsize=(11, 4.0), gridspec_kw={"width_ratios": [2.4, 1]})
         for ax, prefix, color, title in ((a, "data_obj/", TRAIN, "Training objects"),
-                                         (b, "heldout_obj/", HELD, "Held-out (probe)")):
+                                         (b, "heldout_obj/", HELD, "Zero-shot (probe)")):
             names = sorted({k for r in rows for k in r if k.startswith(prefix)})
             share = {k.split("/", 1)[1]: last_mean(rows, k, 10 if prefix == "data_obj/" else 1) or 0.0 for k in names}
             order = sorted(share, key=share.get)
@@ -149,7 +149,7 @@ def touches(rows: list[dict], path: Path) -> None:
 
 
 def contact_time(rows: list[dict], path: Path) -> None:
-    """Library top-1 and AUROC by how long the hand had been in contact (training: last 10 logs; held-out: last
+    """Library top-1 and AUROC by how long the hand had been in contact (training: last 10 logs; zero-shot: last
     probe)."""
     with plt.rc_context(STYLE):
         fig, axes = panels(2, 3.6)
@@ -159,7 +159,7 @@ def contact_time(rows: list[dict], path: Path) -> None:
             held = [last_mean(rows, f"heldout/ctime_{metric}_{b}", 1) for b in BINS]
             x = np.arange(len(BINS))
             ax.bar(x - 0.2, [v or 0 for v in train], 0.4, color=TRAIN, label="training objects")
-            ax.bar(x + 0.2, [v or 0 for v in held], 0.4, color=HELD, label="held-out objects")
+            ax.bar(x + 0.2, [v or 0 for v in held], 0.4, color=HELD, label="zero-shot objects")
             ax.set_xticks(x, [f"contact {b}" for b in BINS])
             ax.set_ylabel(ylabel)
             chance(ax, base, "chance")
@@ -184,7 +184,7 @@ def perception_figures(rows: list[dict], out: Path) -> dict[str, str]:
 
 
 def perception_summary(rows: list[dict]) -> dict:
-    """Latest values (training: mean of the last 10 logs; held-out: last probe) and a one-line summary."""
+    """Latest values (training: mean of the last 10 logs; zero-shot: last probe) and a one-line summary."""
     n_train, n_held = library_sizes(rows)
     f = lambda v: "n/a" if v is None else f"{v:.2f}"  # noqa: E731
     v = {"scene": last_mean(rows, "acc/top1_scene"), "sceneHeld": last_mean(rows, "heldout/acc_top1_scene", 1),
@@ -192,7 +192,7 @@ def perception_summary(rows: list[dict]) -> dict:
          "libraryHeld": last_mean(rows, "heldout/acc_top1_library", 1), "auroc": last_mean(rows, "conf/auroc_target"),
          "aurocHeld": last_mean(rows, "heldout/conf_auroc_target", 1), "nTrain": n_train, "nHeld": n_held}
     lib_chance = f"{1 / n_train:.3f} / {1 / n_held:.3f}" if n_train and n_held else "n/a"
-    v["line"] = (f"Latest (training: mean of the last 10 logs / held-out: last probe): top-1 in the scene "
+    v["line"] = (f"Latest (training: mean of the last 10 logs / zero-shot: last probe): top-1 in the scene "
                  f"{f(v['scene'])} / {f(v['sceneHeld'])} (chance {f(v['chance'])}); top-1 in the library "
                  f"{f(v['library'])} / {f(v['libraryHeld'])} (chance {lib_chance}); confidence AUROC target vs "
                  f"distractor {f(v['auroc'])} / {f(v['aurocHeld'])} (chance 0.50).")

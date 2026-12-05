@@ -1,4 +1,4 @@
-"""Evaluate a trained run (or the scripted explorer) on the train or held-out ("test") objects.
+"""Evaluate a trained run (or the scripted explorer) on the train or zero-shot ("test") objects.
 
     python scripts/evaluate.py --run runs/20261201-120000_E001_baseline --split test --episodes 200
     python scripts/evaluate.py --actor explorer --split test n_envs=64            # no checkpoint needed
@@ -48,7 +48,7 @@ def main() -> None:
     ap.add_argument("--run", type=Path, help="trained run directory (required for --actor policy)")
     ap.add_argument("--ckpt", default="last", help="checkpoint name in <run>/ckpt/ (a stage name or last)")
     ap.add_argument("--actor", choices=["policy", "explorer"], default="policy")
-    ap.add_argument("--split", choices=["train", "test"], default="test", help="test = held-out library objects")
+    ap.add_argument("--split", choices=["train", "test"], default="test", help="test = zero-shot library objects")
     ap.add_argument("--episodes", type=int, default=100, help="finished episodes to collect")
     ap.add_argument("--stochastic", action="store_true", help="sample policy actions instead of the mean")
     ap.add_argument("--showcase", type=Path, help="output directory of the per-object showcase (needs --run)")

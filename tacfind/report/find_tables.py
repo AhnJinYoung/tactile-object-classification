@@ -7,8 +7,8 @@ of the key numbers and collapsed detail sections of lean tables {"title", "capti
 tooltip with the counts}, so the page only lays them out.
 """
 
-SPLITS = {"train": "training objects", "heldout": "held-out objects"}
-SHORT = {"train": "training", "heldout": "held-out"}
+SPLITS = {"train": "training objects", "heldout": "zero-shot objects"}
+SHORT = {"train": "training", "heldout": "zero-shot"}
 CONF_HEAD = ["TP", "FP", "FN", "TN", "P", "R", "F1", "Acc"]
 
 

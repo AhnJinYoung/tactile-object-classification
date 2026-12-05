@@ -2,7 +2,7 @@
 object, and tell target from distractor, from the frozen features of trained perception runs.
 
 The first run's frozen actor drives standard 3-8-object scenes with sampled actions, as in training, on the training
-or the held-out objects (`collect`). Every `stride`-th control step whose 1.5 s history window touched exactly one
+or the zero-shot objects (`collect`). Every `stride`-th control step whose 1.5 s history window touched exactly one
 object (all valid pad contacts of the window on it, and a contact at the newest step) is kept, with these features of
 the window: z_touch (frozen touch encoder; checked identical over the runs), each run's e_touch and z_diff and
 confidence logit, e_touch of the same matcher architecture with random weights, and a small hand-crafted `raw`

@@ -73,6 +73,8 @@ def find_definitions(ev: dict) -> list[list[str]]:
     return [["Setup", f"Frozen weights ({e0['label']}), {e0['worlds']} worlds per split, seed {e0['seed']}; every "
                       f"world plays {n['mean']} episodes with the mean action and {n['sampled']} with sampled actions "
                       f"(as in training), with the target on the table and, in the same scenes, without it.{physics}"],
+            ["Objects", "Training objects: the objects of the training worlds. Zero-shot objects: objects never "
+                        "seen in training; only their shape (point cloud) is given."],
             ["Outcomes", "Target picked = the target clamped, lifted 10 cm and held 2 s under the shake; other picked "
                          "= another object held so; no pick = the 20 s limit; failure = wedge or force failure. "
                          "Precision = target picks / all picks; rejection = no pick when the target encoder is given "
@@ -109,7 +111,9 @@ def perception_block(p: dict) -> dict:
                  for s, (_, b, _) in keys])
     return {"headline": head, "note": "From the training log.", "sections": [section("Library top-1", [lib])],
             "clips": [], "definitions": [
-                ["Source", "Training objects: mean of the last 10 logs; held-out objects: the last probe."],
+                ["Objects", "Zero-shot objects: objects never seen in training; only their shape (point cloud) "
+                            "is given."],
+                ["Source", "Training objects: mean of the last 10 logs; zero-shot objects: the last probe."],
                 ["Top-1", "The touched object named correctly among the scene's objects or the split's library."],
                 ["AUROC", "Of the confidence separating touches on the target from touches on distractors "
                           "(0.5 = chance)."]]}

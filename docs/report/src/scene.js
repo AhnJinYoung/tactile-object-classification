@@ -14,9 +14,9 @@
     if (env.objects.set === 'ycb' && ycb && Object.keys(ycb).length) {
       const split = (s) => Object.entries(ycb).filter(([, v]) => v[2] === s).map(([k]) => k);
       const masses = Object.values(ycb).map((v) => v[0]);
-      rows.push(['Library', `${Object.keys(ycb).length} YCB objects, masses from the YCB object list (${Math.round(Math.min(...masses) * 1000)}–${Math.round(Math.max(...masses) * 1000)} g): ${split('train').length} in training worlds, ${split('heldout').length} held out (${split('heldout').join(', ')}).`]);
+      rows.push(['Library', `${Object.keys(ycb).length} YCB objects, masses from the YCB object list (${Math.round(Math.min(...masses) * 1000)}–${Math.round(Math.max(...masses) * 1000)} g): ${split('train').length} in training worlds, ${split('heldout').length} zero-shot (${split('heldout').join(', ')}).`]);
     } else {
-      rows.push(['Library', `${env.objects.n_objects} procedural objects of ${env.objects.families.length} families; ${Math.round(env.objects.heldout_frac * 100)} % held out.`]);
+      rows.push(['Library', `${env.objects.n_objects} procedural objects of ${env.objects.families.length} families; ${Math.round(env.objects.heldout_frac * 100)} % zero-shot.`]);
     }
     const r = env.randomize;
     if (r && r.enabled) {

@@ -55,7 +55,7 @@ def grid(rows: list[dict], keys: list[str], path: Path, title: str) -> None:
                 ax.set_visible(False)
                 continue
             curve(ax, *series(rows, keys[i]), COLORS[i % len(COLORS)], keys[i], keys[i].split("/")[1])
-            ax.set_title(keys[i], fontsize=10)
+            ax.set_title(keys[i].replace("heldout/", "zero-shot/"), fontsize=10)  # display name of the split
         fig.suptitle(title, fontsize=11, x=0.01, ha="left")
         fig.tight_layout()
         save(fig, path)
