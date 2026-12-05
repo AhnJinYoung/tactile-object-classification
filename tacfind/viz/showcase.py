@@ -27,6 +27,7 @@ from tacfind.viz.showcase_table import contact_sheet, failure_type, row, table_m
 REPO = Path(__file__).resolve().parents[2]
 CRF = 30  # x264 quality: four 480 x 360 views stay well under 1 MB per 10 s clip
 ACC = ("force", "depth", "height", "hold", "strict", "drops", "hold_h", "travel", "off", "clamp", "carry")
+SHOWN = {"heldout": "zero-shot"}  # display names of the splits in clip headers
 SUMS = ("hold", "strict", "drops", "off", "clamp", "carry")  # summed per episode; the other accumulators: max
 
 
@@ -201,6 +202,7 @@ def score_split(cfg, out: Path, split: str, names: list[str], attempts: int, kee
     (failures/<split>_<name>.mp4: the touched failure that got furthest). Returns the table rows and the
     contact-sheet tiles."""
     copies = max(1, cfg.n_envs // len(names))
+    sp = SHOWN.get(split, split)
     tr = build(cfg, split, copies * len(names), {"env.objects.sets": [[n] for n in names], "env.n_active": [1, 1]})
     recs = {}
     for det in (False, True):  # sampled first: the mean-action recorder keeps its frames for the clips
@@ -216,12 +218,12 @@ def score_split(cfg, out: Path, split: str, names: list[str], attempts: int, kee
         tag = "SUCCESS" if r["success"] else "no success"
         clip = out / split / f"{name}.mp4"
         images, meta = clips(recs[True].frames, w, range(e, e + 1),
-                             lambda _: f"{label}  {name} ({split})  attempt {runs.index((w, e, r)) + 1}: {tag}", clip)
+                             lambda _: f"{label}  {name} ({sp})  attempt {runs.index((w, e, r)) + 1}: {tag}", clip)
         tiles.append((name, tag, clips.tile(images, meta)))
         failed = [a for a in shown if not a[2]["success"]]
         if failed and sum(a[2]["success"] for a in runs) < fail_below * len(runs):
             w, e, r = max(failed, key=lambda a: (a[2]["first_touch_s"] is not None, a[2]["hold_s"], a[2]["max_height"]))
-            clips(recs[True].frames, w, range(e, e + 1), lambda _: f"{label}  {name} ({split})  attempt "
+            clips(recs[True].frames, w, range(e, e + 1), lambda _: f"{label}  {name} ({sp})  attempt "
                   f"{runs.index((w, e, r)) + 1}: FAILURE", out / "failures" / f"{split}_{name}.mp4")
         rows.append(row(name, split, [x[2] for x in runs], [x[2] for x in attempts_of(recs[False], o, len(names),
                                                                                          attempts)], tr.env, clip, out,
@@ -233,6 +235,7 @@ def score_split(cfg, out: Path, split: str, names: list[str], attempts: int, kee
 
 def clutter(cfg, out: Path, split: str, scenes: int, seconds: float, stride: int, label: str, n_active) -> list:
     """`scenes` worlds with n_active objects for `seconds`, episodes resetting after each success; one clip each."""
+    sp = SHOWN.get(split, split)
     tr = build(cfg, split, scenes, {"env.objects.sets": None, "env.n_active": list(n_active)})
     rec = Recorder(tr.env, 10**6, stride)
     play(tr, rec, True, steps=round(seconds / (tr.env.cfg.timestep * tr.env.cfg.substeps)))
@@ -240,7 +243,7 @@ def clutter(cfg, out: Path, split: str, scenes: int, seconds: float, stride: int
     clips, info = Clips(tr, stride), []
     for w in range(scenes):
         res = rec.results[w]
-        head = lambda e: f"{label}  clutter {w + 1} ({split})  episode {e + 1}  successes so far " + str(  # noqa: E731
+        head = lambda e: f"{label}  clutter {w + 1} ({sp})  episode {e + 1}  successes so far " + str(  # noqa: E731
             sum(r["success"] for r in res[:e]))
         clips(rec.frames, w, range(10**6), head, out / "clutter" / f"clutter_{split}_{w + 1}.mp4")
         info.append({"scene": w + 1, "split": split, "episodes_finished": len(res),
@@ -254,6 +257,7 @@ def clutter_failures(cfg, out: Path, split: str, n: int, stride: int, label: str
     """Failed episodes of the run's own 3-8-object scenes (normal starts): `n_envs` worlds play two episodes each;
     the first n failures are filmed (failures/clutter_<split>_<k>.mp4). Returns the episode and failure counts and
     the filmed failures' outcomes with their failure type."""
+    sp = SHOWN.get(split, split)
     tr = build(cfg, split, cfg.n_envs, {"env.objects.sets": None})
     rec = Recorder(tr.env, 2, stride)
     play(tr, rec, True, episodes=2)
@@ -263,7 +267,7 @@ def clutter_failures(cfg, out: Path, split: str, n: int, stride: int, label: str
     clips, info = Clips(tr, stride), []
     for w, e, r in failed[:n]:
         k = len(info) + 1
-        clips(rec.frames, w, range(e, e + 1), lambda _: f"{label}  standard scene ({split})  episode {k}: FAILURE",
+        clips(rec.frames, w, range(e, e + 1), lambda _: f"{label}  standard scene ({sp})  episode {k}: FAILURE",
               out / "failures" / f"clutter_{split}_{k}.mp4")
         info.append({"clip": f"failures/clutter_{split}_{k}.mp4", "type": failure_type(r)} | r)
     types = {t: sum(failure_type(r) == t for *_, r in failed) for t in dict.fromkeys(map(failure_type,
