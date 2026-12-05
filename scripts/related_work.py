@@ -8,6 +8,7 @@ Run: `python scripts/related_work.py [--src papers.json] [--out page/index.html]
 import argparse
 import json
 import re
+import unicodedata
 from html import escape
 from pathlib import Path
 
@@ -47,8 +48,8 @@ ul.gaps li{margin:6px 0}
 .ctl{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;margin:16px 0}
 input[type=search]{font:inherit;font-size:16px;padding:10px 12px;min-height:44px;width:min(100%,26em);border:1px solid var(--mut);border-radius:4px;background:var(--bg);color:var(--ink)}
 label.tog{display:inline-flex;gap:8px;align-items:center;min-height:44px;cursor:pointer}
-button.rst{font:inherit;min-height:44px;padding:0 14px;background:none;color:inherit;border:1px solid var(--mut);border-radius:4px;cursor:pointer}
-button.rst:hover{background:var(--soft)}
+button.btn{font:inherit;min-height:44px;padding:0 14px;background:none;color:inherit;border:1px solid var(--mut);border-radius:4px;cursor:pointer}
+button.btn:hover{background:var(--soft)}
 label.tog input{width:20px;height:20px;accent-color:var(--red)}
 .count{font-weight:600;font-variant-numeric:tabular-nums}
 .tally{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:6px 24px;margin:8px 0 4px}
@@ -72,6 +73,14 @@ article p{margin:4px 0}
 .tags li{font-size:13px;padding:2px 8px;border:1px solid var(--rule);border-radius:3px}
 .mark{display:inline-block;font-size:13px;font-weight:700;color:var(--red);border:1px solid currentColor;border-radius:3px;padding:0 6px;margin-left:6px;vertical-align:2px}
 .warn{font-size:13px;color:var(--mut);font-style:italic}
+.cite{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:10px}
+.ref{flex:1 1 28em;font:13.5px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background:var(--soft);padding:8px 10px;border-radius:3px;overflow-wrap:anywhere;user-select:all}
+td .cite .ref{flex-basis:18em}
+.manual{display:grid;gap:8px;margin:0 0 16px;max-width:60em}
+.manual textarea{font:13px/1.4 ui-monospace,Menlo,Consolas,monospace;padding:8px;background:var(--bg);color:var(--ink);border:1px solid var(--mut);border-radius:4px;width:100%}
+.manual button{justify-self:start}
+#live{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);max-width:calc(100% - 32px);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:4px;font-size:15px;z-index:9}
+#live:empty{display:none}
 .empty{color:var(--mut);padding:16px 0}
 [hidden]{display:none!important}
 @media(max-width:600px){table{font-size:14px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--rule)}.stack td{display:block;border:0;padding:3px 0}.stack td::before{content:attr(data-l);display:block;font-size:13px;color:var(--mut)}}
@@ -100,6 +109,127 @@ q.addEventListener('input',apply);only.addEventListener('change',apply);apply();
 }"""
 
 
+JS_COPY = """{
+const live=document.getElementById('live'),manual=document.getElementById('manual'),mt=document.getElementById('mt');
+let tid=0;
+const say=m=>{clearTimeout(tid);live.textContent=m;tid=setTimeout(()=>{live.textContent=''},4000);};
+const legacy=t=>{
+  const a=document.createElement('textarea');a.value=t;a.setAttribute('readonly','');
+  a.style.cssText='position:fixed;top:0;left:0;opacity:0';document.body.appendChild(a);a.select();
+  let ok=false;try{ok=document.execCommand('copy');}catch(_){}a.remove();return ok;
+};
+const copy=async(t,msg,sel,btn)=>{
+  let ok=false;
+  try{await navigator.clipboard.writeText(t);ok=true;}catch(_){ok=legacy(t);}
+  if(ok){
+    say(msg);
+    if(btn){const o=btn.textContent;btn.textContent='Copied';setTimeout(()=>{btn.textContent=o;},1500);}
+    return;
+  }
+  if(sel){const r=document.createRange();r.selectNodeContents(sel);const s=getSelection();s.removeAllRanges();s.addRange(r);}
+  else{mt.value=t;manual.hidden=false;mt.focus();mt.select();}
+  say('Copying was blocked here. The text is selected: press Ctrl+C (Cmd+C on a Mac).');
+};
+document.addEventListener('click',ev=>{
+  const b=ev.target.closest('button[data-copy]');if(!b)return;
+  const c=b.closest('.cite'),r=c.querySelector('.ref');
+  if(b.dataset.copy==='ref')copy(r.textContent,'Reference copied',r,b);else copy(c.dataset.bib,'BibTeX copied',null,b);
+});
+const shown=()=>[...document.querySelectorAll('article[data-cat]:not([hidden]) .cite')];
+const bulk=(f,what)=>{
+  const cs=shown();if(!cs.length){say('No papers shown');return;}
+  copy(f(cs),'Copied '+cs.length+' '+what,null,null);
+};
+document.getElementById('allref').addEventListener('click',()=>bulk(cs=>cs.map((c,i)=>'['+(i+1)+'] '+c.querySelector('.ref').textContent).join('\\n'),'references'));
+document.getElementById('allbib').addEventListener('click',()=>bulk(cs=>cs.map(c=>c.dataset.bib).join('\\n\\n'),'BibTeX entries'));
+document.getElementById('mclose').addEventListener('click',()=>{manual.hidden=true;});
+}"""
+
+JOURNALS = ("IEEE RA-L", "IEEE T-RO", "IJRR", "Science Robotics", "Sensors", "Robotics and Autonomous Systems",
+            "Cognitive Psychology", "Frontiers", "Autonomous Robots")
+STOP = {"a", "an", "the", "on", "of", "for", "to", "in", "and", "with", "from", "via", "by", "at", "towards"}
+
+
+def venue_parts(p: dict) -> dict:
+    """Venue without verification notes, split into kind, name, volume/number/pages, year and arXiv id."""
+    v = re.sub(r"\s+\((?!\d{4}\))[^)]*\)", "", p["venue"]).strip()  # keep only a bare "(2018)"
+    if v.startswith("arXiv preprint"):
+        aid = re.search(r"arxiv\.org/abs/([\w.]+)", p["url"])
+        return {"kind": "misc", "name": "arXiv preprint", "year": str(p["year"]), "arxiv": aid[1] if aid else ""}
+    m = re.fullmatch(r"(.+?) (\d+)(?:\((\d+)\))?(?::(\d+))? \((\d{4})\)", v)  # journal: "Name 17(12):2762 (2017)"
+    if m:
+        return {"kind": "article", "name": m[1], "vol": m[2], "no": m[3], "pages": m[4], "year": m[5], "inline": False}
+    y = re.findall(r"\b(?:19|20)\d\d\b", v)
+    kind = "article" if v.startswith(JOURNALS) else "inproceedings"
+    return {"kind": kind, "name": v, "year": y[-1] if y else str(p["year"]), "inline": bool(y)}
+
+
+def names(p: dict) -> list[str]:
+    """Author names given in the survey (at most the first three)."""
+    return [a.strip() for a in p["authors"].replace(" et al.", "").split(",") if a.strip()]
+
+
+def reference(p: dict) -> str:
+    """Short IEEE-like reference: `First Author et al., "Title," Venue Year.`"""
+    ns, n = names(p), p["n_authors"]
+    who = ns[0] if n == 1 else f"{ns[0]} and {ns[1]}" if n == 2 else f"{ns[0]} et al."
+    title = f'"{p["title"]}"' if p["title"][-1] in "?!" else f'"{p["title"]},"'
+    v = venue_parts(p)
+    if v["kind"] == "misc":
+        venue = f"arXiv preprint arXiv:{v['arxiv']}, {v['year']}" if v["arxiv"] else f"arXiv preprint, {v['year']}"
+    elif "vol" in v:
+        extra = (f", no. {v['no']}" if v["no"] else "") + (f", Art. no. {v['pages']}" if v["pages"] else "")
+        venue = f"{v['name']}, vol. {v['vol']}{extra}, {v['year']}"
+    else:
+        venue = v["name"] if v["inline"] else f"{v['name']}, {v['year']}"
+    return f"{who}, {title} {venue}".rstrip(".") + "."
+
+
+def bib_key(p: dict, seen: set[str]) -> str:
+    """Key like `higuera2024sparsh`: first author's surname, year, first content word of the title; unique."""
+    sur = unicodedata.normalize("NFKD", names(p)[0].split()[-1]).encode("ascii", "ignore").decode().lower()
+    word = next((w for w in re.findall(r"[A-Za-z0-9]+", p["title"]) if w.lower() not in STOP), "x").lower()
+    key = base = f"{re.sub(r'[^a-z]', '', sur)}{venue_parts(p)['year']}{word}"
+    for suffix in "bcdefgh":
+        if key not in seen:
+            break
+        key = base + suffix
+    seen.add(key)
+    return key
+
+
+def bibtex(p: dict, key: str) -> str:
+    """Minimal BibTeX entry; truncated author lists end in "and others"."""
+    ns, v = names(p), venue_parts(p)
+    tex = lambda s: re.sub(r"([&%#_$])", r"\\\1", s)  # noqa: E731
+    who = " and ".join(ns) + (" and others" if p["n_authors"] > len(ns) else "")
+    f = {"author": who, "title": tex(p["title"]), "year": v["year"]}
+    if v["kind"] == "misc":
+        f |= {"eprint": v["arxiv"], "archivePrefix": "arXiv"} if v["arxiv"] else {"howpublished": "Preprint"}
+    else:
+        name = re.sub(r"\s+", " ", re.sub(r"\b(?:19|20)\d\d\b", "", v["name"])).strip(" ,")
+        f["journal" if v["kind"] == "article" else "booktitle"] = tex(name)
+        f |= {k: v[k] for k in ("vol", "no", "pages") if v.get(k)}
+        f = {{"vol": "volume", "no": "number"}.get(k, k): x for k, x in f.items()}
+    f["url"] = p["url"]
+    return f"@{v['kind']}{{{key},\n" + ",\n".join(f"  {k} = {{{x}}}" for k, x in f.items()) + "\n}"
+
+
+def cite(p: dict) -> str:
+    """Reference text with Copy and BibTeX buttons; the BibTeX entry rides in a data attribute."""
+    return (
+        f'<div class="cite" data-bib="{e(p["_bib"])}"><code class="ref">{e(p["_ref"])}</code>'
+        f'<button type="button" class="btn" data-copy="ref" aria-label="Copy reference">Copy</button>'
+        f'<button type="button" class="btn" data-copy="bib" aria-label="Copy BibTeX entry">BibTeX</button></div>'
+    )
+
+
+def venue_unsure(p: dict) -> bool:
+    """True when the venue is marked unconfirmed in the survey."""
+    v = p["venue"]
+    return "search result" in p["verified"] or "uncertain" in v or "not confirmed" in v
+
+
 def e(text: object) -> str:
     """Escape any JSON value for HTML text or a double-quoted attribute."""
     return escape(str(text), quote=True)
@@ -121,7 +251,7 @@ def caveats(p: dict) -> str:
     notes = []
     if "snippet" in p["verified"]:
         notes.append(f"Unverified entry: {p['verified']}.")
-    elif "search result" in p["verified"] or "uncertain" in p["venue"]:
+    elif venue_unsure(p):
         notes.append("Unverified venue.")
     return "".join(f'<p class="warn">{e(n)}</p>' for n in notes)
 
@@ -142,7 +272,7 @@ def closest_table(papers: list[dict]) -> str:
     heads = ["Paper", "Authors", "Venue", "What it does", "How this project differs"]
     rows = []
     for p in papers:
-        cells = [link(p), authors(p), e(p["venue"]), e(first_sentence(p["summary"])), e(clean(p["relevance"]))]
+        cells = [link(p) + cite(p), authors(p), e(p["venue"]), e(first_sentence(p["summary"])), e(clean(p["relevance"]))]
         tds = "".join(f'<td data-l="{h}">{c}</td>' for h, c in zip(heads, cells))
         rows.append(f"<tr>{tds}</tr>")
     th = "".join(f'<th scope="col">{h}</th>' for h in heads)
@@ -160,7 +290,7 @@ def card(p: dict) -> str:
         f"<h4>{link(p)}{mark}</h4>"
         f'<p class="meta">{authors(p)}. <span class="nw">{e(p["venue"])}</span>, {e(p["year"])}.</p>'
         f'<p>{e(p["summary"])}</p><p class="rel"><strong>Relevance:</strong> {e(clean(p["relevance"]))}</p>'
-        f'<ul class="tags" aria-label="Modalities, hand, sim or real">{tags}</ul>{caveats(p)}</article>'
+        f'<ul class="tags" aria-label="Modalities, hand, sim or real">{tags}</ul>{caveats(p)}{cite(p)}</article>'
     )
 
 
@@ -193,8 +323,13 @@ def all_papers(cats: list[dict], papers: list[dict]) -> str:
         '<div class="ctl"><label for="q" class="key">Filter</label>'
         '<input id="q" type="search" placeholder="Title, author or summary words" autocomplete="off">'
         '<label class="tog" for="only"><input id="only" type="checkbox"> Closest only</label>'
-        '<button id="reset" type="button" class="rst">Reset</button>'
-        '<span id="cnt" class="count" role="status" aria-live="polite"></span></div>'
+        '<button id="reset" type="button" class="btn">Reset</button>'
+        '<span id="cnt" class="count" role="status" aria-live="polite"></span>'
+        '<button id="allref" type="button" class="btn">Copy all visible references</button>'
+        '<button id="allbib" type="button" class="btn">Copy visible as BibTeX</button></div>'
+        '<div id="manual" class="manual" hidden><label for="mt">Copying was blocked: the text below is selected, '
+        'press Ctrl+C (Cmd+C on a Mac).</label><textarea id="mt" readonly rows="8"></textarea>'
+        '<button id="mclose" type="button" class="btn">Close</button></div>'
     )
     key = (
         '<p class="key">Bars: papers per category<i style="background:var(--ink)"></i>all'
@@ -210,8 +345,7 @@ def method(d: dict) -> str:
     """How the list was made, with counts derived from the `verified` field."""
     papers = d["papers"]
     snippet = sum("snippet" in p["verified"] for p in papers)
-    venue = sum("snippet" not in p["verified"] and ("search result" in p["verified"] or "uncertain" in p["venue"])
-                for p in papers)
+    venue = sum("snippet" not in p["verified"] and venue_unsure(p) for p in papers)
     return (
         f"<p>Papers were found by literature search and each entry was checked against its arXiv abstract page or the "
         f"publisher's page on {e(d['generated'])}. Summaries paraphrase the abstracts; the relevance lines are this "
@@ -223,7 +357,9 @@ def method(d: dict) -> str:
 
 def page(d: dict) -> str:
     """The whole HTML document."""
-    papers, cats = d["papers"], d["categories"]
+    seen: set[str] = set()
+    papers = [{**p, "_ref": reference(p), "_bib": bibtex(p, bib_key(p, seen))} for p in d["papers"]]
+    cats = d["categories"]
     gaps = "".join(f"<li>{e(g)}</li>" for g in d["gaps"])
     return f"""<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -231,17 +367,23 @@ def page(d: dict) -> str:
 <header class="band"><h1>Related work: finding a shape-specified target by touch</h1>
 <p class="lead">{len(papers)} papers on tactile-only search, touch-to-shape matching, active exploration, dexterous RL
 and their neighbours, checked on {e(d['generated'])}.</p>
+<p class="lead">References use a short IEEE-like form, <code>First Author et al., "Title," Venue Year.</code>
+(preprints: <code>arXiv preprint arXiv:ID, Year</code>); BibTeX entries list the authors given here, then "others".</p>
 <nav aria-label="Sections"><a href="#closest">Closest prior work</a><a href="#open">What is left open</a>
 <a href="#papers">All papers</a><a href="#method">How this list was made</a></nav></header>
 <main>
 <section class="band" id="closest" aria-labelledby="h-closest"><h2 id="h-closest">Closest prior work</h2>
 <p class="blurb">{sum(p['closest'] for p in papers)} systems that come nearest to this project: finding a target given
-as a 3D shape among distractors, by touch alone, and pulling it out.</p>{closest_table([p for p in papers if p['closest']])}</section>
+as a 3D shape among distractors, by touch alone, and pulling it out.</p>
+{closest_table([p for p in papers if p['closest']])}</section>
 <section class="band" id="open" aria-labelledby="h-open"><h2 id="h-open">What the literature leaves open</h2>
 <ul class="gaps">{gaps}</ul></section>
-<section class="band" id="papers" aria-labelledby="h-papers"><h2 id="h-papers">All papers</h2>{all_papers(cats, papers)}</section>
-<section class="band" id="method" aria-labelledby="h-method"><h2 id="h-method">How this list was made</h2>{method(d)}</section>
-</main><script>{JS}</script></body></html>
+<section class="band" id="papers" aria-labelledby="h-papers"><h2 id="h-papers">All papers</h2>
+{all_papers(cats, papers)}</section>
+<section class="band" id="method" aria-labelledby="h-method"><h2 id="h-method">How this list was made</h2>
+{method(d)}</section>
+</main><div id="live" role="status" aria-live="polite"></div>
+<script>{JS}</script><script>{JS_COPY}</script></body></html>
 """
 
 
