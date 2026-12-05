@@ -18,43 +18,55 @@ _Updated after every change or finished experiment. Last update: 2026-12-05._
 
 ### Previous work done
 
-- **What:** v17 `find_direct` prepared, the "no matcher" ablation of v15: a policy option `policy=direct`
-  (`configs/policy/direct.yaml`, `ActorCritic(direct=True)`) whose actor and critic read the frozen target encoder's
-  shape code z_target (128 values, detached, own LayerNorm `norm_target`) in place of the matcher's z_diff and
-  confidence; widened from v12's blind actor with zero columns, as in v15. `configs/experiment/find_direct.yaml` is
-  v15's config with only `policy=direct` (resolved configs differ in `policy.direct`, name, version, description).
-  The matcher still runs, for the confidence metrics only (as in v16). z_target is carried by the `Percept` and stored
-  per step in the rollout, so the PPO update rebuilds the same actor input.
-- **Why:** v15 vs v16 showed that target information is needed; v17 asks whether the matcher is, or whether the
-  actor learns the comparison itself from the target's code and z_touch.
-- **Results** (measured, server CPU): 52 tests pass (`test_networks.py`, `test_find_presets`, find-eval /
-  clips / failures tables). From the same v14-like checkpoint, the v17 actor's step-0 actions and values equal the
-  blind actor's (and v15's) for random inputs; no policy-loss gradient reaches the target encoder or the matcher; in
-  the find stage only the policy changes. A CPU smoke run from the real v14 checkpoint (8 worlds, 4 PPO iterations)
-  logged the task metrics (`rollout/*`, `heldout/*`, `conf/*`, `loss/policy`), wrote the three-view video
-  (overview, side, hand), and `scripts/evaluate.py --find-eval` (with clips) and `--failures` ran on it; all of it was
-  then deleted. Server quirk: under `MUJOCO_GL=osmesa`, importing triton (torch's Adam imports torch._dynamo) after
-  the first render segfaults; CPU runs there import `torch._dynamo` first.
+- **What:** v18 `find_scene_set` prepared: target finding where the robot is given the point clouds of every object on
+  the table and the actor reads how well the touch fits the target relative to the others. A policy option
+  `policy=scene_set` (`configs/policy/scene_set.yaml`, `ActorCritic(scene_set=True)`, candidate logic in
+  `tacfind/networks/scene_set.py`): each step the frozen v14 matcher's confidence head runs on the same touch tokens
+  against every other scene object (and the target's own cloud, also when it is absent from the table), batched over
+  worlds x 8 slots in one call; the library codes are encoded once per rollout. Actor and critic input = v15's
+  [o_t, LN(z_touch), LN(z_diff), b_target] plus 4 detached statistics: p_target (softmax over the candidates' logits /
+  `scene_temp` = 1), margin b_target - max_other, max_other, and the margin of cos(e_touch, z_k); with no other
+  candidate margin = b_target, p_target = 1. Zero columns widen v12's actor as in v15. `configs/experiment/
+  find_scene_set.yaml` = v15 + `policy=scene_set` (resolved configs differ only in `policy.scene_set`,
+  `policy.scene_temp`, name, version, description). The statistics are stored per rollout step for the PPO update.
+  New metrics: `rel/p_target_hold_{target,distractor}`, `rel/margin_hold_{target,distractor}` (per step while
+  carrying the target / a distractor) and `rel/top1_hold` (candidate argmax = the held object); the training video
+  caption shows p_target and the margin; find-eval clips (badge "v18 scene set") show b_k per scene object.
+- **Why:** v15's main decision failure is judging one object at a time against an absolute confidence, while ranking
+  a touch among the scene objects is right 0.90 / 0.80 of the time (training / zero-shot objects). v18 is an
+  upper-bound setting (the scene's shapes are known); a catalogue variant is future work.
+- **Results** (measured, server CPU): 68 tests pass (`test_networks.py`, `test_find_clips.py`, `test_find_eval.py`,
+  `test_failures.py`, `test_collect.py`, `test_find_presets`): statistics on hand-made cases (masking, one candidate,
+  target absent, slot order), batched logits = one-by-one, step-0 actions and values equal the blind actor's, no
+  policy-loss gradient into perception, and the PPO update rebuilds the rollout's actor input and log-probabilities
+  from the stored statistics. A CPU smoke from the real v14 checkpoint (8 worlds, 4 iterations) logged `rel/*`
+  (and `heldout/rel_*`), wrote the three-view video with p_target and margin in the caption, and `--find-eval` with
+  clips and `--failures` ran; all deleted. Network cost per step (perceive + act, 1024 windows, CPU): 940 ms vs v15's
+  115 ms (8.2x); a CPU iteration (physics-bound) took the same time as v15's.
 
 ### Ongoing
 
-- **What:** v17 is prepared and not started; it waits for the user's approval and free GPUs (planned like v15:
-  2 GPUs x 4096 worlds, 1145 iterations = 300 M env steps).
-- **Why:** to tell whether v15's frozen matcher is needed for target finding.
-- **Predicted outcomes (predictions):** v17 lands between v16 and v15: better than chance (pick precision above
-  0.33, success above v16's 0.31) because it can learn a comparison, below v15 (success 0.69, pick precision 0.90)
-  because it must learn that comparison from the sparse task reward alone.
+- **What:** v18 is prepared, to be launched when two of GPUs 0-3 are free (approved by the user; like v15: 2 GPUs x
+  4096 worlds, 1145 iterations = 300 M env steps). v17 is prepared and waits for the user's approval.
+- **Why:** v18 tests whether a scene-relative comparison fixes v15's wrong picks and missed rejections; v17 whether
+  v15's matcher is needed at all.
+- **Predicted outcomes (predictions):** v18: pick precision and correct rejection rise clearly above v15 (0.88 / 0.77
+  pick precision in the find evaluation, training / zero-shot objects); success rises less, because 12 % of episodes never reach the
+  target. Rollout throughput on the GPU drops somewhat (the 8 extra confidence passes; v15's rollout is
+  physics-bound). v17 lands between v16 and v15.
 
 ### Future works
 
 | Step | What | Waits for |
 |---|---|---|
+| v18 run | `+experiment=find_scene_set` on 2 of GPUs 0-3 | two free GPUs |
+| v17 run | `+experiment=find_direct` on 2 GPUs (the no-matcher ablation) | the user's approval, free GPUs |
+| Catalogue variant | v18 with candidates = the whole object library instead of the scene's objects | v18's result |
 | v10 / v8 / v7 milestones | `python scripts/milestone.py v10` (v8, v7) `--ssh ... --scp ...` | the runs |
 | v7 ablations | One switch off per run (`policy.<switch>=false`) | v7's result |
-| v17 run | `+experiment=find_direct` on 2 GPUs (the no-matcher ablation) | the user's approval, free GPUs |
-| Memory | The actor forgets an object after the 1.5 s touch window; a recurrent or memory input | v15's result |
+| Memory | The actor forgets an object after the 1.5 s touch window; a recurrent or memory input | a decision |
 | Target-absent training | Mix `env.target_absent` scenes into training (reward a no-pick there) | a decision |
-| Longer confidence window | Label and input over more than 1.5 s, so confidence can approach 1 in a hold | v15's result |
+| Longer confidence window | Label and input over more than 1.5 s, so confidence can approach 1 in a hold | a decision |
 | Physical grasps | Pad forces far above the 30 N sensor range: `w_overforce` / `pad_force_max` | a decision |
 | Physics speed-up | Sweep-and-prune broadphase, larger timestep | a decision |
 
@@ -67,6 +79,7 @@ page's Reports tab.
 <!-- runs:begin (generated from docs/report/runs.yaml) -->
 | Version | Name | Date | Reward | Physics | Env steps | Status | Outcome |
 |---|---|---|---|---|---|---|---|
+| v18 | find, scene set | 2026-12-05 |  |  | n/a | planned |  |
 | v17 | find, no matcher | 2026-12-05 |  |  | n/a | planned |  |
 | v16 | find, blind control | 2026-12-04 | new_point, new_object, lift, overforce, target_success, wrong_pick, carry_distractor | contacts stiff; arm force limit 40.0 N; staggered starts yes | 300.2 M | done | Finished 300 M env steps (2 H100). Success 0.31, wrong pick 0.65, timeout 0.04; pick precision 0.33 = chance. Zero-shot: success 0.33, pick precision 0.34. Unchanged from step 0: the blind actor cannot pick the target. |
 | v15 | find, with perception | 2026-12-04 | new_point, new_object, lift, overforce, target_success, wrong_pick, carry_distractor | contacts stiff; arm force limit 40.0 N; staggered starts yes | 300.2 M | done | Finished 300 M env steps (2 H100). Success (target held) 0.69, wrong pick 0.08, timeout 0.22; pick precision 0.90 (chance 0.33); target touched in 0.81 of episodes; time to success 8.0 s. Zero-shot objects: success 0.57, wrong pick 0.17, pick precision 0.78. Flat from about 100 M steps. |
