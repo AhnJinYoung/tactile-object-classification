@@ -174,3 +174,32 @@ def relative_stat(rec: dict, cond: str) -> np.ndarray:
     other[rows, slot] = 0.0
     rel = ep["conf_end"] - other.max(1)
     return np.where(ep["picked_slot"] >= 0, rel + 0.5, np.nan)
+
+
+def ece(x: np.ndarray, y: np.ndarray, bins: int = 10) -> float:
+    """Expected calibration error of confidences x (n,) for binary labels y (n,)."""
+    b = np.minimum((x * bins).astype(int), bins - 1)
+    n = np.bincount(b, minlength=bins)
+    gap = np.abs(np.bincount(b, x, minlength=bins) - np.bincount(b, y, minlength=bins))
+    return float(gap.sum() / max(n.sum(), 1))
+
+
+def transfer(rec_tr: dict, rec_te: dict, stat: str = "conf_end") -> dict:
+    """Does a gate tuned on the training objects carry over to the zero-shot objects? Platt scaling of the max
+    confidence over a carry fitted on the training carries and the zero-shot calibration error before / after it; the
+    training sweet-spot tau applied to the zero-shot curve vs the zero-shot optimum (offline, both modes)."""
+    def xy(rec: dict) -> tuple[np.ndarray, np.ndarray]:
+        g = carry_groups(rec)
+        return (np.concatenate([v["conf_max"] for v in g.values()]),
+                np.concatenate([np.full(len(v["conf_max"]), k.startswith("target")) for k, v in g.items()]))
+    (x_tr, y_tr), (x_te, y_te) = xy(rec_tr), xy(rec_te)
+    ab = platt(x_tr, y_tr.astype(float))
+    out = {"platt_ab": ab, "ece_zero_shot_raw": ece(x_te, y_te), "ece_zero_shot_platt": ece(calibrated(x_te, ab), y_te),
+           "ece_train_raw": ece(x_tr, y_tr), "ece_train_platt": ece(calibrated(x_tr, ab), y_tr)}
+    c_tr, c_te = sweep(rec_tr, stat), sweep(rec_te, stat)
+    for m in c_tr:
+        i = operating_points(c_tr[m])["sweet"]["tau"]
+        k = int(round(i * 100))
+        out[m] = {"train_tau": i, "at_train_tau": {kk: float(v[k]) for kk, v in c_te[m].items()},
+                  "zero_shot_sweet": operating_points(c_te[m])["sweet"]}
+    return out

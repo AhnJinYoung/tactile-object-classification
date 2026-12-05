@@ -167,6 +167,7 @@ def main() -> None:
     for split in SPLITS:
         res[split], data[split] = pairs_part(args.conf_dir, args.fail_dir, split)
         res[split]["gate"] = gate_part(args.fail_dir, args.gate, split, data[split])
+    res["gate_transfer"] = gr.transfer(*(load(args.fail_dir / f"failures_{s}.npz") for s in ("train", "heldout")))
     (args.out / "confusability.json").write_text(json.dumps(res, indent=1, default=float))
     figures(res, data, args.out)
 
