@@ -5,9 +5,13 @@ distances of their surface clouds, as given, after the best rigid alignment (a c
 `rotations()` on a subsample, then ICP on the full clouds) and after scaling both to unit RMS radius (shape only).
 Two clouds per object: the target encoder's 512-point cloud of the visual scan, and the "felt" cloud sampled from the
 CoACD collision hulls the fingertips actually touch in the simulation (the union's surface: hull points inside another
-hull are dropped). Pure torch on the CPU; library-sized (56 objects, 1540 pairs).
+hull are dropped), denser than the scan cloud so that the Chamfer sampling floor (`felt_floor`: two independent
+samples of the same surface) stays well below the distances that matter. Pure torch on the CPU; library-sized
+(56 objects, 1540 pairs). Recompute the geometry of an existing library.npz: python -m tacfind.diagnostics.confuse_shapes
+<confusability dir>
 """
 
+import sys
 from pathlib import Path
 
 import mujoco
@@ -114,7 +118,7 @@ def icp(src: Tensor, dst: Tensor, rot: Tensor, iters: int = 20) -> Tensor:
     return chamfer(src @ r.transpose(1, 2) + t, dst)
 
 
-def aligned_chamfer(clouds: Tensor, sub: int = 128, top: int = 3, chunk: int = 64) -> Tensor:
+def aligned_chamfer(clouds: Tensor, sub: int = 128, top: int = 3, chunk: int = 16) -> Tensor:
     """(L, L) Chamfer distance after the best rigid alignment of every pair (symmetric; diagonal 0).
 
     Args:
@@ -145,15 +149,15 @@ def pair_geometry(cloud: Tensor) -> dict[str, Tensor]:
                            "chamfer_shape": aligned_chamfer(c / rms[:, None, None])}
 
 
-def library_geometry(root: Path, visual: np.ndarray, n: int = 512, seed: int = 0) -> dict[str, np.ndarray]:
+def library_geometry(root: Path, visual: np.ndarray, n: int = 2048, seed: int = 0) -> dict[str, np.ndarray]:
     """Geometry of the whole YCB library (order of `ycb.OBJECTS`).
 
     Args:
         root: fetched assets (third_party). visual: (L, P, >=3) the target encoder's clouds (m).
     Returns:
-        numpy arrays: mesh volume (L,) m^3, the felt clouds (L, n, 3), `pair_geometry` of the visual clouds
-        ("vis_*") and of the felt clouds ("felt_*"), and felt_vs_visual (L,) Chamfer between an object's felt and
-        visual cloud (m).
+        numpy arrays: mesh volume (L,) m^3, the first 512 felt points (L, 512, 3), `pair_geometry` of the visual
+        clouds ("vis_*") and of the n-point felt clouds ("felt_*"), felt_vs_visual (L,) Chamfer between an object's
+        felt and visual cloud (m), felt_floor (L,) Chamfer between two independent felt samples of one object (m).
     """
     rng = np.random.default_rng(seed)
     names = list(ycb.OBJECTS)
@@ -161,6 +165,14 @@ def library_geometry(root: Path, visual: np.ndarray, n: int = 512, seed: int = 0
     vis = torch.as_tensor(visual[..., :3]).float()
     out = {f"vis_{k}": v for k, v in pair_geometry(vis).items()}
     out |= {f"felt_{k}": v for k, v in pair_geometry(felt).items()}
-    out |= {"felt_vs_visual": chamfer(felt, vis), "felt_cloud": felt,
+    again = torch.tensor(np.stack([felt_cloud(root, k, n, rng) for k in names]))
+    out |= {"felt_vs_visual": chamfer(felt, vis), "felt_floor": chamfer(felt, again), "felt_cloud": felt[:, :512],
             "volume": torch.tensor([ycb.load_mesh(root, k)[2] for k in names])}
     return {k: v.numpy() for k, v in out.items()}
+
+
+if __name__ == "__main__":
+    path = Path(sys.argv[1]) / "library.npz"
+    lib = dict(np.load(path))
+    lib |= library_geometry(Path(__file__).resolve().parents[2] / "third_party", lib["cloud"])
+    np.savez_compressed(path, **lib)
