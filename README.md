@@ -50,10 +50,10 @@ _Updated after every change or finished experiment. Last update: 2026-12-05._
   4096 worlds, 1145 iterations = 300 M env steps). v17 is prepared and waits for the user's approval.
 - **Why:** v18 tests whether a scene-relative comparison fixes v15's wrong picks and missed rejections; v17 whether
   v15's matcher is needed at all.
-- **Predicted outcomes (predictions):** v18: pick precision and correct rejection rise clearly above v15 (0.88 / 0.77
-  pick precision in the find evaluation, training / zero-shot objects); success rises less, because 12 % of episodes never reach the
-  target. Rollout throughput on the GPU drops somewhat (the 8 extra confidence passes; v15's rollout is
-  physics-bound). v17 lands between v16 and v15.
+- **Predicted outcomes (predictions):** v18: pick precision and correct rejection rise clearly above v15 (pick
+  precision 0.88 / 0.77 in the find evaluation, training / zero-shot objects); success rises less, because 12 % of
+  episodes never reach the target. Rollout throughput on the GPU drops somewhat (the 8 extra confidence passes;
+  v15's rollout is physics-bound). v17 lands between v16 and v15.
 
 ### Future works
 
