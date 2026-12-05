@@ -83,8 +83,10 @@ def main() -> None:
                     help="probe: further run directories with the same frozen touch encoder and actor")
     ap.add_argument("--confusability", type=Path, help="output directory of the confusability data (needs --run)")
     ap.add_argument("--pick-gate", type=Path, help="output directory of the pick-gate evaluation (needs --run)")
-    ap.add_argument("--gate-taus", default="0", help="pick gate: comma-separated thresholds")
-    ap.add_argument("--gate-stat", choices=["now", "mean"], default="now", help="pick gate: confidence statistic")
+    ap.add_argument("--gate-taus", default="off", help="pick gate: comma-separated thresholds (off = no gate)")
+    ap.add_argument("--gate-stat", choices=["now", "mean", "margin"], default="now", help="pick gate: statistic")
+    ap.add_argument("--gate-scene", action="store_true", help="pick gate: record the matcher's confidence for every "
+                    "split object per carry (needed by --gate-stat margin)")
     ap.add_argument("--confuse-iters", type=int, default=150, help="confusability: most rollouts of T steps")
     ap.add_argument("--samples", type=int, default=300_000, help="probe / confusability: contact steps to collect")
     ap.add_argument("--probe-stride", type=int, default=4, help="probe / confusability: steps between collected steps")
@@ -137,7 +139,8 @@ def main() -> None:
         from tacfind.diagnostics.pick_gate import gate_eval
         set_title(f"gate_{source}")
         gate_eval(cfg, args.pick_gate, "heldout" if args.split == "test" else "train",
-                  [float(t) for t in args.gate_taus.split(",")], args.gate_stat, args.find_episodes)
+                  [None if t == "off" else float(t) for t in args.gate_taus.split(",")], args.gate_stat,
+                  args.find_episodes, args.gate_scene or args.gate_stat == "margin")
         return
     if args.confusability:
         from tacfind.diagnostics.confusability import run

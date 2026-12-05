@@ -106,8 +106,9 @@ def gate_part(fail_dir: Path, gate_dir: Path | None, split: str, sd: dict) -> di
     res = {"dist": gr.distributions(g, ["conf0", "conf1", "conf_max"]), "reliability": gr.reliability(g, "conf_max"),
            "after_release": {k: v.tolist() for k, v in gr.after_release(rec).items()}, "sweeps": {}}
     sources = {"conf_end": rec, "conf_max": rec, "conf1": rec}
-    zero = gate_dir / f"gate_{split}_0.npz" if gate_dir else None
-    if zero and zero.exists():
+    zero = next((gate_dir / f for f in (f"gate_{split}_now_0.npz", f"gate_{split}_0.npz")
+                 if (gate_dir / f).exists()), None) if gate_dir else None
+    if zero:
         rec0 = load(zero)
         g0 = gr.carry_groups(rec0)
         res["dist_gate0"] = gr.distributions(g0, ["conf_end", "conf_mean", "conf_last1"])
@@ -122,8 +123,10 @@ def gate_part(fail_dir: Path, gate_dir: Path | None, split: str, sd: dict) -> di
     rel = gr.sweep(rec, "rel", s_p=gr.relative_stat(rec, "present"), s_a=gr.relative_stat(rec, "absent"))
     res["relative"] = {m: gr.operating_points(c) for m, c in rel.items()}
     res["size_matched_conf"] = size_matched_conf(rec, sd)
-    if gate_dir and (gate_dir / f"gate_{split}.json").exists():
-        res["closed_loop"] = json.loads((gate_dir / f"gate_{split}.json").read_text())
+    for name, f in (("closed_loop", f"gate_{split}_now.json"), ("closed_loop", f"gate_{split}.json"),
+                    ("closed_loop_margin", f"gate_{split}_margin_scene.json")):
+        if gate_dir and (gate_dir / f).exists() and name not in res:
+            res[name] = json.loads((gate_dir / f).read_text())
     return res
 
 
