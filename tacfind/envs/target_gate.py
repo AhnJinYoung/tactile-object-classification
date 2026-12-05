@@ -50,7 +50,8 @@ class TargetGate:
             reward terms "r/target_success", "r/wrong_pick", "r/carry_distractor" (N,) each; logged fields: "ep/..."
             per finished episode ("distractors_released": distractors touched but never lifted in the episode),
             "c/..." event counts, "m/carry_distractor_frac" per step, "f/..." (N,) bool per-step flags for the
-            confidence metrics (trainer), "slot_up" (N, K) the carried objects (evaluation, `train/find_eval.py`).
+            confidence and scene metrics (trainer), "slot_up" (N, K) the carried objects (evaluation,
+            `train/find_eval.py`).
         """
         env, tgt = self.env, self.is_target()
         valid = env.slot_valid
@@ -69,7 +70,8 @@ class TargetGate:
                   "c/lift_start": start.any(1).float(), "c/lift_start_target": (start & tgt).any(1).float(),
                   "m/carry_distractor_frac": carry_d.float()}
         flags = {"f/touch_target": (on & tgt).any(1), "f/touch_distractor": (on & ~tgt).any(1),
-                 "f/lift_target": (start & tgt).any(1), "f/lift_distractor": (start & ~tgt).any(1), "slot_up": up}
+                 "f/lift_target": (start & tgt).any(1), "f/lift_distractor": (start & ~tgt).any(1),
+                 "f/hold_target": (up & tgt).any(1), "f/hold_distractor": (up & ~tgt).any(1), "slot_up": up}
         terms = {"r/target_success": self.c.success * success.float(),
                  "r/wrong_pick": self.c.wrong_pick * wrong.float(),
                  "r/carry_distractor": self.c.w_carry_distractor * carry_d.float()}

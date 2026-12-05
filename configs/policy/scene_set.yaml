@@ -1,0 +1,13 @@
+# Scene-set actor-critic (v18): the sighted inputs (o_t, z_touch, z_diff, confidence) plus 4 scene statistics of the
+# target against the other objects on the table (`tacfind/networks/scene_set.py`): p_target (softmax over the
+# candidates' confidence logits / scene_temp), margin and max_other (b_target - max b_k, max b_k over the others) and
+# the margin of cos(e_touch, z_k). The frozen matcher is run on the same touch against every candidate. A blind
+# policy's weights load with zero columns for all target-side inputs (`from_blind`, set by the experiment).
+_target_: tacfind.networks.policy.ActorCritic
+dim: ${dim}
+hidden: ${policy_hidden}
+init_log_std: -1.0
+blind: false
+split_norm: true
+scene_set: true
+scene_temp: 1.0   # softmax temperature of p_target over the candidates' logits

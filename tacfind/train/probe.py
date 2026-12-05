@@ -6,7 +6,8 @@ library for the duration of `run`): the stage's actor drives the zero-shot world
 window of the last rollout is scored without gradients against the zero-shot library (retrieval among the scene's
 objects and among the 16 zero-shot objects, confidence loss and AUROC, data coverage). Nothing is trained on it.
 In a target-finding PPO stage (`trainer.find`) the probe instead reports the task's rates over its `iters` rollouts
-(`logger.rates`: success, wrong pick, timeout, pick precision, confidence at the events) as `heldout/...`.
+(`logger.rates`: success, wrong pick, timeout, pick precision, confidence at the events, scene statistics) as
+`heldout/...`.
 """
 
 from contextlib import contextmanager
@@ -93,6 +94,6 @@ class HeldoutProbe:
         with self.lent(tr):
             sums = [tr.collect(act, it) for _ in range(self.iters)]
         total = {k: sum(s[k] for s in sums) for k in sums[0]}
-        prefix = {"rollout": "", "conf": "conf_", "reward": "reward_"}
+        prefix = {"rollout": "", "conf": "conf_", "reward": "reward_", "rel": "rel_"}
         return {f"heldout/{prefix[k.split('/')[0]]}{k.split('/', 1)[1]}": v for k, v in rates(total).items()
                 if k.split("/")[0] in prefix}

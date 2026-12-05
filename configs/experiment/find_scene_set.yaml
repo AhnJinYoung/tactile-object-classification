@@ -1,0 +1,22 @@
+# @package _global_
+# v18, target finding against the scene's shapes: v15 (find_perception) with the point clouds of ALL objects on the
+# table given, and the question changed from "is this the target?" to "which of these shapes does this feel most
+# like?". Each step the frozen v14 matcher compares the touch with every candidate (the objects on the table, plus the
+# target's own cloud when it is not on the table), batched; the actor and critic read v15's inputs plus 4 detached
+# scene statistics of the target (p_target, margin, max_other, cosine margin; policy=scene_set). Their first-layer
+# columns start at zero (like z_diff and the confidence), so at step 0 the actor acts exactly as v12. Identical to v15
+# otherwise (weights, frozen perception, reward, scenes, episode length, budget, seed, floor_log_std).
+# What it can show: how much of v15's wrong picks and missed rejections come from judging one object at a time
+# against an absolute confidence, when the comparison among the scene's objects is handed to the actor.
+# What it cannot: it is an upper-bound setting - the robot is told the shapes of everything on the table (a set
+# without positions, but exactly the right set), which a real deployment would not know; the catalogue variant
+# (candidates = the whole object library) is future work. Perception stays frozen; the statistics are only as good
+# as v14's matcher (scene top-1 0.90 / 0.80, training / zero-shot objects).
+defaults:
+  - find_blind
+  - override /policy: scene_set
+  - _self_
+name: find_scene_set
+version: v18
+description: v18 target finding against the scene's shapes - v15 plus the target's confidence relative to every object on the table (frozen v14 matcher per candidate).
+policy: {from_blind: true}

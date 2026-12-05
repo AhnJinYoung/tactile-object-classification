@@ -9,6 +9,8 @@ from omegaconf import OmegaConf
 from tacfind.networks.model import TacFind
 from tacfind.networks.matcher import PointTokenizer
 from tacfind.networks.point_transformer import VectorAttention, farthest_point_sample, gather, knn
+from tacfind.networks.scene_set import Candidates, candidate_logits, scene_stats, scene_top1
+from tacfind.networks.target_encoder import TargetCode
 from tacfind.spec import EnvSpec
 from tacfind.train.losses import confidence_loss, contrastive_loss, uniformity_loss
 
@@ -320,6 +322,99 @@ def test_direct_policy_from_blind_reads_only_the_detached_shape_code():
     (dist.mean.sum() + value.sum()).backward()
     assert all((p.grad is not None) == n.startswith("policy.") for n, p in direct.named_parameters()
                if n != "policy.log_std")
+
+
+def _scene_code(n_lib=5, dim=4):
+    """A hand-made library code: only z matters to `scene_stats` (tokens are unused there)."""
+    z = torch.eye(n_lib, dim) if n_lib <= dim else torch.randn(n_lib, dim)
+    return TargetCode(torch.zeros(n_lib, 2, dim), torch.zeros(n_lib, 2, 3), z)
+
+
+def test_scene_stats_hand_made_cases():
+    """`scene_stats` by hand: the target's own slot and empty slots are not "others"; one candidate only gives
+    margin = b_target, max_other = 0, p_target = 1; a target that is not on the table is still the reference; the
+    statistics and the argmax do not depend on the order of the candidates."""
+    code, logit = _scene_code(), lambda b: torch.logit(torch.tensor(b))
+    e = torch.tensor([[1.0, 0.0, 0.0, 0.0]] * 4)  # e_touch along object 0's code
+    # world 0: target 0 at slot 1, others 2 and 3, one empty slot; world 1: target 0 alone (single candidate);
+    # world 2: target 4 not on the table (absent), objects 0 and 1; world 3: world 0 with its slots permuted
+    scene = torch.tensor([[2, 0, -1, 3], [-1, 0, -1, -1], [0, -1, 1, -1], [3, -1, 0, 2]])
+    target = torch.tensor([0, 0, 4, 0])
+    cand = Candidates(code, scene, target)
+    assert cand.others.tolist() == [[True, False, False, True], [False] * 4, [True, False, True, False],
+                                    [True, False, False, True]]
+    b = torch.tensor([[0.3, 0.9, 0.5, 0.6], [0.5, 0.9, 0.5, 0.5], [0.8, 0.5, 0.4, 0.5], [0.6, 0.5, 0.9, 0.3]])
+    cand_logit = logit(b).masked_fill(~cand.others, float("-inf"))
+    conf = logit([0.7, 0.7, 0.2, 0.7])
+    rel = scene_stats(conf, cand_logit, e, cand)
+    lt = lambda x: torch.logit(torch.tensor(x)).item()  # noqa: E731
+    p0 = torch.softmax(torch.tensor([lt(0.7), lt(0.3), lt(0.6)]), 0)[0]
+    p2 = torch.softmax(torch.tensor([lt(0.2), lt(0.8), lt(0.4)]), 0)[0]
+    want = torch.tensor([[p0, 0.7 - 0.6, 0.6, 1.0 - 0.0], [1.0, 0.7, 0.0, 1.0],
+                         [p2, 0.2 - 0.8, 0.8, 0.0 - 1.0], [p0, 0.7 - 0.6, 0.6, 1.0 - 0.0]])
+    assert torch.allclose(rel, want, atol=1e-5), rel
+    assert torch.allclose(rel[3], rel[0]) and torch.isfinite(rel).all()
+    assert scene_top1(conf, cand_logit, cand).tolist() == [0, 0, 0, 0]  # world 2: object 0 (b 0.8) beats target 4
+    hot = scene_stats(conf, cand_logit, e, cand, temp=0.1)[:, 0]
+    assert hot[0] > rel[0, 0] and hot[2] < rel[2, 0] and hot[1] == 1.0  # temperature sharpens p_target
+
+
+def test_candidate_logits_batched_equals_one_by_one():
+    """The candidates' logits from one batched call equal the matcher's confidence head run per object, and follow
+    the order of the scene slots (permutation invariance of the statistics then follows from the hand-made test)."""
+    model, x = make_model(matcher="latent"), make_inputs(3)
+    with torch.no_grad():
+        code = model.encode_target(torch.cat([x["cloud"], x["cloud"][:2]]))  # 5 library objects
+        z = model.touch_encoder(x["obs_hist"], x["hist_mask"])
+        tokens, mask, _, _ = model.matcher.embed(z, x["touch_pts"], x["touch_mask"])
+        cand = Candidates(code, torch.tensor([[1, 2, -1], [4, 0, 3], [0, -1, -1]]), torch.tensor([0, 1, 0]))
+        got = candidate_logits(model.matcher.confidence, tokens, mask, cand)
+        for i, j in cand.others.nonzero().tolist():
+            row = code[cand.scene[i:i + 1, j]]
+            assert torch.allclose(got[i, j], model.matcher.confidence(row, tokens[i:i + 1], mask[i:i + 1])[1][0],
+                                  atol=1e-5)
+        assert torch.isinf(got[~cand.others]).all()
+        perm = torch.tensor([2, 0, 1])
+        moved = candidate_logits(model.matcher.confidence, tokens, mask,
+                                 Candidates(code, cand.scene[:, perm], cand.target))
+        assert torch.allclose(moved, got[:, perm], atol=1e-5)
+
+
+def test_scene_set_policy_from_blind_acts_as_blind_and_sends_no_gradient_to_perception():
+    """`policy=scene_set` (v18): widened from a blind policy it acts and values exactly as the blind one for random
+    inputs while it really receives v15's inputs plus the 4 statistics (detached); the policy loss reaches only the
+    policy (no gradient into the target encoder, the matcher or, past z_touch, the touch encoder); the new columns
+    learn."""
+    torch.manual_seed(0)
+    blind_cfg, scene_cfg = make_cfg(matcher="latent"), make_cfg(matcher="latent")
+    blind_cfg.policy.blind = True
+    scene_cfg.policy.merge_with(OmegaConf.load(CONFIGS / "policy" / "scene_set.yaml"))
+    blind, model = TacFind(blind_cfg, SPEC), TacFind(scene_cfg, SPEC)
+    with torch.no_grad():
+        for v in blind.policy.parameters():
+            v.add_(0.05 * torch.randn_like(v))
+    model.load_state_dict(model.policy.widen_blind(blind.state_dict()))
+    assert model.scene_set
+    assert model.policy.actor[0].in_features == blind.policy.actor[0].in_features + blind_cfg.dim + 1 + 4
+    x, priv = make_inputs(4), torch.randn(4, SPEC.priv_dim)
+    code = model.encode_target(torch.cat([x["cloud"], x["cloud"][:2]]))
+    cand = Candidates(code, torch.tensor([[1, 2, -1], [4, 0, 3], [0, -1, -1], [3, 2, 1]]), torch.tensor([0, 1, 0, 3]))
+    args = (x["obs_hist"], x["hist_mask"], x["touch_pts"], x["touch_mask"])
+    p = model.perceive(*args, code[cand.target], cand)
+    seen, real = {}, model.policy.forward
+    model.policy.forward = lambda *a, **k: seen.update(k) or real(*a, **k)
+    d1, v1, _ = model.act(x["obs_hist"], p, priv)
+    d0, v0, _ = blind.act(x["obs_hist"], blind.perceive(*args, None), priv)
+    assert p.rel.shape == (4, 4) and p.rel.requires_grad and not seen["rel"].requires_grad
+    assert torch.equal(seen["rel"], p.rel.detach()) and p.rel.std() > 0
+    assert torch.allclose(d0.mean, d1.mean, atol=1e-6) and torch.allclose(v0, v1, atol=1e-6)
+    (d1.mean.sum() + v1.sum()).backward()
+    assert all(q.grad is None for n, q in model.named_parameters() if n.startswith(("target_encoder.", "matcher.")))
+    cut = SPEC.obs_dim + blind_cfg.dim
+    assert model.policy.actor[0].weight.grad[:, -4:].abs().sum() > 0  # the statistics' columns learn
+    assert model.policy.actor[0].weight.grad[:, cut:].abs().sum() > 0
+    with pytest.raises(AssertionError):
+        model.perceive(*args, code[cand.target])  # a scene-set policy needs its candidates
 
 
 def test_blind_policy_gets_zeros():

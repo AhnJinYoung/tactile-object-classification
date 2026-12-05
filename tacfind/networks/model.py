@@ -2,7 +2,9 @@
 
 touch_encoder(obs_hist) -> z_touch; target_encoder(cloud) -> TargetCode; matcher(z_touch, touch_pts, TargetCode)
 -> z_diff, confidence, e_touch; policy(o_t, z_touch, z_diff, confidence) -> (action distribution, value). A direct
-policy (`policy=direct`) gets the target's shape code z_target in place of (z_diff, confidence).
+policy (`policy=direct`) gets the target's shape code z_target in place of (z_diff, confidence). A scene-set policy
+(`policy=scene_set`) also gets the target's scene-relative statistics: the matcher's confidence head is run on the same
+touch against every other object on the table (`scene_set.py`).
 Each module is built by Hydra from its config group, so swapping an architecture is a config change.
 """
 
@@ -14,6 +16,7 @@ from omegaconf import DictConfig
 from torch import Tensor, nn
 from torch.distributions import Normal
 
+from tacfind.networks.scene_set import Candidates, candidate_logits, scene_stats
 from tacfind.networks.target_encoder import TargetCode
 from tacfind.spec import EnvSpec
 
@@ -29,6 +32,8 @@ class Percept:
         e_touch: (B, dim) contrastive embedding of the touched object.
         est_points: (B, K, 3) estimated contact points (m, centred) or None (only `matcher=latent_head`).
         z_target: (B, dim) the target's shape code (TargetCode.z), or None (no target given).
+        rel: (B, 4) scene statistics of the target (`scene_set.STATS`), or None (not a scene-set policy).
+        cand_logit: (B, S) confidence logit per scene slot (-inf: empty or the target), or None (as rel).
     """
 
     z_touch: Tensor
@@ -37,6 +42,8 @@ class Percept:
     e_touch: Tensor
     est_points: Tensor | None = None
     z_target: Tensor | None = None
+    rel: Tensor | None = None
+    cand_logit: Tensor | None = None
 
     @property
     def conf(self) -> Tensor:
@@ -72,20 +79,34 @@ class TacFind(nn.Module):
         """The policy reads the target's shape code z_target, not the matcher's outputs (`policy=direct`)."""
         return getattr(self.policy, "direct", False)
 
+    @property
+    def scene_set(self) -> bool:
+        """The policy also reads the target's scene-relative statistics (`policy=scene_set`)."""
+        return getattr(self.policy, "scene_set", False)
+
     def perceive(self, obs_hist: Tensor, hist_mask: Tensor, touch_pts: Tensor, touch_mask: Tensor,
-                 target: TargetCode | None) -> Percept:
+                 target: TargetCode | None, cand: Candidates | None = None) -> Percept:
         """Args:
             obs_hist: (B, H, D_o) oldest first. hist_mask: (B, H) bool, True = real step.
             touch_pts: (B, L, 8) contact points. touch_mask: (B, L) bool. target: TargetCode with B rows, or None
             (only when `blind`): the matcher is skipped and z_diff, confidence are zeros. A blind policy given a
             target gets the matcher's outputs for logging only (`act` hides them from it).
+            cand: the scene's candidates (required by, and only used for, a scene-set policy).
         """
         z_touch = self.touch_encoder(obs_hist, hist_mask)
         if target is None:
             assert self.blind, "a sighted policy needs the target"
             zero = torch.zeros_like(z_touch)
             return Percept(z_touch, zero, zero[:, 0], zero)
-        return Percept(z_touch, **self.matcher(z_touch, touch_pts, touch_mask, target), z_target=target.z)
+        if not self.scene_set:
+            return Percept(z_touch, **self.matcher(z_touch, touch_pts, touch_mask, target), z_target=target.z)
+        assert cand is not None, "a scene-set policy needs the scene's candidates"
+        m = self.matcher  # its two stages by hand: the touch tokens are shared by the target and the candidates
+        tokens, mask, e_touch, est_points = m.embed(z_touch, touch_pts, touch_mask)
+        z_diff, conf_logit = m.confidence(target, tokens, mask)
+        cand_logit = candidate_logits(m.confidence, tokens, mask, cand)
+        rel = scene_stats(conf_logit, cand_logit, e_touch, cand, self.policy.scene_temp)
+        return Percept(z_touch, z_diff, conf_logit, e_touch, est_points, target.z, rel, cand_logit)
 
     def act(self, obs_hist: Tensor, percept: Percept, priv: Tensor | None = None, detach_matcher: bool = True,
             apriv: Tensor | None = None, extra: dict | None = None) -> tuple[Normal, Tensor, dict]:
@@ -93,7 +114,7 @@ class TacFind(nn.Module):
 
         Args:
             detach_matcher: stop policy-loss gradients into z_diff / confidence (z_touch keeps its gradient path).
-                A direct policy's z_target is always detached.
+                A direct policy's z_target and a scene-set policy's statistics are always detached.
             apriv: (B, actor_priv_dim) the teacher actor's privileged object input (None: not a teacher).
             extra: further policy inputs (structured policy: mem, mem_valid, grid).
         Returns:
@@ -106,6 +127,8 @@ class TacFind(nn.Module):
             z_diff, conf = percept.z_target.detach(), torch.zeros_like(conf)
         elif detach_matcher:
             z_diff, conf = z_diff.detach(), conf.detach()
+        if self.scene_set:  # the statistics never pass gradients back (like the matcher's outputs by default)
+            extra = (extra or {}) | {"rel": percept.rel.detach()}
         out = self.policy(obs_hist[:, -1], percept.z_touch, z_diff, conf, priv, apriv, **(extra or {}))
         return out if len(out) == 3 else (*out, {})
 

@@ -2,7 +2,8 @@
 display state, the three camera views on top and below them what the networks computed at that moment: the
 confidence over time (carries shaded, lift / release / pick marked), the top 5 of the split's library by cosine of the
 touch embedding e_touch to each object's shape code z_target, the scene objects against the (possibly absent) target,
-and a state strip with the hold timer and z_diff. Settings and, at the end, the outcome are badges in the header.
+and a state strip with the hold timer and z_diff; for a scene-set actor (v18) also each scene object's confidence b_k
+and the target's scene statistics (p_target, margin). Settings and, at the end, the outcome are badges in the header.
 
 Input: the episode dict of `find_clips.episode` (numpy series, one row per frame). Colours: Okabe-Ito (colour-blind
 safe), always with a text label.
@@ -84,6 +85,9 @@ def confidence(d: ImageDraw.ImageDraw, ep: dict, k: int, box: tuple) -> None:
     x0, y0, x1, y1 = box
     d.text((x0 + 14, y0 + 34), f"{ep['conf'][k]:.2f}", font=font(36, True), fill=SKY)
     d.text((x0 + 14, y0 + 80), "confidence\nnow", font=font(13), fill=MUTED)
+    if "rel" in ep:  # scene-set actor: the target against the other candidates
+        p_t, margin = ep["rel"][k, :2]
+        d.text((x0 + 14, y0 + 114), f"p_target {p_t:.2f}\nmargin {margin:+.2f}", font=font(13, True), fill=YELLOW)
     d.rectangle((x0 + 14, y1 - 52, x0 + 26, y1 - 40), fill=(0, 70, 52))
     d.text((x0 + 32, y1 - 54), "held: target", font=font(12), fill=MUTED)
     d.rectangle((x0 + 14, y1 - 34, x0 + 26, y1 - 22), fill=(90, 40, 10))
@@ -145,8 +149,11 @@ def scene(d: ImageDraw.ImageDraw, ep: dict, k: int, box: tuple) -> None:
     x0, y0, x1, y1 = box
     word = "target" if ep["present"] else "absent target"
     panel(d, box, f"Scene objects vs the {word} {name(ep['target_name'])}")
-    cols = (x0 + 14, x0 + 222, x0 + 290, x0 + 340, x0 + 455, x0 + 556)
-    for x, text in zip(cols, ("object", "touched", "lifts", "cos e_touch·z_t", "cos z_obj·z_t", "now")):
+    b = ep.get("b_scene")  # scene-set actor: (S, K) each scene object's confidence b_k
+    cols = (x0 + 14, x0 + 222, x0 + 290, x0 + 340, x0 + 455, x0 + 556) if b is None else (
+        x0 + 14, x0 + 190, x0 + 245, x0 + 285, x0 + 390, x0 + 556, x0 + 480)
+    heads = ("object", "touched", "lifts", "cos e_touch·z_t", "cos z_obj·z_t", "now") + ("b_k now",) * (b is not None)
+    for x, text in zip(cols, heads):
         d.text((x, y0 + 30), text, font=font(12, True), fill=MUTED)
     best = int(np.argmax(ep["shape_scene"]))
     for r, lib in enumerate(ep["scene"]):
@@ -161,6 +168,8 @@ def scene(d: ImageDraw.ImageDraw, ep: dict, k: int, box: tuple) -> None:
         c = ep["touch_cos"][k, r]
         d.text((cols[3] + 24, y), "–" if np.isnan(c) else f"{c:+.2f}", font=f, fill=FG if now else MUTED)
         d.text((cols[4] + 12, y), f"{ep['shape_scene'][r]:+.2f}" + (" max" if r == best else ""), font=f, fill=FG)
+        if b is not None:
+            d.text((cols[6] + 8, y), "–" if np.isnan(b[k, r]) else f"{b[k, r]:.2f}", font=f, fill=FG if now else MUTED)
         status = "carried" if ep["up"][k, r] else "touching" if now else ""
         d.text((cols[5], y), status, font=font(13, True), fill=AMBER if ep["up"][k, r] else YELLOW)
 

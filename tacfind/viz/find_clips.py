@@ -87,7 +87,9 @@ class ClipWriter:
     def __init__(self, tr, names: dict[int, str], label: str, split: str):
         self.env, self.names, self.split = tr.env, names, split
         self.version = label.split("_")[0]
-        self.actor = "blind control" if tr.model.blind else "shape code" if tr.model.direct else "perception"
+        m = tr.model
+        self.actor = "blind control" if m.blind else "shape code" if m.direct else "scene set" if m.scene_set else \
+            "perception"
         self.ren = WorldRenderer(tr.env, list(VIEWS), "find_views")
         c = tr.env.cfg
         self.dt = c.timestep * c.substeps
@@ -120,6 +122,7 @@ class ClipWriter:
         short = SHORT.get(outcome, SHORT[3]).format(*detail)
         lc, t_end = float(row["last_contact"]), float(row["t_end"])
         zdiff = g("z_diff")
+        scene_set = {"b_scene": g("b_scene")[:, slots], "rel": g("rel")} if "b_scene" in fs[0] else {}
         return {"version": self.version, "actor": self.actor, "names": self.names, "lib": self.lib,
                 "n_lib": len(self.lib), "split_word": "training" if self.split == "train" else "zero-shot",
                 "target": target, "target_name": nm(target), "present": present, "scene": scene,
@@ -136,8 +139,8 @@ class ClipWriter:
                 "no_pick": outcome == 2,
                 "contact_note": "no contact in this episode" if lc <= 0 else f"last contact at {lc:.1f} s" + (
                     ", searched to the end" if outcome == 2 and t_end - lc <= SEARCH_END_S else ""),
-                "blind_note": "the actor does not receive these" if self.actor != "perception" else "",
-                "word": word}
+                "blind_note": "the actor does not receive these" if self.actor in ("blind control", "shape code")
+                else "", "word": word} | scene_set
 
     def __call__(self, frames: list[dict], w: int, e: int, row: dict, path: Path, stride: int) -> dict | None:
         """Write world w's episode e; returns the per-frame facts of the clip metadata (None: no frames)."""

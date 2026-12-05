@@ -155,7 +155,7 @@ class FindRecorder:
     def _frame(self, info, conf, done, up, cos_lib) -> None:
         """Display state of worlds 0..film-1 after this step (a finished world already shows its next episode), with
         what the networks computed before it: confidence, cosines of e_touch to the split's shape codes (N, L) and
-        z_diff."""
+        z_diff; for a scene-set actor also b_k per scene slot and its scene statistics."""
         env, f = self.env, slice(0, self.film)
         keep = ~done[f]
         st = {"qpos": env.sim.qpos[f], "tcp": env.sim.site_xpos[f, env.tcp_site], "pts": env.reading["point_base"][f],
@@ -165,6 +165,10 @@ class FindRecorder:
               "hold": info["hold_s"][f] * keep, "t": env.t[f], "ep": self.ep[f], "up": up[f] & keep[:, None],
               "cos_lib": cos_lib[f], "z_diff": self.out["z_diff"][f].float(),
               "on": (env.t[f] % self.stride == 0) & (self.ep[f] < self.keep)}
+        if "rel" in self.out:  # scene-set actor: b_k per scene slot (the target's slot: its own confidence), stats
+            lg, scene = self.out["cand_logit"][f].float(), torch.where(env.slot_valid, env.lib_of(env.active), -1)[f]
+            st |= {"b_scene": torch.where(lg.isinf(), torch.where(scene >= 0, conf[f, None], torch.nan), lg.sigmoid()),
+                   "rel": self.out["rel"][f].float()}
         self.frames.append({k: v.detach().cpu().clone() for k, v in st.items()})
 
     def records(self) -> tuple[dict, dict]:

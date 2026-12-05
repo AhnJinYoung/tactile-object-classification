@@ -58,3 +58,18 @@ def test_episode_series_and_frame():
     assert nopick["contact_note"] == "last contact at 4.0 s, searched to the end" and nopick["events"][-1][1] == "lift"
     for k in (0, 17, 39):
         assert fp.frame(ep, k, [np.zeros((296, 416, 3), np.uint8)] * 3).shape == (fp.H, fp.W, 3)
+
+
+def test_scene_set_panels():
+    """A v18 scene-set episode: b_k per scene object (NaN = empty slot) and (p_target, margin) reach the panels."""
+    fs = frames()
+    for k, f in enumerate(fs):
+        f["b_scene"] = torch.tensor([[0.2, 0.5 + k / 100, 0.7, float("nan")]] * 2)
+        f["rel"] = torch.tensor([[0.3, -0.4, 0.7, -0.1]] * 2)
+    w = writer()
+    w.version, w.actor = "v18", "scene set"
+    ep = w.episode(fs, 0, ROW, 2)
+    assert ep["b_scene"].shape == (40, 3) and np.allclose(ep["b_scene"][10], [0.2, 0.6, 0.7])
+    assert ep["rel"].shape == (40, 4) and ep["blind_note"] == ""
+    for k in (0, 17, 39):
+        assert fp.frame(ep, k, [np.zeros((296, 416, 3), np.uint8)] * 3).shape == (fp.H, fp.W, 3)

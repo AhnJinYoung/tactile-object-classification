@@ -16,6 +16,7 @@ import pytest  # noqa: E402
 import torch  # noqa: E402
 from hydra import compose, initialize_config_dir  # noqa: E402
 
+from tacfind.train.find import candidates  # noqa: E402
 from tacfind.train.logger import RunLogger  # noqa: E402
 from tacfind.train.rollout import Rollout, gae  # noqa: E402
 from tacfind.train.stages import parse_stages  # noqa: E402
@@ -357,11 +358,42 @@ def test_perception_with_frozen_actor(tmp_path, preset):
     assert frame.shape[0] == cfg.env.render.view_size[1] + 14 * 4 + 6  # caption: 3 collect lines + the matcher line
 
 
+def stored_percept_rebuilds_the_actor_input(tr):
+    """The PPO update of a scene-set actor (frozen perception) reads the stored statistics: the Percept that `losses`
+    hands to `act` gives exactly the rollout's actor input (rel, z_diff, confidence) and log-probabilities."""
+    stage = parse_stages(tr.cfg.train, tr.model, tr.cfg.optim)[0]
+    tr.model.set_trainable(stage.train)
+    tr.recompute = (False, False)
+    for _ in range(25):
+        tr.collect(stage, 0)
+        if tr.buf.has_contact().any():
+            break
+    t, n = torch.arange(tr.T).repeat_interleave(tr.N), torch.arange(tr.N).repeat(tr.T)
+    w, st = tr.buf.window(t, n), {k: v[t, n] for k, v in tr.buf.step.items()}
+    with torch.no_grad():
+        lib = tr.model.encode_target(tr.clouds)
+        fresh = tr.model.perceive(w["obs_hist"], w["hist_mask"], w["touch_pts"], w["touch_mask"],
+                                  lib[tr.lib_pos[w["target"]]], candidates(w, tr.lib_pos, lib))
+    seen, real = {}, tr.model.act
+    tr.model.act = lambda obs, p, *a, **k: seen.update(p=p) or real(obs, p, *a, **k)
+    zero = torch.zeros(len(t))
+    with torch.no_grad():
+        tr.losses(stage, t, n, zero, zero)
+    del tr.model.act
+    p = seen["p"]
+    assert torch.equal(p.rel, st["rel"]) and torch.equal(p.z_diff, st["z_diff"])
+    assert torch.allclose(p.rel, fresh.rel, atol=1e-5) and torch.allclose(p.conf_logit, fresh.conf_logit, atol=1e-5)
+    with torch.no_grad():
+        dist = real(w["obs_hist"], p, w["priv"])[0]
+    assert torch.allclose(dist.log_prob(st["action"]).sum(-1), st["logp"], atol=1e-4)
+
+
 def test_find_presets(tmp_path):
-    """v15 find_perception / v16 find_blind / v17 find_direct from a v14-like checkpoint (blind policy + trained
-    perception): every module loads; at step 0 the sighted and direct policies act and value exactly as the blind one
-    on the same windows (zero columns), while they really receive the matcher's outputs / z_target and the blind one
-    zeros; only the policy trains; the task metrics,
+    """v15 find_perception / v16 find_blind / v17 find_direct / v18 find_scene_set from a v14-like checkpoint (blind
+    policy + trained perception): every module loads; at step 0 the sighted, direct and scene-set policies act and
+    value exactly as the blind one on the same windows (zero columns), while they really receive the matcher's outputs
+    / z_target / scene statistics and the blind one zeros; v18's update rebuilds its rollout input from the stored
+    statistics; only the policy trains; the task metrics (v18: the scene statistics during holds),
     the confidence at its events and the zero-shot task probe are logged; the video caption carries the task lines."""
     small = ["heldout_probe.n_envs=2", "heldout_probe.iters=1", "env.start.tilt_prob=0.0", "viz_steps=3"]
     base = make_cfg(tmp_path, "+experiment=perception_latent", "init_from=null", "heldout_probe.every=0")
@@ -373,15 +405,17 @@ def test_find_presets(tmp_path):
     source.close()
     ckpt = torch.load(tmp_path / "v14.pt")["model"]
     trainers = {}
-    for preset in ("find_perception", "find_blind", "find_direct"):
+    for preset in ("find_perception", "find_blind", "find_direct", "find_scene_set"):
         cfg = make_cfg(tmp_path, f"+experiment={preset}", f"init_from={tmp_path / 'v14.pt'}", f"name={preset}",
                        *small)
         assert cfg.env.collect.target.enabled and cfg.env.timeout == 20.0 and list(cfg.train.stages) == ["find"]
         trainers[preset] = (cfg, Trainer(cfg, RunLogger(cfg)))
-    sighted, blind, direct = (trainers[k][1] for k in ("find_perception", "find_blind", "find_direct"))
+    sighted, blind, direct, scene = (trainers[k][1] for k in ("find_perception", "find_blind", "find_direct",
+                                                              "find_scene_set"))
     assert sighted.find and not sighted.model.blind and blind.model.blind and direct.model.direct
+    assert scene.model.scene_set and not sighted.model.scene_set
     for k, v in ckpt.items():
-        same = [torch.equal(tr.model.state_dict()[k], v) for tr in (sighted, blind, direct)
+        same = [torch.equal(tr.model.state_dict()[k], v) for tr in (sighted, blind, direct, scene)
                 if k in tr.model.state_dict()]
         assert all(same) or k.startswith("policy.") and k.endswith(("0.weight", "log_std")), k
     assert (blind.model.policy.log_std >= -1.0).all()
@@ -392,15 +426,22 @@ def test_find_presets(tmp_path):
             break
     n, t = torch.arange(blind.N), torch.full((blind.N,), blind.T - 1)
     w = blind.buf.window(t, n)
-    code = blind.model.encode_target(blind.clouds)[blind.lib_pos[w["target"]]]
+    lib = blind.model.encode_target(blind.clouds)
+    code = lib[blind.lib_pos[w["target"]]]
     outs = {}
-    for name, tr in (("sighted", sighted), ("blind", blind), ("direct", direct)):
-        p = tr.model.perceive(w["obs_hist"], w["hist_mask"], w["touch_pts"], w["touch_mask"], code)
+    for name, tr in (("sighted", sighted), ("blind", blind), ("direct", direct), ("scene", scene)):
+        cand = candidates(w, blind.lib_pos, lib) if tr.model.scene_set else None
+        p = tr.model.perceive(w["obs_hist"], w["hist_mask"], w["touch_pts"], w["touch_mask"], code, cand)
         outs[name] = tr.model.act(w["obs_hist"], p, w["priv"])[:2]
+    assert torch.equal(cand.target, blind.lib_pos[w["target"]]) and (cand.scene >= 0).any(1).all()
+    assert p.rel.std(0).sum() > 0 and p.rel[:, 0].le(1).all()  # the scene-set actor really gets statistics
     assert torch.allclose(outs["sighted"][0].mean, outs["blind"][0].mean, atol=1e-6)
     assert torch.allclose(outs["sighted"][1], outs["blind"][1], atol=1e-6)
     assert torch.allclose(outs["direct"][0].mean, outs["blind"][0].mean, atol=1e-6)
     assert torch.allclose(outs["direct"][1], outs["blind"][1], atol=1e-6)
+    assert torch.allclose(outs["scene"][0].mean, outs["blind"][0].mean, atol=1e-6)
+    assert torch.allclose(outs["scene"][1], outs["blind"][1], atol=1e-6)
+    stored_percept_rebuilds_the_actor_input(scene)
     for preset, (cfg, tr) in trainers.items():
         before = snapshot(tr.model)
         tr.run()
@@ -412,7 +453,9 @@ def test_find_presets(tmp_path):
         rows = check_run_dir(tr.log.dir, ["find"])
         for key in ["rollout/success_rate", "rollout/wrong_pick_rate", "rollout/timeout_rate", "reward/lift",
                     "reward/carry_distractor", "reward/wrong_pick", "reward/target_success", "heldout/success_rate",
-                    "heldout/wrong_pick_rate", "loss/policy", "rollout/carry_distractor_frac"]:
+                    "heldout/wrong_pick_rate", "loss/policy", "rollout/carry_distractor_frac"] + [
+                    "rel/p_target_hold_target", "rel/margin_hold_distractor", "rel/top1_hold",
+                    "heldout/rel_top1_hold"] * (preset == "find_scene_set"):
             assert key in rows[-1], (preset, key)
         (video,) = list((tr.log.dir / "videos").glob("find_*.mp4"))
         frame = imageio.get_reader(video).get_data(0)

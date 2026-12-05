@@ -18,9 +18,10 @@ from omegaconf import DictConfig
 from tacfind.envs.bin_env import BinEnv
 from tacfind.envs.explorer import Explorer
 from tacfind.networks.model import Percept, TacFind
+from tacfind.networks.scene_set import scene_top1
 from tacfind.train import dist
 from tacfind.train.checkpoint import load_resume, save_state
-from tacfind.train.find import FindCaption, add_conf_sums
+from tacfind.train.find import FindCaption, add_conf_sums, add_rel_sums, candidates
 from tacfind.train.logger import RunLogger, gpu_mem_gb, rates, to_floats
 from tacfind.train.losses import chamfer_loss, confidence_loss, contrastive_loss, ppo_loss, uniformity_loss
 from tacfind.train.metrics import object_share, perception_metrics, scene_mask
@@ -293,14 +294,17 @@ class Trainer:
     def _act(self, t: int, idx: torch.Tensor, code) -> dict:
         """Perceive + act for worlds `idx` at step t (t = T: the observation after the last step)."""
         w = self.buf.window(torch.full_like(idx, t), idx)
+        cand = candidates(w, self.lib_pos, code) if self.model.scene_set else None
         p = self.model.perceive(w["obs_hist"], w["hist_mask"], w["touch_pts"], w["touch_mask"],
-                                None if code is None else code[self.lib_pos[w["target"]]])
+                                None if code is None else code[self.lib_pos[w["target"]]], cand)
         dist, value, aux = self.model.act(w["obs_hist"], p, w["priv"], apriv=w["apriv"], extra=self._extra(w))
         action = dist.mean if self.deterministic else dist.sample()
         out = dict(action=action, logp=dist.log_prob(action).sum(-1), value=value, z_touch=p.z_touch,
                    z_diff=p.z_diff, conf_logit=p.conf_logit)
         if self.model.direct:  # the update rebuilds the actor's input from the stored shape code
             out["z_target"] = p.z_target
+        if cand is not None:  # the update reads the stored statistics; the rest is for the metrics and clips
+            out |= {"rel": p.rel, "cand_logit": p.cand_logit, "top1": scene_top1(p.conf_logit, p.cand_logit, cand)}
         if self.structured:  # u -> joint-target increments for the env; the gate for the phase diagnostics
             out["env_action"] = self.model.policy.env_action(action, w["jinv"])
             out |= {"gate": aux["gate"]} if aux.get("gate") is not None else {}
@@ -357,6 +361,8 @@ class Trainer:
                 s[k] = s.get(k, 0.0) + info[k].float().sum()
             if self.find and policy:  # the confidence the actor saw at the task's events
                 add_conf_sums(s, info, out["conf_logit"])
+                if "rel" in out:  # scene-set actor: its scene statistics while holding something
+                    add_rel_sums(s, info, out, self.buf.pos["scene"][t + H - 1], self.lib_pos)
             self.ep_ret, self.ep_len = self.ep_ret * ~done, self.ep_len * ~done
         if "ppo" in stage.loss:  # the bootstrap value of GAE
             self.last_value = self._act_all(self.T, code)["value"]
@@ -367,11 +373,13 @@ class Trainer:
     def _frame(self, t: int, stage: Stage, it: int, code, out: dict) -> None:
         """Render world `viz_world` with ground-truth and predicted confidence; save the clip when complete."""
         i = self.cfg.viz_world
-        conf_logit = out["conf_logit"][i] if out else self._act(t, torch.tensor([i], device=self.dev),
-                                                               code)["conf_logit"][0]
+        mine = {k: v[i:i + 1] for k, v in out.items()} if out else self._act(t, torch.tensor([i], device=self.dev),
+                                                                             code)
+        conf_logit = mine["conf_logit"][0]
         if self.find_caption is not None:  # target finding: target, touched object, confidence, outcome
             conf = float(torch.sigmoid(conf_logit))
-            if self.clip.add(*self.find_caption(i, self.obs, conf, f"{stage.name} it {it}")):
+            rel = tuple(mine["rel"][0, :2].tolist()) if "rel" in mine else None
+            if self.clip.add(*self.find_caption(i, self.obs, conf, f"{stage.name} it {it}", rel)):
                 self._finish_clip()
             return
         last, fresh = self.env.last, bool(self.obs["first"][i])
@@ -525,6 +533,7 @@ class Trainer:
         with torch.set_grad_enabled(torch.is_grad_enabled() and grad_match):
             code = model.encode_target(self._augment(self.clouds)) if new_match or "uniform" in L else None
         if new_match:
+            assert not model.scene_set, "policy=scene_set reads stored scene statistics: perception must stay frozen"
             z = model.touch_encoder(w["obs_hist"], w["hist_mask"])
             with torch.set_grad_enabled(torch.is_grad_enabled() and grad_match):
                 rows = code[self.lib_pos[w["target"]]]
@@ -532,7 +541,7 @@ class Trainer:
                                                rows), z_target=rows.z)
         elif st:
             z = model.touch_encoder(w["obs_hist"], w["hist_mask"]) if new_z else st["z_touch"]
-            p = Percept(z, st["z_diff"], st["conf_logit"], None, z_target=st.get("z_target"))
+            p = Percept(z, st["z_diff"], st["conf_logit"], None, z_target=st.get("z_target"), rel=st.get("rel"))
         terms, total = {}, torch.zeros((), device=self.dev)
         if "contrastive" in L:
             label = torch.where(w["touched"] >= 0, self.lib_pos[w["touched"].clamp(min=0)], -1)

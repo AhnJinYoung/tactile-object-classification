@@ -189,10 +189,15 @@ def rates(s: dict) -> dict:
                 "rollout/lifts_per_episode": s["c/lift_start"] / n,
                 "rollout/time_to_success": s["c/success_s"] / s["success"]}
         out |= {f"conf/{k}": s[f"c/conf_{k}"] / s[f"c/n_{k}"] for k in CONF_EVENTS if f"c/n_{k}" in s}
+    if "c/n_hold" in s:  # scene-set actor (find.add_rel_sums): its scene statistics while holding something
+        out |= {f"rel/{v}_{k}": s[f"c/rel_{v}_{k}"] / s[f"c/n_{k}"] for k in HOLD_EVENTS
+                for v in ("p_target", "margin")}
+        out["rel/top1_hold"] = s["c/rel_top1_hold"] / s["c/n_hold"]
     return out
 
 
 CONF_EVENTS = ("touch_target", "touch_distractor", "lift_target", "lift_distractor")  # "f/<event>" flags
+HOLD_EVENTS = ("hold_target", "hold_distractor")  # "f/<event>" flags: a step carrying the target / a distractor
 
 
 def to_floats(scalars: dict, device) -> dict[str, float]:
