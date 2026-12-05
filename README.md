@@ -14,41 +14,36 @@ the page holds no data URIs, which would keep the shared page from opening outsi
 
 ## Current state
 
-_Updated after every change or finished experiment. Last update: 2026-12-04._
+_Updated after every change or finished experiment. Last update: 2026-12-05._
 
 ### Previous work done
 
-- **What:** failure cases of v15 (`find_perception`): every episode of its evaluation gets exactly one class by where
-  it broke down. `scripts/evaluate.py --failures <dir>` replays the evaluation's mean-action rollouts (same seed,
-  worlds and order) with per-episode records (`tacfind/train/find_failures.py`: per object first touch and lift,
-  time under the pads, highest confidence, closest tcp approach, start layout; per carry its confidence and release
-  height); `tacfind/report/failures.py` / `failure_stats.py` classify them; `--failure-clips` films the typical episode
-  of every class (`tacfind/viz/failure_clips.py`, the evaluation's clip panels). The report shows it as "Failure
-  cases" at the bottom of the v15 version report (`failure_block.py`, `docs/report/src/failures.js`); interpretations
-  are the `failures/v15/*` comments of `docs/report/notes.yaml`.
-- **Why:** the user asked to see v15's failure cases, organised and visualised.
-- **Results** (measured; 4,096 episodes per condition and split, totals identical to the published evaluation;
-  training / zero-shot objects, share of the target-present episodes):
-
-  | Class (target on the table) | training | zero-shot | what sets it apart (training / zero-shot) |
-  |---|---|---|---|
-  | A never reached the target | 0.12 (506) | 0.10 (424) | 98 % / 95 % touched only other objects; small targets (radius 4.5 / 4.3 cm vs 6.1 / 5.7 cm in successes) |
-  | D wrong pick | 0.09 (362) | 0.16 (670) | target never touched before it in 86 % / 81 %; most similar shape 68 % / 55 % (chance 37 %); share 0.03 -> 0.21 (0.05 -> 0.35) from 2 to 6-8 objects |
-  | C lifted the target, let it go | 0.06 (233) | 0.12 (472) | released carries peak at confidence 0.25 / 0.21 vs 0.60 / 0.63 when kept |
-  | B touched, never lifted | 0.06 (232) | 0.07 (286) | target under the pads 0.2 / 0.4 s in all (successes 2.6 s), confidence 0.07 / 0.08 |
-  | E wedge | 0.003 (14) | 0.003 (14) | |
-
-  Target absent: F false pick 0.27 (1,119) / 0.32 (1,326), the most similar shape 66 % / 59 % (chance 31 % / 29 %).
-  The funnel target on the table -> touched -> lifted -> kept is 1.00 -> 0.80 -> 0.73 -> 0.67 on training objects and
-  1.00 -> 0.76 -> 0.68 -> 0.54 on zero-shot ones. Run on the CPU MuJoCo backend.
+- **What:** v17 `find_direct` prepared, the "no matcher" ablation of v15: a policy option `policy=direct`
+  (`configs/policy/direct.yaml`, `ActorCritic(direct=True)`) whose actor and critic read the frozen target encoder's
+  shape code z_target (128 values, detached, own LayerNorm `norm_target`) in place of the matcher's z_diff and
+  confidence; widened from v12's blind actor with zero columns, as in v15. `configs/experiment/find_direct.yaml` is
+  v15's config with only `policy=direct` (resolved configs differ in `policy.direct`, name, version, description).
+  The matcher still runs, for the confidence metrics only (as in v16). z_target is carried by the `Percept` and stored
+  per step in the rollout, so the PPO update rebuilds the same actor input.
+- **Why:** v15 vs v16 showed that target information is needed; v17 asks whether the matcher is, or whether the
+  actor learns the comparison itself from the target's code and z_touch.
+- **Results** (measured, server CPU): 52 tests pass (`test_networks.py`, `test_find_presets`, find-eval /
+  clips / failures tables). From the same v14-like checkpoint, the v17 actor's step-0 actions and values equal the
+  blind actor's (and v15's) for random inputs; no policy-loss gradient reaches the target encoder or the matcher; in
+  the find stage only the policy changes. A CPU smoke run from the real v14 checkpoint (8 worlds, 4 PPO iterations)
+  logged the task metrics (`rollout/*`, `heldout/*`, `conf/*`, `loss/policy`), wrote the three-view video
+  (overview, side, hand), and `scripts/evaluate.py --find-eval` (with clips) and `--failures` ran on it; all of it was
+  then deleted. Server quirk: under `MUJOCO_GL=osmesa`, importing triton (torch's Adam imports torch._dynamo) after
+  the first render segfaults; CPU runs there import `torch._dynamo` first.
 
 ### Ongoing
 
-- **What:** nothing is running.
-- **Why:** the next version waits for the user's decision (search memory, confidence window, checking without lifting).
-- **Predicted outcomes (predictions):** a memory of touched objects mainly cuts class A (0.12) and the wrong picks
-  made without touching the target (class D); a longer confidence window cuts the false rejections of class C, most on
-  zero-shot objects; training with target-absent scenes would teach an explicit "not here" stop (class F).
+- **What:** v17 is prepared and not started; it waits for the user's approval and free GPUs (planned like v15:
+  2 GPUs x 4096 worlds, 1145 iterations = 300 M env steps).
+- **Why:** to tell whether v15's frozen matcher is needed for target finding.
+- **Predicted outcomes (predictions):** v17 lands between v16 and v15: better than chance (pick precision above
+  0.33, success above v16's 0.31) because it can learn a comparison, below v15 (success 0.69, pick precision 0.90)
+  because it must learn that comparison from the sparse task reward alone.
 
 ### Future works
 
@@ -56,6 +51,7 @@ _Updated after every change or finished experiment. Last update: 2026-12-04._
 |---|---|---|
 | v10 / v8 / v7 milestones | `python scripts/milestone.py v10` (v8, v7) `--ssh ... --scp ...` | the runs |
 | v7 ablations | One switch off per run (`policy.<switch>=false`) | v7's result |
+| v17 run | `+experiment=find_direct` on 2 GPUs (the no-matcher ablation) | the user's approval, free GPUs |
 | Memory | The actor forgets an object after the 1.5 s touch window; a recurrent or memory input | v15's result |
 | Target-absent training | Mix `env.target_absent` scenes into training (reward a no-pick there) | a decision |
 | Longer confidence window | Label and input over more than 1.5 s, so confidence can approach 1 in a hold | v15's result |
@@ -71,6 +67,7 @@ page's Reports tab.
 <!-- runs:begin (generated from docs/report/runs.yaml) -->
 | Version | Name | Date | Reward | Physics | Env steps | Status | Outcome |
 |---|---|---|---|---|---|---|---|
+| v17 | find, no matcher | 2026-12-05 |  |  | n/a | planned |  |
 | v16 | find, blind control | 2026-12-04 | new_point, new_object, lift, overforce, target_success, wrong_pick, carry_distractor | contacts stiff; arm force limit 40.0 N; staggered starts yes | 300.2 M | done | Finished 300 M env steps (2 H100). Success 0.31, wrong pick 0.65, timeout 0.04; pick precision 0.33 = chance. Zero-shot: success 0.33, pick precision 0.34. Unchanged from step 0: the blind actor cannot pick the target. |
 | v15 | find, with perception | 2026-12-04 | new_point, new_object, lift, overforce, target_success, wrong_pick, carry_distractor | contacts stiff; arm force limit 40.0 N; staggered starts yes | 300.2 M | done | Finished 300 M env steps (2 H100). Success (target held) 0.69, wrong pick 0.08, timeout 0.22; pick precision 0.90 (chance 0.33); target touched in 0.81 of episodes; time to success 8.0 s. Zero-shot objects: success 0.57, wrong pick 0.17, pick precision 0.78. Flat from about 100 M steps. |
 | v14 | perception, latent touch | 2026-12-02 | new_point, new_object, lift, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 150.2 M | done | Finished 150 M env steps (2 H100). Top-1 among the scene's objects 0.90 on training objects, 0.80 zero-shot (chance about 0.33); among the library 0.55 of 40 / 0.41 of 16. Confidence AUROC target vs distractor 0.93 training, 0.86 zero-shot. |
