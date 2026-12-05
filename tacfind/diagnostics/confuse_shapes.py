@@ -7,8 +7,8 @@ Two clouds per object: the target encoder's 512-point cloud of the visual scan, 
 CoACD collision hulls the fingertips actually touch in the simulation (the union's surface: hull points inside another
 hull are dropped), denser than the scan cloud so that the Chamfer sampling floor (`felt_floor`: two independent
 samples of the same surface) stays well below the distances that matter. Pure torch on the CPU; library-sized
-(56 objects, 1540 pairs). Recompute the geometry of an existing library.npz: python -m tacfind.diagnostics.confuse_shapes
-<confusability dir>
+(56 objects, 1540 pairs). Recompute the geometry of an existing library.npz:
+    python -m tacfind.diagnostics.confuse_shapes <confusability dir>
 """
 
 import sys
