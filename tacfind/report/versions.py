@@ -14,6 +14,7 @@ from pathlib import Path
 import yaml
 
 from tacfind.report.configs import REPO
+from tacfind.report.confuse_block import confuse_data
 from tacfind.report.evaluation import eval_data
 from tacfind.report.failure_block import failures_data
 from tacfind.report.perception_figs import is_perception, perception_figures, perception_summary
@@ -192,6 +193,10 @@ def collect_versions(path: Path = VERSIONS, store: Path = STORE, top_n: int = TO
         failed = failures_data(store, v)
         if failed:
             data["failures"], side = failed
+            files |= side
+        confused = confuse_data(store, v)
+        if confused:
+            data["confuse"], side = confused
             files |= side
         versions.append(data)
     ranked = rank(runs)

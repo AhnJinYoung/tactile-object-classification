@@ -182,11 +182,11 @@ def check(an: dict, evals: dict) -> list[str]:
     return bad
 
 
-def notes(version: str, path: Path = NOTES) -> list[str]:
-    """The interpretation bullets `failures/<version>/<n>` of notes.yaml, in order."""
+def notes(version: str, path: Path = NOTES, block: str = "failures") -> list[str]:
+    """The interpretation bullets `<block>/<version>/<n>` of notes.yaml, in order."""
     import yaml
     raw = yaml.safe_load(path.read_text()) or {} if path.is_file() else {}
-    keys = sorted((k for k in raw if str(k).startswith(f"failures/{version}/")), key=lambda k: int(k.split("/")[-1]))
+    keys = sorted((k for k in raw if str(k).startswith(f"{block}/{version}/")), key=lambda k: int(k.split("/")[-1]))
     return [str(raw[k]) for k in keys]
 
 
