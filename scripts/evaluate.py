@@ -23,6 +23,9 @@ episodes listed in <dir>/clip_select_<split>.json instead (`tacfind/viz/failure_
 --probe <dir> trains linear and k-NN heads on frozen features of contact steps (sampled actions of the run's actor;
 `tacfind/train/probe_features.py`) on both splits; --probe-with adds runs whose matchers read the same windows:
     python scripts/evaluate.py --run <v14 run> --probe <dir> --probe-with <v13 run> n_envs=2048
+--confusability <dir> writes the shape, shape-code and touch data of the confusability analysis of a find run
+(`tacfind/diagnostics/confusability.py`; mean actions; --samples, --probe-stride, --cap, --confuse-iters); the
+analysis itself runs on those files: python -m tacfind.diagnostics.confuse_report <dir> <failures dir>
 """
 
 import argparse
@@ -76,13 +79,15 @@ def main() -> None:
     ap.add_argument("--probe", type=Path, help="output directory of the frozen-feature probe (needs --run)")
     ap.add_argument("--probe-with", type=Path, nargs="*", default=[],
                     help="probe: further run directories with the same frozen touch encoder and actor")
-    ap.add_argument("--samples", type=int, default=300_000, help="probe: contact steps to collect per split")
-    ap.add_argument("--probe-stride", type=int, default=4, help="probe: control steps between collected steps")
-    ap.add_argument("--cap", type=int, default=12_000, help="probe: most collected steps per object")
+    ap.add_argument("--confusability", type=Path, help="output directory of the confusability data (needs --run)")
+    ap.add_argument("--confuse-iters", type=int, default=150, help="confusability: most rollouts of T steps")
+    ap.add_argument("--samples", type=int, default=300_000, help="probe / confusability: contact steps to collect")
+    ap.add_argument("--probe-stride", type=int, default=4, help="probe / confusability: steps between collected steps")
+    ap.add_argument("--cap", type=int, default=12_000, help="probe / confusability: most collected steps per object")
     ap.add_argument("overrides", nargs="*", help="config overrides key=value, e.g. n_envs=256 viz_steps=300")
     args = ap.parse_args()
     if args.run is None and (args.actor == "policy" or args.showcase or args.trace or args.probe or args.find_eval
-                             or args.failures):
+                             or args.failures or args.confusability):
         ap.error("--actor policy needs --run")
     if args.run:
         cfg = OmegaConf.merge(OmegaConf.load(args.run / "config.yaml"), OmegaConf.from_dotlist(args.overrides))
@@ -122,6 +127,12 @@ def main() -> None:
             failure_clips(cfg, args.failures, "heldout" if args.split == "test" else "train", f"{source} {args.ckpt}")
             return
         failure_records(cfg, args.failures, "heldout" if args.split == "test" else "train", args.find_episodes)
+        return
+    if args.confusability:
+        from tacfind.diagnostics.confusability import run
+        set_title(f"confuse_{source}")
+        run(cfg, args.confusability, "heldout" if args.split == "test" else "train", cfg.n_envs, args.samples,
+            args.probe_stride, args.cap, args.confuse_iters)
         return
     if args.probe:
         from tacfind.train.probe_features import run_probe
