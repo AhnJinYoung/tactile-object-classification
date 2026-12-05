@@ -57,7 +57,7 @@ def matrices(sd: dict, split: str, out: Path) -> None:
     plt.close(fig)
 
 
-def error_vs_distance(data: dict, out: Path, min_exposed: int = 20) -> None:
+def error_vs_distance(data: dict, res: dict, out: Path, min_exposed: int = 20) -> None:
     """Per-pair error rate (wrong + false picks / exposures) against five pair quantities, both splits."""
     keys = ["felt_aligned", "latent_cos", "probe_confuse", "conf_mean_grasp", "d_extent_mid"]
     fig, axs = plt.subplots(1, len(keys), figsize=(18, 3.8), sharey=True)
@@ -69,6 +69,8 @@ def error_vs_distance(data: dict, out: Path, min_exposed: int = 20) -> None:
             ax.scatter(ce.pair_value(sd, k)[ok], picks[ok] / exposed[ok], s=8 + exposed[ok] / 8, alpha=0.45,
                        color=SERIES[c], edgecolors="white", linewidths=0.3, label=SPLIT_NAMES[split])
     for ax, k in zip(axs, keys):
+        rho = " / ".join(f"{res[s]['error_vs_distance'][k]['spearman']:.2f}" for s in data)
+        ax.set_title(f"Spearman {rho} (training / zero-shot)", fontsize=8)
         ax.set_xlabel(ce.DISTANCES[k])
         ax.grid(color=GRID, lw=0.6)
     axs[0].set_ylabel("error rate of the pair (X picked when Y is the target)")
@@ -194,12 +196,46 @@ def operating_point(res: dict, out: Path) -> None:
     plt.close(fig)
 
 
+RULES = (("no gate", "conf_end", "max_success"), ("confidence gate, best F1", "conf_end", "max_f1"),
+         ("scene argmax", "scene_argmax", "at_half"), ("scene margin, best F1", "scene_margin", "max_f1"),
+         ("catalogue argmax", "catalogue_argmax", "at_half"))
+
+
+def scene_rules(res: dict, out: Path) -> None:
+    """Episode-level metrics of the pick rules that know the other objects' clouds (pessimistic: a rejected pick ends
+    the episode without a pick), on all scenes and on the scenes with a look-alike of the target."""
+    fig, axs = plt.subplots(1, 4, figsize=(19, 4.2), sharey=True)
+    metrics = (("success", "success"), ("pick_precision", "pick precision"), ("f1", "F1"), ("accuracy", "accuracy"))
+    for ax, (split, tag) in zip(axs, [(s, t) for s in ("train", "heldout") for t in ("all", "lookalike")]):
+        sc = res[split]["gate"]["scene"]
+        for r, (name, stat, point) in enumerate(RULES):
+            m = sc[stat][tag]["pessimistic"]
+            row = m["at_half"]["pessimistic"] if point == "at_half" else m[point]
+            vals = [row[k] for k, _ in metrics]
+            ax.bar(np.arange(4) + (r - 2) * 0.16, vals, 0.16, color=SERIES[r], edgecolor="white", linewidth=1,
+                   label=name)
+        ax.set_xticks(range(4), [n for _, n in metrics])
+        ax.set_title(f"{SPLIT_NAMES[split]}, {'all scenes' if tag == 'all' else 'scenes with a look-alike'}")
+        ax.axhline(0.9, color="#c2c2c2", lw=1)
+        ax.grid(axis="y", color=GRID, lw=0.6)
+    axs[0].set_ylim(0, 1)
+    axs[0].set_ylabel("episode-level metric (present + absent)")
+    axs[0].legend(frameon=False, fontsize=7, loc="lower left")
+    fig.suptitle("v15 picks re-decided with the clouds of the other objects known (frozen matcher run once per "
+                 "candidate; a rejected pick counts as no pick)", color=INK)
+    fig.tight_layout()
+    fig.savefig(out / "scene_rules.png", dpi=110)
+    plt.close(fig)
+
+
 def figures(res: dict, data: dict, out: Path) -> None:
     """Every figure of the analysis into `out`."""
     from tacfind.diagnostics.gate_report import carry_groups
     for split, sd in data.items():
         matrices(sd, split, out)
-    error_vs_distance(data, out)
+    error_vs_distance(data, res, out)
+    if all("scene" in res[s]["gate"] for s in data):
+        scene_rules(res, out)
     error_split(res, out)
     confidence_distributions(data, {s: carry_groups(sd["rec"]) for s, sd in data.items()}, res, out)
     operating_point(res, out)

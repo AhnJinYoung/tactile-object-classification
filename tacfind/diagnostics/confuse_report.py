@@ -20,7 +20,7 @@ from tacfind.diagnostics.confuse_pairs import groups, split_data, spearman
 from tacfind.diagnostics.scene_gate import scene_analysis
 from tacfind.report.failures import load
 
-DELTA = 5.0  # mm: felt-shape distance below which a pair is "inherently ambiguous"
+DELTA = 4.0  # mm: felt-shape distance below which a pair is "inherently ambiguous" (~ the median hull-vs-scan gap)
 PROBE_OK = 0.1  # touch-probe pair confusion at or below which a pair is "separable by touch"
 DELTAS, PROBE_OKS = (3.0, 4.0, 5.0, 6.0, 8.0), (0.05, 0.1, 0.2)
 SPLITS = {"train": "training objects", "heldout": "zero-shot objects"}
