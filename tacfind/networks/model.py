@@ -1,7 +1,8 @@
 """TacFind: the single aggregate that wires the four network modules together.
 
 touch_encoder(obs_hist) -> z_touch; target_encoder(cloud) -> TargetCode; matcher(z_touch, touch_pts, TargetCode)
--> z_diff, confidence, e_touch; policy(o_t, z_touch, z_diff, confidence) -> (action distribution, value).
+-> z_diff, confidence, e_touch; policy(o_t, z_touch, z_diff, confidence) -> (action distribution, value). A direct
+policy (`policy=direct`) gets the target's shape code z_target in place of (z_diff, confidence).
 Each module is built by Hydra from its config group, so swapping an architecture is a config change.
 """
 
@@ -27,6 +28,7 @@ class Percept:
         conf_logit: (B,) logit of "the touched object is the target".
         e_touch: (B, dim) contrastive embedding of the touched object.
         est_points: (B, K, 3) estimated contact points (m, centred) or None (only `matcher=latent_head`).
+        z_target: (B, dim) the target's shape code (TargetCode.z), or None (no target given).
     """
 
     z_touch: Tensor
@@ -34,6 +36,7 @@ class Percept:
     conf_logit: Tensor
     e_touch: Tensor
     est_points: Tensor | None = None
+    z_target: Tensor | None = None
 
     @property
     def conf(self) -> Tensor:
@@ -64,6 +67,11 @@ class TacFind(nn.Module):
         """The policy sees no target (`policy=blind`): it gets zeros for z_diff and the confidence."""
         return self.policy.blind
 
+    @property
+    def direct(self) -> bool:
+        """The policy reads the target's shape code z_target, not the matcher's outputs (`policy=direct`)."""
+        return getattr(self.policy, "direct", False)
+
     def perceive(self, obs_hist: Tensor, hist_mask: Tensor, touch_pts: Tensor, touch_mask: Tensor,
                  target: TargetCode | None) -> Percept:
         """Args:
@@ -77,7 +85,7 @@ class TacFind(nn.Module):
             assert self.blind, "a sighted policy needs the target"
             zero = torch.zeros_like(z_touch)
             return Percept(z_touch, zero, zero[:, 0], zero)
-        return Percept(z_touch, **self.matcher(z_touch, touch_pts, touch_mask, target))
+        return Percept(z_touch, **self.matcher(z_touch, touch_pts, touch_mask, target), z_target=target.z)
 
     def act(self, obs_hist: Tensor, percept: Percept, priv: Tensor | None = None, detach_matcher: bool = True,
             apriv: Tensor | None = None, extra: dict | None = None) -> tuple[Normal, Tensor, dict]:
@@ -85,6 +93,7 @@ class TacFind(nn.Module):
 
         Args:
             detach_matcher: stop policy-loss gradients into z_diff / confidence (z_touch keeps its gradient path).
+                A direct policy's z_target is always detached.
             apriv: (B, actor_priv_dim) the teacher actor's privileged object input (None: not a teacher).
             extra: further policy inputs (structured policy: mem, mem_valid, grid).
         Returns:
@@ -93,6 +102,8 @@ class TacFind(nn.Module):
         z_diff, conf = percept.z_diff, percept.conf
         if self.blind:  # the blind policy never sees the matcher's outputs, even when they were computed (logging)
             z_diff, conf = torch.zeros_like(z_diff), torch.zeros_like(conf)
+        elif self.direct:  # the shape code takes the matcher's place; the matcher still runs, for logging only
+            z_diff, conf = percept.z_target.detach(), torch.zeros_like(conf)
         elif detach_matcher:
             z_diff, conf = z_diff.detach(), conf.detach()
         out = self.policy(obs_hist[:, -1], percept.z_touch, z_diff, conf, priv, apriv, **(extra or {}))

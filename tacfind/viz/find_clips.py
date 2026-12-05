@@ -86,7 +86,8 @@ class ClipWriter:
 
     def __init__(self, tr, names: dict[int, str], label: str, split: str):
         self.env, self.names, self.split = tr.env, names, split
-        self.version, self.actor = label.split("_")[0], "blind control" if tr.model.blind else "perception"
+        self.version = label.split("_")[0]
+        self.actor = "blind control" if tr.model.blind else "shape code" if tr.model.direct else "perception"
         self.ren = WorldRenderer(tr.env, list(VIEWS), "find_views")
         c = tr.env.cfg
         self.dt = c.timestep * c.substeps

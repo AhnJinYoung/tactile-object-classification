@@ -358,9 +358,10 @@ def test_perception_with_frozen_actor(tmp_path, preset):
 
 
 def test_find_presets(tmp_path):
-    """v15 find_perception / v16 find_blind from a v14-like checkpoint (blind policy + trained perception): every module
-    loads; at step 0 the sighted policy acts and values exactly as the blind one on the same windows (zero columns),
-    while it really receives the matcher's outputs and the blind one zeros; only the policy trains; the task metrics,
+    """v15 find_perception / v16 find_blind / v17 find_direct from a v14-like checkpoint (blind policy + trained
+    perception): every module loads; at step 0 the sighted and direct policies act and value exactly as the blind one
+    on the same windows (zero columns), while they really receive the matcher's outputs / z_target and the blind one
+    zeros; only the policy trains; the task metrics,
     the confidence at its events and the held-out task probe are logged; the video caption carries the task lines."""
     small = ["heldout_probe.n_envs=2", "heldout_probe.iters=1", "env.start.tilt_prob=0.0", "viz_steps=3"]
     base = make_cfg(tmp_path, "+experiment=perception_latent", "init_from=null", "heldout_probe.every=0")
@@ -372,15 +373,16 @@ def test_find_presets(tmp_path):
     source.close()
     ckpt = torch.load(tmp_path / "v14.pt")["model"]
     trainers = {}
-    for preset in ("find_perception", "find_blind"):
+    for preset in ("find_perception", "find_blind", "find_direct"):
         cfg = make_cfg(tmp_path, f"+experiment={preset}", f"init_from={tmp_path / 'v14.pt'}", f"name={preset}",
                        *small)
         assert cfg.env.collect.target.enabled and cfg.env.timeout == 20.0 and list(cfg.train.stages) == ["find"]
         trainers[preset] = (cfg, Trainer(cfg, RunLogger(cfg)))
-    sighted, blind = trainers["find_perception"][1], trainers["find_blind"][1]
-    assert sighted.find and not sighted.model.blind and blind.model.blind
+    sighted, blind, direct = (trainers[k][1] for k in ("find_perception", "find_blind", "find_direct"))
+    assert sighted.find and not sighted.model.blind and blind.model.blind and direct.model.direct
     for k, v in ckpt.items():
-        same = [torch.equal(tr.model.state_dict()[k], v) for tr in (sighted, blind) if k in tr.model.state_dict()]
+        same = [torch.equal(tr.model.state_dict()[k], v) for tr in (sighted, blind, direct)
+                if k in tr.model.state_dict()]
         assert all(same) or k.startswith("policy.") and k.endswith(("0.weight", "log_std")), k
     assert (blind.model.policy.log_std >= -1.0).all()
     warm = parse_stages(trainers["find_blind"][0].train, blind.model, blind.cfg.optim)[0]
@@ -392,11 +394,13 @@ def test_find_presets(tmp_path):
     w = blind.buf.window(t, n)
     code = blind.model.encode_target(blind.clouds)[blind.lib_pos[w["target"]]]
     outs = {}
-    for name, tr in (("sighted", sighted), ("blind", blind)):
+    for name, tr in (("sighted", sighted), ("blind", blind), ("direct", direct)):
         p = tr.model.perceive(w["obs_hist"], w["hist_mask"], w["touch_pts"], w["touch_mask"], code)
         outs[name] = tr.model.act(w["obs_hist"], p, w["priv"])[:2]
     assert torch.allclose(outs["sighted"][0].mean, outs["blind"][0].mean, atol=1e-6)
     assert torch.allclose(outs["sighted"][1], outs["blind"][1], atol=1e-6)
+    assert torch.allclose(outs["direct"][0].mean, outs["blind"][0].mean, atol=1e-6)
+    assert torch.allclose(outs["direct"][1], outs["blind"][1], atol=1e-6)
     for preset, (cfg, tr) in trainers.items():
         before = snapshot(tr.model)
         tr.run()

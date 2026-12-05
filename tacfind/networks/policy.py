@@ -5,6 +5,8 @@ task's data collector) reads only (o_t, z_touch): proprioception and touch, noth
 (`actor_priv_dim` > 0, `policy=privileged`) also gives the actor privileged object state (where the objects are).
 A sighted policy with `split_norm` normalises z_touch exactly as the blind one does, so a blind policy's weights load
 into it with zero columns for z_diff and the confidence (`widen_blind`) and it then acts exactly as the blind policy.
+A direct policy (`direct`, the "no matcher" ablation) reads the target's shape code z_target in place of z_diff and
+the confidence, through its own LayerNorm (`norm_target`); it widens from a blind policy in the same way.
 """
 
 from collections.abc import Sequence
@@ -22,7 +24,7 @@ class ActorCritic(nn.Module):
     def __init__(self, obs_dim: int, act_dim: int, priv_dim: int, dim: int, hidden: Sequence[int] = (256, 256, 128),
                  init_log_std: float = 0.0, blind: bool = False, actor_priv_dim: int = 0,
                  reset_log_std: float | None = None, floor_log_std: float | None = None, split_norm: bool = False,
-                 from_blind: bool = False):
+                 from_blind: bool = False, direct: bool = False):
         """Args:
             obs_dim: D_o. act_dim: action size. priv_dim: privileged state size (0 = none).
             dim: width of z_touch and z_diff. hidden: hidden widths of both MLPs. init_log_std: initial log std.
@@ -33,15 +35,19 @@ class ActorCritic(nn.Module):
             split_norm: (sighted only) LayerNorm z_touch and z_diff separately (`norm`, `norm_diff`) instead of
                 jointly, so the z_touch path equals the blind policy's.
             from_blind: `init_from` holds a blind policy: the trainer widens its weights (`widen_blind`).
+            direct: (split_norm only) the target input is z_target (B, dim) instead of [z_diff, confidence].
         """
         super().__init__()
         self.priv_dim, self.blind, self.actor_priv_dim = priv_dim, blind, actor_priv_dim
-        self.dim, self.obs_dim, self.split = dim, obs_dim, split_norm and not blind
+        self.dim, self.obs_dim, self.split, self.direct = dim, obs_dim, split_norm and not blind, direct and not blind
+        assert self.split or not self.direct, "a direct policy needs split_norm"
         # latents have no fixed scale, unlike the normalised o_t
         self.norm = nn.LayerNorm(dim if blind or self.split else 2 * dim)
-        if self.split:
+        if self.direct:
+            self.norm_target = nn.LayerNorm(dim)
+        elif self.split:
             self.norm_diff = nn.LayerNorm(dim)
-        in_dim = obs_dim + (dim if blind else 2 * dim + 1) + actor_priv_dim
+        in_dim = obs_dim + (dim if blind else 2 * dim + (not self.direct)) + actor_priv_dim
         self.actor, self.critic = mlp(in_dim, *hidden, act_dim), mlp(in_dim + priv_dim, *hidden, 1)
         self.log_std = nn.Parameter(torch.full((act_dim,), init_log_std))
         with torch.no_grad():
@@ -50,7 +56,8 @@ class ActorCritic(nn.Module):
     def forward(self, obs: Tensor, z_touch: Tensor, z_diff: Tensor, conf: Tensor,
                 priv: Tensor | None = None, apriv: Tensor | None = None) -> tuple[Normal, Tensor]:
         """Args:
-            obs: (B, D_o) current observation o_t. z_touch, z_diff: (B, dim). conf: (B,) confidence in [0, 1].
+            obs: (B, D_o) current observation o_t. z_touch: (B, dim). z_diff: (B, dim) the target input: z_diff,
+                or z_target for a direct policy. conf: (B,) confidence in [0, 1] (unused by a direct policy).
             priv: (B, priv_dim) privileged state, required when priv_dim > 0.
             apriv: (B, actor_priv_dim) the actor's privileged object input, required when actor_priv_dim > 0.
         Returns:
@@ -58,6 +65,8 @@ class ActorCritic(nn.Module):
         """
         if self.blind:
             x = torch.cat([obs, self.norm(z_touch)], -1)
+        elif self.direct:
+            x = torch.cat([obs, self.norm(z_touch), self.norm_target(z_diff)], -1)
         elif self.split:
             x = torch.cat([obs, self.norm(z_touch), self.norm_diff(z_diff), conf[:, None]], -1)
         else:
@@ -70,10 +79,10 @@ class ActorCritic(nn.Module):
         return dist, self.critic(x).squeeze(-1)
 
     def widen_blind(self, state: dict[str, Tensor], prefix: str = "policy.") -> dict[str, Tensor]:
-        """A blind policy's weights in this sighted `split_norm` policy's layout: zero columns for the inputs
-        LN(z_diff) and the confidence in the first layer of actor and critic, `norm_diff` from this policy. With
-        them the policy computes exactly the blind policy's action distribution and value, whatever z_diff and
-        the confidence are.
+        """A blind policy's weights in this sighted `split_norm` policy's layout: zero columns for the target inputs
+        (LN(z_diff) and the confidence, or LN(z_target) when direct) in the first layer of actor and critic, the
+        target input's LayerNorm from this policy. With them the policy computes exactly the blind policy's action
+        distribution and value, whatever the target inputs are.
 
         Args:
             state: a state dict holding the blind policy under `prefix` (other keys pass through).
@@ -81,10 +90,11 @@ class ActorCritic(nn.Module):
             the state dict with the policy entries replaced.
         """
         assert self.split, "widen_blind needs a sighted policy with split_norm"
-        cut, extra = self.obs_dim + self.dim, self.dim + 1  # blind first-layer input: [o_t, LN(z_touch), apriv?]
+        cut, extra = self.obs_dim + self.dim, self.dim + (not self.direct)  # blind input: [o_t, LN(z_touch), apriv?]
+        name = "norm_target" if self.direct else "norm_diff"
         out = dict(state)
         for net in ("actor", "critic"):
             w = state[f"{prefix}{net}.0.weight"]  # (hidden, in_blind)
             out[f"{prefix}{net}.0.weight"] = torch.cat([w[:, :cut], w.new_zeros(w.shape[0], extra), w[:, cut:]], 1)
-        out |= {f"{prefix}norm_diff.{k}": v.detach().clone() for k, v in self.norm_diff.state_dict().items()}
+        out |= {f"{prefix}{name}.{k}": v.detach().clone() for k, v in getattr(self, name).state_dict().items()}
         return out

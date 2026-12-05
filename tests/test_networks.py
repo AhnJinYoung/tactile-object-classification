@@ -287,6 +287,41 @@ def test_widened_blind_policy_acts_exactly_as_the_blind_one():
     assert sighted.policy.actor[0].weight.grad[:, cut:].abs().sum() > 0  # the new columns learn
 
 
+def test_direct_policy_from_blind_reads_only_the_detached_shape_code():
+    """`policy=direct` (v17): widened from a blind policy it acts and values exactly as the blind one for random
+    inputs; it is called with the target's z_target (not z_diff, the confidence ignored); the policy loss reaches only
+    the policy (z_target detached: no gradient into the target encoder, the matcher or the touch encoder past
+    z_touch), and the new z_target columns learn."""
+    torch.manual_seed(0)
+    blind_cfg, direct_cfg = make_cfg(matcher="latent"), make_cfg(matcher="latent")
+    blind_cfg.policy.blind = True
+    direct_cfg.policy.merge_with(OmegaConf.load(CONFIGS / "policy" / "direct.yaml"))
+    blind, direct = TacFind(blind_cfg, SPEC), TacFind(direct_cfg, SPEC)
+    with torch.no_grad():
+        for v in blind.policy.parameters():
+            v.add_(0.05 * torch.randn_like(v))  # a "trained" blind policy
+    direct.load_state_dict(direct.policy.widen_blind(blind.state_dict()))  # blind's perception and policy
+    x, priv = make_inputs(4), torch.randn(4, SPEC.priv_dim)
+    seen, real = {}, direct.policy.forward
+    direct.policy.forward = lambda obs, z, zd, c, *a: seen.update(cue=zd) or real(obs, z, zd, c, *a)
+    d0, v0, _ = blind(**x, priv=priv)
+    d1, v1, p = direct(**x, priv=priv)
+    assert torch.equal(seen["cue"], p.z_target) and not seen["cue"].requires_grad
+    assert torch.equal(p.z_target, direct.encode_target(x["cloud"]).z) and p.z_target.abs().sum() > 0
+    assert torch.allclose(d0.mean, d1.mean, atol=1e-6) and torch.allclose(v0, v1, atol=1e-6)
+    assert direct.policy.actor[0].in_features == blind.policy.actor[0].in_features + blind_cfg.dim
+    (d1.mean.sum() + v1.sum()).backward()
+    assert all(p.grad is None for n, p in direct.named_parameters() if n.startswith(("target_encoder.", "matcher.")))
+    cut = SPEC.obs_dim + blind_cfg.dim
+    assert direct.policy.actor[0].weight.grad[:, cut:].abs().sum() > 0  # the z_target columns learn
+    direct.zero_grad(set_to_none=True)
+    direct.set_trainable(["policy"])  # as in the find stage: only the policy trains
+    dist, value, _ = direct(**x, priv=priv)
+    (dist.mean.sum() + value.sum()).backward()
+    assert all((p.grad is not None) == n.startswith("policy.") for n, p in direct.named_parameters()
+               if n != "policy.log_std")
+
+
 def test_blind_policy_gets_zeros():
     """A blind model given a target runs the matcher (for logging) but its policy sees zeros for z_diff and the
     confidence: the actions do not depend on them, and the policy is called with zeros."""

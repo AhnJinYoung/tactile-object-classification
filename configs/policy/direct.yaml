@@ -1,0 +1,11 @@
+# Direct actor-critic, the "no matcher" ablation: (o_t, z_touch, z_target), with z_target the frozen target encoder's
+# shape code of the target (detached, constant over an episode) through its own LayerNorm (`norm_target`) in place
+# of the matcher's z_diff and confidence. A blind policy's weights load with zero columns for it (`from_blind`, set by
+# the experiment), so the policy starts exactly as the blind one. The matcher still runs, for logging only.
+_target_: tacfind.networks.policy.ActorCritic
+dim: ${dim}
+hidden: ${policy_hidden}
+init_log_std: -1.0
+blind: false
+split_norm: true
+direct: true

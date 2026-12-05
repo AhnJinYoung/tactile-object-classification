@@ -1,0 +1,19 @@
+# @package _global_
+# v17, "no matcher" ablation of v15: target finding with the frozen v14 perception, but the actor (and critic) read
+# the frozen target encoder's shape code z_target (128, detached, own LayerNorm) instead of the matcher's z_diff and
+# confidence; the matcher still runs, for the confidence metrics only (as in v16). z_target's first-layer input
+# columns start at zero, so at step 0 the actor acts exactly as v12. Identical to v15 (find_perception) otherwise.
+# What it can show: whether the actor learns the touch-vs-target comparison itself from the sparse task reward, given
+# z_touch and the target's code (v17 near v15: the matcher is not needed; near v16: it is). What it cannot: the two
+# inputs differ in more than "who compares" - v15's extra input is 129 values that vary with touch (z_diff, b_hat)
+# and was trained on a supervised matching loss; v17's is 128 values constant over the episode, so any comparison has
+# to be built in the actor's MLP from the sum of the two embeddings in its first layer, without memory and with PPO
+# as the only signal. A v17 shortfall therefore says "not learnable this way in this budget", not "impossible".
+defaults:
+  - find_blind
+  - override /policy: direct
+  - _self_
+name: find_direct
+version: v17
+description: v17 target finding, no matcher - v12 actor reading the frozen v14 target shape code z_target, target-gated reward.
+policy: {from_blind: true}

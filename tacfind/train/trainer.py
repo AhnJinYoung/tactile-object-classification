@@ -299,6 +299,8 @@ class Trainer:
         action = dist.mean if self.deterministic else dist.sample()
         out = dict(action=action, logp=dist.log_prob(action).sum(-1), value=value, z_touch=p.z_touch,
                    z_diff=p.z_diff, conf_logit=p.conf_logit)
+        if self.model.direct:  # the update rebuilds the actor's input from the stored shape code
+            out["z_target"] = p.z_target
         if self.structured:  # u -> joint-target increments for the env; the gate for the phase diagnostics
             out["env_action"] = self.model.policy.env_action(action, w["jinv"])
             out |= {"gate": aux["gate"]} if aux.get("gate") is not None else {}
@@ -525,11 +527,12 @@ class Trainer:
         if new_match:
             z = model.touch_encoder(w["obs_hist"], w["hist_mask"])
             with torch.set_grad_enabled(torch.is_grad_enabled() and grad_match):
+                rows = code[self.lib_pos[w["target"]]]
                 p = Percept(z, **model.matcher(z if grad_match else z.detach(), w["touch_pts"], w["touch_mask"],
-                                               code[self.lib_pos[w["target"]]]))
+                                               rows), z_target=rows.z)
         elif st:
             z = model.touch_encoder(w["obs_hist"], w["hist_mask"]) if new_z else st["z_touch"]
-            p = Percept(z, st["z_diff"], st["conf_logit"], None)
+            p = Percept(z, st["z_diff"], st["conf_logit"], None, z_target=st.get("z_target"))
         terms, total = {}, torch.zeros((), device=self.dev)
         if "contrastive" in L:
             label = torch.where(w["touched"] >= 0, self.lib_pos[w["touched"].clamp(min=0)], -1)
