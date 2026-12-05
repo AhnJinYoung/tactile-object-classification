@@ -325,16 +325,16 @@ def test_direct_policy_from_blind_reads_only_the_detached_shape_code():
 
 
 def _scene_code(n_lib=5, dim=4):
-    """A hand-made library code: only z matters to `scene_stats` (tokens are unused there)."""
-    z = torch.eye(n_lib, dim) if n_lib <= dim else torch.randn(n_lib, dim)
-    return TargetCode(torch.zeros(n_lib, 2, dim), torch.zeros(n_lib, 2, 3), z)
+    """A hand-made library code: only z matters to `scene_stats` (tokens are unused there); object j's code is the
+    unit vector j (object 4's code is zero)."""
+    return TargetCode(torch.zeros(n_lib, 2, dim), torch.zeros(n_lib, 2, 3), torch.eye(n_lib, dim))
 
 
 def test_scene_stats_hand_made_cases():
     """`scene_stats` by hand: the target's own slot and empty slots are not "others"; one candidate only gives
     margin = b_target, max_other = 0, p_target = 1; a target that is not on the table is still the reference; the
     statistics and the argmax do not depend on the order of the candidates."""
-    code, logit = _scene_code(), lambda b: torch.logit(torch.tensor(b))
+    code, logit = _scene_code(), lambda b: torch.logit(torch.as_tensor(b))
     e = torch.tensor([[1.0, 0.0, 0.0, 0.0]] * 4)  # e_touch along object 0's code
     # world 0: target 0 at slot 1, others 2 and 3, one empty slot; world 1: target 0 alone (single candidate);
     # world 2: target 4 not on the table (absent), objects 0 and 1; world 3: world 0 with its slots permuted
