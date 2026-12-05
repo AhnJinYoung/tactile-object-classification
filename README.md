@@ -18,31 +18,29 @@ _Updated after every change or finished experiment. Last update: 2026-12-05._
 
 ### Previous work done
 
-- **What:** v18 `find_scene_set` prepared: target finding where the robot is given the point clouds of every object on
-  the table and the actor reads how well the touch fits the target relative to the others. A policy option
-  `policy=scene_set` (`configs/policy/scene_set.yaml`, `ActorCritic(scene_set=True)`, candidate logic in
-  `tacfind/networks/scene_set.py`): each step the frozen v14 matcher's confidence head runs on the same touch tokens
-  against every other scene object (and the target's own cloud, also when it is absent from the table), batched over
-  worlds x 8 slots in one call; the library codes are encoded once per rollout. Actor and critic input = v15's
-  [o_t, LN(z_touch), LN(z_diff), b_target] plus 4 detached statistics: p_target (softmax over the candidates' logits /
-  `scene_temp` = 1), margin b_target - max_other, max_other, and the margin of cos(e_touch, z_k); with no other
-  candidate margin = b_target, p_target = 1. Zero columns widen v12's actor as in v15. `configs/experiment/
-  find_scene_set.yaml` = v15 + `policy=scene_set` (resolved configs differ only in `policy.scene_set`,
-  `policy.scene_temp`, name, version, description). The statistics are stored per rollout step for the PPO update.
-  New metrics: `rel/p_target_hold_{target,distractor}`, `rel/margin_hold_{target,distractor}` (per step while
-  carrying the target / a distractor) and `rel/top1_hold` (candidate argmax = the held object); the training video
-  caption shows p_target and the margin; find-eval clips (badge "v18 scene set") show b_k per scene object.
-- **Why:** v15's main decision failure is judging one object at a time against an absolute confidence, while ranking
-  a touch among the scene objects is right 0.90 / 0.80 of the time (training / zero-shot objects). v18 is an
-  upper-bound setting (the scene's shapes are known); a catalogue variant is future work.
-- **Results** (measured, server CPU): 68 tests pass (`test_networks.py`, `test_find_clips.py`, `test_find_eval.py`,
-  `test_failures.py`, `test_collect.py`, `test_find_presets`): statistics on hand-made cases (masking, one candidate,
-  target absent, slot order), batched logits = one-by-one, step-0 actions and values equal the blind actor's, no
-  policy-loss gradient into perception, and the PPO update rebuilds the rollout's actor input and log-probabilities
-  from the stored statistics. A CPU smoke from the real v14 checkpoint (8 worlds, 4 iterations) logged `rel/*`
-  (and `heldout/rel_*`), wrote the three-view video with p_target and margin in the caption, and `--find-eval` with
-  clips and `--failures` ran; all deleted. Network cost per step (perceive + act, 1024 windows, CPU): 940 ms vs v15's
-  115 ms (8.2x); a CPU iteration (physics-bound) took the same time as v15's.
+- **What:** confusability analysis of v15 (`tacfind/diagnostics/confuse_*.py`, `confusability.py`, `pick_gate.py`,
+  `gate_report.py`, `scene_gate.py`; `scripts/evaluate.py --confusability` / `--pick-gate`): per object pair the
+  felt-shape distance (Chamfer of the CoACD collision hulls after the best rigid alignment), sizes, shape-code cosine,
+  touch-probe confusion and confidence; v15's wrong / false picks split by cause; the confidence distributions of
+  holds, an offline and a closed-loop confidence gate on the pick, and pick rules that know the other objects'
+  clouds. Results in `runs/reports/v15/confusability/` and on the report page under v15's failure cases.
+- **Why:** to learn whether v15's picking errors come from objects that cannot be told apart by touch, and whether
+  a confidence threshold (or a rescaled one) reaches a better F1 / success operating point.
+- **Results** (measured on the server CPU; training / zero-shot objects): only 9 % / 12 % of the 1481 / 1996 wrong
+  and false picks are between objects whose felt shapes differ by less than 4 mm (the hulls differ from the scans by
+  4.2 mm median); 37 % / 32 % are between pairs the frozen touch features separate (best probe confuses at most 10 %
+  of windows) and 54 % / 56 % between pairs they confuse. Per 1.5 s window a linear probe names the object with
+  top-1 0.52 / 0.63, the nearest shape code 0.45 / 0.40. Pair error rate follows touch confusion (Spearman 0.66 / 0.76)
+  and confidence (0.71 / 0.83) more than felt shape (-0.27 / -0.56); shape-code cosine vs felt shape: 0.25. Top
+  pairs: a_lego_duplo <-> c_lego_duplo (2.0 mm), baseball -> orange (100 errors, 4.1 mm, code cosine 0.97). Tennis
+  ball -> cup: 6 false picks in 8 exposures, 4.0 mm. The confidence of kept targets and kept distractors overlaps
+  (AUROC 0.70 / 0.63 at the pick): the best offline gate moves F1 0.69 -> 0.70 / 0.58 -> 0.58, and in closed loop
+  (1024 + 1024 episodes per tau) F1 falls with every tau (0.69, 0.67, 0.58, 0.50 / 0.57, 0.54, 0.48, 0.38 at tau 0,
+  0.1, 0.2, 0.3). Platt scaling fitted on training objects lowers the zero-shot calibration error 0.051 -> 0.022 but
+  cannot change the ranking. Ranking the touch among the scene's objects (matcher on every cloud) separates much
+  better (AUROC 0.84-0.94 / 0.77-0.87): accepting only the scene argmax lifts pick precision 0.89 -> 0.96 /
+  0.76 -> 0.91 and accuracy 0.70 -> 0.78 / 0.61 -> 0.67 (success 0.66 -> 0.62 / 0.52 -> 0.45 if a rejected pick
+  ends the episode); with the whole catalogue as candidates the gain is gone.
 
 ### Ongoing
 
@@ -62,6 +60,7 @@ _Updated after every change or finished experiment. Last update: 2026-12-05._
 | v18 run | `+experiment=find_scene_set` on 2 of GPUs 0-3 | two free GPUs |
 | v17 run | `+experiment=find_direct` on 2 GPUs (the no-matcher ablation) | the user's approval, free GPUs |
 | Catalogue variant | v18 with candidates = the whole object library instead of the scene's objects | v18's result |
+| Closed-loop scene gate | frozen v15, pick accepted only when the target is the scene argmax: `scripts/evaluate.py --run <v15> --split test --pick-gate <dir> --gate-stat margin --gate-scene --gate-taus 0` | a decision |
 | v10 / v8 / v7 milestones | `python scripts/milestone.py v10` (v8, v7) `--ssh ... --scp ...` | the runs |
 | v7 ablations | One switch off per run (`policy.<switch>=false`) | v7's result |
 | Memory | The actor forgets an object after the 1.5 s touch window; a recurrent or memory input | a decision |
