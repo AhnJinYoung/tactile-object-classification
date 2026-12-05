@@ -209,8 +209,8 @@ def scene_rules(res: dict, out: Path) -> None:
     for ax, (split, tag) in zip(axs, [(s, t) for s in ("train", "heldout") for t in ("all", "lookalike")]):
         sc = res[split]["gate"]["scene"]
         for r, (name, stat, point) in enumerate(RULES):
-            m = sc[stat][tag]["pessimistic"]
-            row = m["at_half"]["pessimistic"] if point == "at_half" else m[point]
+            m = sc[stat][tag]
+            row = m["at_half"]["pessimistic"] if point == "at_half" else m["pessimistic"][point]
             vals = [row[k] for k, _ in metrics]
             ax.bar(np.arange(4) + (r - 2) * 0.16, vals, 0.16, color=SERIES[r], edgecolor="white", linewidth=1,
                    label=name)
@@ -220,10 +220,11 @@ def scene_rules(res: dict, out: Path) -> None:
         ax.grid(axis="y", color=GRID, lw=0.6)
     axs[0].set_ylim(0, 1)
     axs[0].set_ylabel("episode-level metric (present + absent)")
-    axs[0].legend(frameon=False, fontsize=7, loc="lower left")
+    fig.legend(*axs[0].get_legend_handles_labels(), frameon=False, fontsize=8, ncol=5, loc="upper center",
+               bbox_to_anchor=(0.5, 0.93))
     fig.suptitle("v15 picks re-decided with the clouds of the other objects known (frozen matcher run once per "
                  "candidate; a rejected pick counts as no pick)", color=INK)
-    fig.tight_layout()
+    fig.tight_layout(rect=(0, 0, 1, 0.9))
     fig.savefig(out / "scene_rules.png", dpi=110)
     plt.close(fig)
 
