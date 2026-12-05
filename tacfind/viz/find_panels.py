@@ -87,7 +87,8 @@ def confidence(d: ImageDraw.ImageDraw, ep: dict, k: int, box: tuple) -> None:
     d.text((x0 + 14, y0 + 80), "confidence\nnow", font=font(13), fill=MUTED)
     if "rel" in ep:  # scene-set actor: the target against the other candidates
         p_t, margin = ep["rel"][k, :2]
-        d.text((x0 + 14, y0 + 114), f"p_target {p_t:.2f}\nmargin {margin:+.2f}", font=font(13, True), fill=YELLOW)
+        d.text((x1 - 12, y0 + 9), f"p_target {p_t:.2f}   margin {margin:+.2f}", font=font(13, True), fill=YELLOW,
+               anchor="ra")
     d.rectangle((x0 + 14, y1 - 52, x0 + 26, y1 - 40), fill=(0, 70, 52))
     d.text((x0 + 32, y1 - 54), "held: target", font=font(12), fill=MUTED)
     d.rectangle((x0 + 14, y1 - 34, x0 + 26, y1 - 22), fill=(90, 40, 10))
@@ -151,8 +152,9 @@ def scene(d: ImageDraw.ImageDraw, ep: dict, k: int, box: tuple) -> None:
     panel(d, box, f"Scene objects vs the {word} {name(ep['target_name'])}")
     b = ep.get("b_scene")  # scene-set actor: (S, K) each scene object's confidence b_k
     cols = (x0 + 14, x0 + 222, x0 + 290, x0 + 340, x0 + 455, x0 + 556) if b is None else (
-        x0 + 14, x0 + 190, x0 + 245, x0 + 285, x0 + 390, x0 + 556, x0 + 480)
-    heads = ("object", "touched", "lifts", "cos e_touch·z_t", "cos z_obj·z_t", "now") + ("b_k now",) * (b is not None)
+        x0 + 14, x0 + 190, x0 + 250, x0 + 295, x0 + 385, x0 + 556, x0 + 485)
+    heads = ("object", "touched", "lifts", "cos e_touch·z_t", "cos z_obj·z_t", "now") if b is None else (
+        "object", "touched", "lifts", "cos e·z_t", "cos z·z_t", "now", "b_k now")
     for x, text in zip(cols, heads):
         d.text((x, y0 + 30), text, font=font(12, True), fill=MUTED)
     best = int(np.argmax(ep["shape_scene"]))
