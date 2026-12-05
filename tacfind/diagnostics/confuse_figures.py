@@ -180,7 +180,7 @@ def operating_point(res: dict, out: Path) -> None:
                 for c, v in enumerate((det["f1"], det["recall"], det["accuracy"])):
                     ax.plot(float(tau), v, "o", color=SERIES[c], ms=8, mec="white", mew=2)
         ax.axhline(0.9, color="#c2c2c2", lw=1)
-        ax.text(0.99, 0.905, "goal 0.9", ha="right", color=INK2, fontsize=8)
+        ax.text(0.69, 0.905, "goal 0.9", ha="right", color=INK2, fontsize=8)
         ax.set_xlim(0, 0.7)
         ax.set_ylim(0, 1)
         ax.set_xlabel("gate threshold tau on the confidence")

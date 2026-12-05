@@ -17,6 +17,7 @@ from tacfind.diagnostics import confuse_errors as ce
 from tacfind.diagnostics import gate_report as gr
 from tacfind.diagnostics.confuse_figures import figures
 from tacfind.diagnostics.confuse_pairs import groups, split_data, spearman
+from tacfind.diagnostics.scene_gate import scene_analysis
 from tacfind.report.failures import load
 
 DELTA = 5.0  # mm: felt-shape distance below which a pair is "inherently ambiguous"
@@ -123,6 +124,13 @@ def gate_part(fail_dir: Path, gate_dir: Path | None, split: str, sd: dict) -> di
     rel = gr.sweep(rec, "rel", s_p=gr.relative_stat(rec, "present"), s_a=gr.relative_stat(rec, "absent"))
     res["relative"] = {m: gr.operating_points(c) for m, c in rel.items()}
     res["size_matched_conf"] = size_matched_conf(rec, sd)
+    scene = gate_dir / f"gate_{split}_now_scene_off.npz" if gate_dir else None
+    if scene and scene.exists():
+        rs = load(scene)
+        pos = np.full(sd["ids"].max() + 1, -1)
+        pos[sd["ids"]] = np.arange(len(sd["ids"]))
+        flags = [ce.lookalike_flags(sd, rs[c]["ep"], DELTA) > 0 for c in ("present", "absent")]
+        res["scene"] = scene_analysis(rs, pos, *flags)
     for name, f in (("closed_loop", f"gate_{split}_now.json"), ("closed_loop", f"gate_{split}.json"),
                     ("closed_loop_margin", f"gate_{split}_margin_scene.json")):
         if gate_dir and (gate_dir / f).exists() and name not in res:

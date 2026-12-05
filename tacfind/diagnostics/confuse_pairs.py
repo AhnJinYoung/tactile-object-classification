@@ -63,6 +63,8 @@ def touch_pairs(touch: dict) -> dict[str, np.ndarray]:
     """(n, n) symmetric pairwise confusion 1 - (P + P.T) / 2 of every touch head, and the confidence tables
     as given (conf_mean_*[X, Y]: touching X, target Y; conf_pair_auroc_*[Y, X])."""
     out = {f"confuse_{h}": 1 - (touch[f"pair_{h}"] + touch[f"pair_{h}"].T) / 2 for h in TOUCH_HEADS}
+    for v in out.values():
+        np.fill_diagonal(v, np.nan)
     return out | {k: touch[k] for k in touch if k.startswith("conf_")}
 
 

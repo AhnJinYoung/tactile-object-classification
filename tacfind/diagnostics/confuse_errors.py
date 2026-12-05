@@ -70,19 +70,24 @@ def ceilings(sd: dict, cls: dict) -> dict:
     return out
 
 
-def lookalikes(sd: dict, delta: float) -> dict:
-    """v15 with vs without a look-alike (felt aligned Chamfer to the target < delta) on the table, and the ceiling a
-    perfect shape-only policy has: in a present scene with m look-alikes it finds the target with chance 1 / (1 + m);
-    an absent scene with a look-alike feels like a present one (counted as a false pick)."""
+def lookalike_flags(sd: dict, ep: dict, delta: float) -> np.ndarray:
+    """(episodes,) number of look-alikes of the target (felt aligned Chamfer < delta) on the table."""
     pos = np.full(sd["ids"].max() + 1, -1)
     pos[sd["ids"]] = np.arange(len(sd["ids"]))
     close = sd["felt_aligned"] < delta
     np.fill_diagonal(close, False)
+    y, scene = pos[ep["target"]], np.where(ep["scene"] >= 0, pos[ep["scene"].clip(0)], -1)
+    return ((scene >= 0) & close[y[:, None], scene.clip(0)] & (scene != y[:, None])).sum(1)
+
+
+def lookalikes(sd: dict, delta: float) -> dict:
+    """v15 with vs without a look-alike (felt aligned Chamfer to the target < delta) on the table, and the ceiling a
+    perfect shape-only policy has: in a present scene with m look-alikes it finds the target with chance 1 / (1 + m);
+    an absent scene with a look-alike feels like a present one (counted as a false pick)."""
     out = {}
     for cond in ("present", "absent"):
         ep = sd["rec"][cond]["ep"]
-        y, scene = pos[ep["target"]], np.where(ep["scene"] >= 0, pos[ep["scene"].clip(0)], -1)
-        m = ((scene >= 0) & close[y[:, None], scene.clip(0)] & (scene != y[:, None])).sum(1)
+        m = lookalike_flags(sd, ep, delta)
         o = ep["outcome"]
         rows = {}
         for tag, mask in (("with", m > 0), ("without", m == 0)):
