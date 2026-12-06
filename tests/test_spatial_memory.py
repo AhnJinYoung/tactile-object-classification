@@ -11,7 +11,7 @@ from omegaconf import OmegaConf
 from tacfind.envs.spatial_memory import SpatialMemory, width
 
 CFG = OmegaConf.load(Path(__file__).resolve().parents[1] / "configs" / "policy" / "memory.yaml").memory
-ZONE = SimpleNamespace(center=[-0.625, -0.05], size=[0.45, 0.60])  # grid: x -0.9..-0.35, y -0.45..0.35 (+5 cm)
+ZONE = SimpleNamespace(center=[-0.625, -0.05], size=[0.45, 0.60])  # grid: x -0.90..-0.35, y -0.40..0.30 (+5 cm)
 
 
 class FakeEnv:
@@ -44,8 +44,8 @@ def cell(mem, x, y) -> int:
 def test_cells_visited_contact_and_conf_max():
     env = FakeEnv()
     mem = SpatialMemory(env, CFG)
-    assert width(8) == 327 and mem.cell_of(torch.tensor([-0.899, -0.449]))[0] == 0
-    assert cell(mem, -0.36, 0.34) == 63 and not mem.cell_of(torch.tensor([-0.2, 0.0]))[1]  # outside: no cell
+    assert width(8) == 327 and mem.cell_of(torch.tensor([-0.899, -0.399]))[0] == 0
+    assert cell(mem, -0.36, 0.29) == 63 and not mem.cell_of(torch.tensor([-0.2, 0.0]))[1]  # outside: no cell
     env.place(0, -0.6, 0.0, 0.03)   # low: searched
     env.place(1, -0.6, 0.0, 0.20)   # high: not searched
     env.place(2, -0.2, 0.0, 0.01)   # outside the grid
@@ -91,7 +91,7 @@ def test_reset_per_world_and_batch_independence():
     mem.observe(obs(env, valid))
     mem.feel(torch.arange(3), torch.tensor([0.2, 0.5, 0.8]))
     before = mem.view(torch.arange(3))
-    env.place(1, -0.6, 0.3, 0.02)  # world 1 moves and feels more; worlds 0 and 2 restart their episode
+    env.place(1, -0.6, 0.25, 0.02)  # world 1 moves and feels more; worlds 0 and 2 restart their episode
     first = torch.tensor([True, False, True])
     mem.observe(obs(env, valid, first))
     mem.feel(torch.tensor([1]), torch.tensor([0.9]))
@@ -135,7 +135,7 @@ def test_bonus_is_bounded_and_stops_once_the_target_is_held():
     for i in range(8):
         for j in range(8):
             for w in range(3):
-                env.place(w, -0.9 + 0.069 * (i + 0.5), -0.45 + 0.0875 * (j + 0.5), 0.02)
+                env.place(w, -0.9 + 0.069 * (i + 0.5), -0.40 + 0.0875 * (j + 0.5), 0.02)
             mem.observe(obs(env))
             total += mem.bonus(held if i == j == 0 else no, done if i == j == 0 else no)
     assert mem.visited[0].all() and abs(float(total[0]) - CFG.cell_cap) < 1e-5
