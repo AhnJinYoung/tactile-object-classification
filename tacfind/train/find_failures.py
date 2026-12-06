@@ -7,7 +7,8 @@ the closest tcp approach; the start positions of the tcp and the objects with th
 episode, slot, start, highest confidence and the object's height and pad contacts at the release. For a scene-set
 actor (v18) also the scene statistics it acted on (`networks/scene_set.STATS`): per carry at the lift, 1 s into it and
 at its last carried step, per scene object the highest p_target while touching it, per episode at its end. Written as
-`<dir>/failures_<split>.npz`; classified by `tacfind/report/failures.py`.
+`<dir>/failures_<split>.npz`; classified by `tacfind/report/failures.py`. `find_eval(..., failures=<dir>)` records
+them in the evaluation's own mean-action rollouts instead (the same episodes, without the replay).
 """
 
 import json
@@ -114,16 +115,25 @@ def failure_records(cfg, out: Path, split: str, episodes: int, seed: int = 0) ->
     tr = build(cfg, split, cfg.n_envs, {"env.objects.sets": None, "init_only": None, "heldout_probe.every": 0,
                                         "env.render.view_size": [320, 240]})  # as find_eval
     names = {int(j): o.family for j, o in zip(tr.env.lib_ids, tr.env.split_objects)}
+    recs = {absent: play(tr, False, absent, episodes, seed, recorder=FailureRecorder) for absent in (False, True)}
+    tr.close()
+    return save_records(recs, names, out, split)
+
+
+def save_records(recs: dict, names: dict[int, str], out: Path, split: str) -> dict:
+    """Write the records of the present / absent rollouts ({absent: FailureRecorder}) as `out`/failures_<split>.npz.
+
+    Returns:
+        {condition: outcome counts}.
+    """
     arrays, counts = {"names": np.array(json.dumps(names))}, {}
-    for absent in (False, True):
-        rec = play(tr, False, absent, episodes, seed, recorder=FailureRecorder)
+    for absent, rec in recs.items():
         ep, ev = rec.records()
         cond = "absent" if absent else "present"
         arrays |= {f"{cond}/ep/{k}": v for k, v in ep.items()} | {f"{cond}/carry/{k}": v for k, v in ev.items()}
         counts[cond] = {k: v["k"] for k, v in condition_tables(ep, ev, not absent, names)["outcomes"].items()
                         if isinstance(v, dict) and "k" in v}
         print(f"failures {split} {cond}: {counts[cond]}", flush=True)
-    tr.close()
     out.mkdir(parents=True, exist_ok=True)
     np.savez_compressed(out / f"failures_{split}.npz", **arrays)
     return counts

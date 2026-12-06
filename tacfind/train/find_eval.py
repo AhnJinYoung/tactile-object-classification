@@ -197,7 +197,7 @@ def play(tr: Trainer, deterministic: bool, absent: bool, episodes: int, seed: in
 
 
 def find_eval(cfg, out: Path, split: str, label: str, episodes: int, sampled_episodes: int, film: int, keep: int,
-              clips: dict[str, int], seed: int = 0) -> dict:
+              clips: dict[str, int], seed: int = 0, failures: Path | None = None) -> dict:
     """Evaluate one split: target present / absent x mean / sampled actions; write `out`/eval_<split>.json and the
     clips (`find_clips.write_clips`) of the mean-action rollouts.
 
@@ -206,9 +206,12 @@ def find_eval(cfg, out: Path, split: str, label: str, episodes: int, sampled_epi
         episodes / sampled_episodes: episodes per world with the mean / sampled action (0: skip).
         film, keep: worlds whose first `keep` mean-action episodes are kept for clips. clips: {"<target>_<outcome>":
             count} to film, target present | absent, outcome target | other | none | fail | pick (any pick).
+        failures: also write the failure records of the mean-action rollouts there (`find_failures.save_records`;
+            the recorder only reads, so the episodes are those of a run without it).
     Returns:
         the written evaluation.
     """
+    from tacfind.train.find_failures import FailureRecorder, save_records
     from tacfind.viz.find_clips import write_clips
     tr, names = _build(cfg, split)
     res, shown = {"conditions": {}}, []
@@ -217,13 +220,16 @@ def find_eval(cfg, out: Path, split: str, label: str, episodes: int, sampled_epi
         for absent in (False, True):
             if not n_ep:
                 continue
-            rec = play(tr, action == "sampled", absent, n_ep, seed, *((film, keep) if action == "mean" else (0, 0)))
+            rec = play(tr, action == "sampled", absent, n_ep, seed, *((film, keep) if action == "mean" else (0, 0)),
+                       recorder=FailureRecorder if failures and action == "mean" else FindRecorder)
             recs[absent] = rec
             key = f"{'absent' if absent else 'present'}_{action}"
             res["conditions"][key] = condition_tables(*rec.records(), not absent, names)
             print(f"find_eval {split} {key}: {json.dumps(res['conditions'][key]['outcomes'])}", flush=True)
         if len(recs) == 2:
             res[action] = split_tables(recs[False].records(), recs[True].records(), names)
+        if action == "mean" and failures and len(recs) == 2:
+            save_records(recs, names, failures, split)
         if action == "mean" and clips and recs:
             shown = write_clips(tr, recs, res, clips, out, split, label, names)
     tr.close()
