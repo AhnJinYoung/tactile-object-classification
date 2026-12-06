@@ -1,7 +1,8 @@
 """Episode clips of the target-finding evaluation (`tacfind/train/find_eval.py`): typical episodes of chosen outcomes,
 rendered from the stored display states in three views (overview, side, hand close-up; `render.find_views`) above the
 live panels of `find_panels.py` (confidence, cosine of e_touch to the library, scene objects vs the target, state
-strip with z_diff), the settings as badges and, over the last 1.5 s, the outcome. Real speed (one frame per `stride`
+strip with z_diff), the settings as badges and, over the last 1.5 s, the outcome; a memory actor's grid (visited,
+contact, confidence) is an inset in the overview. Real speed (one frame per `stride`
 control steps), 1280 x 720.
 
 Typical, not cherry-picked: among the filmed episodes of an outcome, those closest to the condition's median number
@@ -18,6 +19,7 @@ import torch.nn.functional as F
 from PIL import Image, ImageDraw
 
 from tacfind.envs.render import WorldRenderer
+from tacfind.train.viz import memory_inset, paste
 from tacfind.viz import find_panels as fp
 
 VIEWS = ("overview", "side", "hand")
@@ -88,8 +90,8 @@ class ClipWriter:
         self.env, self.names, self.split = tr.env, names, split
         self.version = label.split("_")[0]
         m = tr.model
-        self.actor = "blind control" if m.blind else "shape code" if m.direct else "scene set" if m.scene_set else \
-            "perception"
+        self.actor = "blind control" if m.blind else "shape code" if m.direct else "memory + scene set" if (
+            m.spatial and m.scene_set) else "memory" if m.spatial else "scene set" if m.scene_set else "perception"
         self.ren = WorldRenderer(tr.env, list(VIEWS), "find_views")
         c = tr.env.cfg
         self.dt = c.timestep * c.substeps
@@ -163,6 +165,9 @@ class ClipWriter:
                     ImageDraw.Draw(im := Image.fromarray(tiles[0])).text((92, tiles[0].shape[0] - 22),
                                                                          "absent target's shape", fill=(255, 255, 255))
                     tiles[0] = np.asarray(im)
+                if "mem_visited" in f:  # memory actor: its grid in the overview's top-right corner
+                    grid = memory_inset(f, w, 7)
+                    tiles[0] = paste(tiles[0], grid, VIEW_SIZE[0] - grid.shape[1] - 4, 4)
                 img = fp.frame(ep, k, tiles)
                 for _ in range(1 + HOLD_END * (k == len(fs) - 1)):
                     out.append_data(img)

@@ -9,6 +9,9 @@ A direct policy (`direct`, the "no matcher" ablation) reads the target's shape c
 the confidence, through its own LayerNorm (`norm_target`); it widens from a blind policy in the same way.
 A scene-set policy (`scene_set`, v18) also reads the scene-relative statistics of the target (`scene_set.STATS`: how
 well the touch fits the target compared with the other objects on the table), appended after the confidence.
+A memory policy (`memory`, v19) also reads the spatial memory block (`envs/spatial_memory.py`: a table grid of where
+the hand searched, what it felt and how confident the matcher was there), appended after those; it widens from a
+blind policy with zero columns as well.
 """
 
 from collections.abc import Sequence
@@ -18,6 +21,7 @@ from torch import Tensor, nn
 from torch.distributions import Normal
 
 from tacfind.networks import mlp
+from tacfind.envs.spatial_memory import width as memory_width
 from tacfind.networks.scene_set import STATS
 
 
@@ -27,7 +31,8 @@ class ActorCritic(nn.Module):
     def __init__(self, obs_dim: int, act_dim: int, priv_dim: int, dim: int, hidden: Sequence[int] = (256, 256, 128),
                  init_log_std: float = 0.0, blind: bool = False, actor_priv_dim: int = 0,
                  reset_log_std: float | None = None, floor_log_std: float | None = None, split_norm: bool = False,
-                 from_blind: bool = False, direct: bool = False, scene_set: bool = False, scene_temp: float = 1.0):
+                 from_blind: bool = False, direct: bool = False, scene_set: bool = False, scene_temp: float = 1.0,
+                 memory: dict | None = None):
         """Args:
             obs_dim: D_o. act_dim: action size. priv_dim: privileged state size (0 = none).
             dim: width of z_touch and z_diff. hidden: hidden widths of both MLPs. init_log_std: initial log std.
@@ -41,6 +46,8 @@ class ActorCritic(nn.Module):
             direct: (split_norm only) the target input is z_target (B, dim) instead of [z_diff, confidence].
             scene_set: (split_norm, not direct) also read the (B, 4) scene statistics `rel` after the confidence.
             scene_temp: softmax temperature of the statistic p_target (read by `TacFind.perceive`).
+            memory: (split_norm, not direct) the spatial memory's config (`policy.memory`, its `grid` G sets the
+                width 5 G^2 + 7 of the extra input `spatial`); None = no memory.
         """
         super().__init__()
         self.priv_dim, self.blind, self.actor_priv_dim = priv_dim, blind, actor_priv_dim
@@ -48,7 +55,9 @@ class ActorCritic(nn.Module):
         assert self.split or not self.direct, "a direct policy needs split_norm"
         self.scene_set, self.scene_temp = scene_set and self.split and not self.direct, scene_temp
         assert self.scene_set == scene_set, "a scene-set policy needs split_norm and no direct input"
-        self.n_target = 0 if blind else dim + (not self.direct) + len(STATS) * self.scene_set  # target-side inputs
+        self.n_memory = memory_width(memory["grid"]) if memory is not None else 0
+        assert not self.n_memory or (self.split and not self.direct), "a memory policy needs split_norm, not direct"
+        self.n_target = 0 if blind else dim + (not self.direct) + len(STATS) * self.scene_set + self.n_memory
         # latents have no fixed scale, unlike the normalised o_t
         self.norm = nn.LayerNorm(dim if blind or self.split else 2 * dim)
         if self.direct:
@@ -63,13 +72,14 @@ class ActorCritic(nn.Module):
 
     def forward(self, obs: Tensor, z_touch: Tensor, z_diff: Tensor, conf: Tensor,
                 priv: Tensor | None = None, apriv: Tensor | None = None,
-                rel: Tensor | None = None) -> tuple[Normal, Tensor]:
+                rel: Tensor | None = None, spatial: Tensor | None = None) -> tuple[Normal, Tensor]:
         """Args:
             obs: (B, D_o) current observation o_t. z_touch: (B, dim). z_diff: (B, dim) the target input: z_diff,
                 or z_target for a direct policy. conf: (B,) confidence in [0, 1] (unused by a direct policy).
             priv: (B, priv_dim) privileged state, required when priv_dim > 0.
             apriv: (B, actor_priv_dim) the actor's privileged object input, required when actor_priv_dim > 0.
             rel: (B, 4) scene statistics (`scene_set.STATS`), required by a scene-set policy.
+            spatial: (B, 5 G^2 + 7) spatial memory block (`SpatialMemory.view`), required by a memory policy.
         Returns:
             action distribution with (B, act_dim) mean, value (B,).
         """
@@ -79,7 +89,7 @@ class ActorCritic(nn.Module):
             x = torch.cat([obs, self.norm(z_touch), self.norm_target(z_diff)], -1)
         elif self.split:
             x = torch.cat([obs, self.norm(z_touch), self.norm_diff(z_diff), conf[:, None]]
-                          + [rel] * self.scene_set, -1)
+                          + [rel] * self.scene_set + [spatial] * bool(self.n_memory), -1)
         else:
             x = torch.cat([obs, self.norm(torch.cat([z_touch, z_diff], -1)), conf[:, None]], -1)
         if self.actor_priv_dim:
@@ -91,7 +101,8 @@ class ActorCritic(nn.Module):
 
     def widen_blind(self, state: dict[str, Tensor], prefix: str = "policy.") -> dict[str, Tensor]:
         """A blind policy's weights in this sighted `split_norm` policy's layout: zero columns for the target inputs
-        (LN(z_diff), the confidence and the scene statistics, or LN(z_target) when direct) in the first layer of actor
+        (LN(z_diff), the confidence, the scene statistics and the memory block, or LN(z_target) when direct) in the
+        first layer of actor
         and critic, the target input's LayerNorm from this policy. With them the policy computes exactly the blind
         policy's action distribution and value, whatever the target inputs are.
 

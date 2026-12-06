@@ -1,0 +1,24 @@
+# @package _global_
+# v19, target finding with a spatial memory: v15 (find_perception) plus an explicit memory of where the hand has been
+# and what it felt there (`policy=memory`, tacfind/envs/spatial_memory.py). A G x G grid (G = 8) fixed to the table
+# keeps, per world and episode, the searched cells, the cells where a pad felt an object, the frozen v14 matcher's
+# highest confidence per cell, the cells where a lifted object was set down again, and the time since each visit;
+# the actor and critic read it flat (327 values, detached) with the hand's xy, the best confidence and the offset to
+# its cell, the searched fraction and the time left. Built only from the robot's own pad positions (forward
+# kinematics), pad contacts and the matcher's output: no object pose or identity. Its first-layer columns start at
+# zero, so at step 0 the actor acts exactly as v12 (as v15 did). A small bonus pays each newly searched cell (0.03,
+# at most 0.6 per episode, none once the target was held; +10 for success). Identical to v15 otherwise (weights,
+# frozen perception, reward, scenes, 20 s episodes, budget, seed, floor_log_std).
+# What it can show: whether coverage (v15: 12 % / 10 % of episodes never reach the target) and returning to the best
+# candidate (v15 keeps the first look-alike in 312 of 362 wrong picks) are limited by the actor's 1.5 s window.
+# What it cannot: the memory is hand-designed (cells of ~7 x 9 cm can hold two small objects, conf_max is the frozen
+# matcher's absolute confidence, a "set down" is any carry that ends), so a null result says "this memory does not
+# help in this budget", not that memory cannot; the bonus changes the reward, so gains in coverage are partly bought.
+defaults:
+  - find_blind
+  - override /policy: memory
+  - _self_
+name: find_memory
+version: v19
+description: v19 target finding with a spatial memory - v15 plus a table grid of searched cells, contacts, the matcher's best confidence per cell and set-down cells; a capped new-cell bonus.
+policy: {from_blind: true}

@@ -4,7 +4,8 @@ touch_encoder(obs_hist) -> z_touch; target_encoder(cloud) -> TargetCode; matcher
 -> z_diff, confidence, e_touch; policy(o_t, z_touch, z_diff, confidence) -> (action distribution, value). A direct
 policy (`policy=direct`) gets the target's shape code z_target in place of (z_diff, confidence). A scene-set policy
 (`policy=scene_set`) also gets the target's scene-relative statistics: the matcher's confidence head is run on the same
-touch against every other object on the table (`scene_set.py`).
+touch against every other object on the table (`scene_set.py`). A memory policy (`policy=memory`) also gets the
+spatial memory block (`envs/spatial_memory.py`), kept by the trainer and passed in `extra`.
 Each module is built by Hydra from its config group, so swapping an architecture is a config change.
 """
 
@@ -84,6 +85,11 @@ class TacFind(nn.Module):
         """The policy also reads the target's scene-relative statistics (`policy=scene_set`)."""
         return getattr(self.policy, "scene_set", False)
 
+    @property
+    def spatial(self) -> bool:
+        """The policy also reads the spatial memory block (`policy=memory`)."""
+        return bool(getattr(self.policy, "n_memory", 0))
+
     def perceive(self, obs_hist: Tensor, hist_mask: Tensor, touch_pts: Tensor, touch_mask: Tensor,
                  target: TargetCode | None, cand: Candidates | None = None) -> Percept:
         """Args:
@@ -116,7 +122,8 @@ class TacFind(nn.Module):
             detach_matcher: stop policy-loss gradients into z_diff / confidence (z_touch keeps its gradient path).
                 A direct policy's z_target and a scene-set policy's statistics are always detached.
             apriv: (B, actor_priv_dim) the teacher actor's privileged object input (None: not a teacher).
-            extra: further policy inputs (structured policy: mem, mem_valid, grid).
+            extra: further policy inputs (structured policy: mem, mem_valid, grid; memory policy: spatial (B, D),
+                always detached).
         Returns:
             action distribution (mean (B, act_dim)), value (B,), the policy's auxiliary outputs ({} if none).
         """
@@ -129,6 +136,8 @@ class TacFind(nn.Module):
             z_diff, conf = z_diff.detach(), conf.detach()
         if self.scene_set:  # the statistics never pass gradients back (like the matcher's outputs by default)
             extra = (extra or {}) | {"rel": percept.rel.detach()}
+        if self.spatial:  # the memory never passes gradients back: it is built from detached signals
+            extra = extra | {"spatial": extra["spatial"].detach()}
         out = self.policy(obs_hist[:, -1], percept.z_touch, z_diff, conf, priv, apriv, **(extra or {}))
         return out if len(out) == 3 else (*out, {})
 

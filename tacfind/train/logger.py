@@ -193,6 +193,11 @@ def rates(s: dict) -> dict:
         out |= {f"rel/{v}_{k}": s[f"c/rel_{v}_{k}"] / s[f"c/n_{k}"] for k in HOLD_EVENTS
                 for v in ("p_target", "margin")}
         out["rel/top1_hold"] = s["c/rel_top1_hold"] / s["c/n_hold"]
+    if "c/mem_n" in s:  # memory actor (SpatialMemory.add_sums): its grid at the episode end, lifts at the best cell
+        m = s["c/mem_n"]
+        out |= {"mem/visited_frac": s["c/mem_visited"] / m, "mem/cells_contact": s["c/mem_contact"] / m,
+                "mem/cells_rejected": s["c/mem_rejected"] / m, "mem/conf_max": s["c/mem_conf"] / m,
+                "mem/lift_at_best": s["c/mem_lift_best"] / s["c/mem_lift"]}
     return out
 
 

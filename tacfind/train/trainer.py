@@ -17,6 +17,7 @@ from omegaconf import DictConfig
 
 from tacfind.envs.bin_env import BinEnv
 from tacfind.envs.explorer import Explorer
+from tacfind.envs.spatial_memory import SpatialMemory
 from tacfind.networks.model import Percept, TacFind
 from tacfind.networks.scene_set import scene_top1
 from tacfind.train import dist
@@ -28,7 +29,7 @@ from tacfind.train.metrics import object_share, perception_metrics, scene_mask
 from tacfind.train import structured_loss as aux_loss
 from tacfind.train.rollout import END_FIELDS, Rollout, future_flag, gae
 from tacfind.train.stages import Stage, matcher_inputs, overlaps, parse_stages
-from tacfind.train.viz import BARS, DATA_OBJECT, PER_OBJECT, Clip, plot_curves, plot_per_object
+from tacfind.train.viz import BARS, DATA_OBJECT, PER_OBJECT, Clip, memory_inset, plot_curves, plot_per_object
 
 PERCEPTION = ("contrastive", "confidence", "chamfer")
 
@@ -100,6 +101,7 @@ class Trainer:
             from tacfind.train.teacher import Teacher
             self.teacher = Teacher(cfg.policy.aux.imitate.ckpt, env.spec, self.dev)
         self.progress = 0.0  # finished fraction of the current stage (imitation weight schedule)
+        self.memory = self.new_memory(env)  # policy=memory: the spatial grid of every world (envs/spatial_memory.py)
         self.obs = env.reset()
         self._store_obs(self.T + self.H - 1, self.obs, None)  # the "next" slot: `advance` moves it to step 0
         self.ep_ret, self.ep_len = torch.zeros(self.N, device=self.dev), torch.zeros(self.N, device=self.dev)
@@ -120,6 +122,10 @@ class Trainer:
         if logger:
             logger.write_summary(device=str(self.dev), gpu_name=gpu, n_envs=self.N, workers=self.world,
                                  n_envs_total=self.N * self.world, params=self.model.param_counts())
+
+    def new_memory(self, env: BinEnv) -> SpatialMemory | None:
+        """The spatial memory of `env`'s worlds for a memory policy (None for the other policies)."""
+        return SpatialMemory(env, self.cfg.policy.memory) if self.model.spatial else None
 
     def _init_weights(self, state: dict, only: list[str] | None) -> None:
         """Load `init_from` weights: all of them (strict), or only the sub-modules named in `only` (dotted names; e.g.
@@ -276,6 +282,8 @@ class Trainer:
             info = {"tip_obj": obs["pts_valid"].long(), "conf_gt": obs["first"].float(),
                     "priv": torch.zeros(self.N, self.env.spec.priv_dim, device=self.dev)}
         keep, env = ~obs["first"], self.env
+        if self.memory is not None:  # every observation once, in order (a first one clears the world's memory)
+            self.memory.observe(obs)
         self.contact_steps = self.contact_steps * keep + obs["pts_valid"].any(1)
         self.buf.add_obs(k, o=obs["o"], pts=obs["pts"], valid=obs["pts_valid"], first=obs["first"],
                          target=obs["target"], obj=torch.where(keep[:, None], info["tip_obj"], -1).long(),
@@ -297,10 +305,16 @@ class Trainer:
         cand = candidates(w, self.lib_pos, code) if self.model.scene_set else None
         p = self.model.perceive(w["obs_hist"], w["hist_mask"], w["touch_pts"], w["touch_mask"],
                                 None if code is None else code[self.lib_pos[w["target"]]], cand)
-        dist, value, aux = self.model.act(w["obs_hist"], p, w["priv"], apriv=w["apriv"], extra=self._extra(w))
+        spatial = None
+        if self.memory is not None:  # this observation's confidence enters the grid before the actor reads it
+            self.memory.feel(idx, p.conf)
+            spatial = self.memory.view(idx)
+        dist, value, aux = self.model.act(w["obs_hist"], p, w["priv"], apriv=w["apriv"], extra=self._extra(w, spatial))
         action = dist.mean if self.deterministic else dist.sample()
         out = dict(action=action, logp=dist.log_prob(action).sum(-1), value=value, z_touch=p.z_touch,
                    z_diff=p.z_diff, conf_logit=p.conf_logit)
+        if spatial is not None:  # the update reads the stored block: exactly the actor's input
+            out["spatial"] = spatial
         if self.model.direct:  # the update rebuilds the actor's input from the stored shape code
             out["z_target"] = p.z_target
         if cand is not None:  # the update reads the stored statistics; the rest is for the metrics and clips
@@ -310,8 +324,11 @@ class Trainer:
             out |= {"gate": aux["gate"]} if aux.get("gate") is not None else {}
         return out
 
-    def _extra(self, w: dict) -> dict | None:
-        """Touch-memory inputs of the structured policy from a window (None for the other policies)."""
+    def _extra(self, w: dict, spatial: torch.Tensor | None = None) -> dict | None:
+        """Touch-memory inputs of the structured policy from a window, the memory policy's block `spatial` (None for
+        the other policies)."""
+        if spatial is not None:
+            return {"spatial": spatial}
         return {k: w[k] for k in ("mem", "mem_valid", "grid")} if self.structured else None
 
     def _act_all(self, t: int, code) -> dict:
@@ -337,11 +354,18 @@ class Trainer:
                 self._frame(t, stage, it, code, out)
             s["contact"] += self.obs["pts_valid"].any(1).float().mean()
             self.obs, reward, done, info = env.step(action)
+            if self.memory is not None:  # the finished episodes' grids, before their worlds' next observation
+                self.memory.add_sums(s, info, done)
+            self._store_obs(t + H, self.obs, info)
+            if self.memory is not None:  # exploration bonus: newly searched cells of this observation
+                info["r/mem_cell"] = self.memory.bonus(info["f/hold_target"], done)
+                reward = reward + info["r/mem_cell"]
+                if env.last:
+                    env.last |= {"r/mem_cell": info["r/mem_cell"], "reward": reward}
             bad = info.get("bad", torch.zeros_like(done))  # broken physics: the world restarted, the step is dropped
             carried = {"carried": info["m/lifted_frac"] > 0} if self.structured else {}  # grasp-confidence labels
             self.buf.add_step(t, reward=reward, done=done, trunc=info["trunc"], bad=bad, **out, **carried)
             s["bad"] += bad.sum()
-            self._store_obs(t + H, self.obs, info)
             if self.live:  # one sync per step; driver, reset and pause commands are ignored (data stays undisturbed)
                 self.live.sync()
             self.ep_ret += reward
@@ -379,7 +403,8 @@ class Trainer:
         if self.find_caption is not None:  # target finding: target, touched object, confidence, outcome
             conf = float(torch.sigmoid(conf_logit))
             rel = tuple(mine["rel"][0, :2].tolist()) if "rel" in mine else None
-            if self.clip.add(*self.find_caption(i, self.obs, conf, f"{stage.name} it {it}", rel)):
+            inset = memory_inset(self.memory.state(slice(i, i + 1)), 0) if self.memory is not None else None
+            if self.clip.add(*self.find_caption(i, self.obs, conf, f"{stage.name} it {it}", rel), inset):
                 self._finish_clip()
             return
         last, fresh = self.env.last, bool(self.obs["first"][i])
@@ -558,7 +583,8 @@ class Trainer:
             if k != "ppo":
                 total = total + L[k] * terms[f"loss/{k}"]
         if "ppo" in L:
-            dist, value, aux = model.act(w["obs_hist"], p, w["priv"], stage.detach_matcher, w["apriv"], self._extra(w))
+            dist, value, aux = model.act(w["obs_hist"], p, w["priv"], stage.detach_matcher, w["apriv"],
+                                         self._extra(w, st.get("spatial")))
             pol, val, kl = ppo_loss(dist.log_prob(st["action"]).sum(-1), st["logp"],
                                     (adv - adv.mean()) / (adv.std() + 1e-8), value, ret, cfg.ppo.clip)
             ent = dist.entropy().sum(-1).mean()

@@ -1,0 +1,18 @@
+# Memory actor-critic (v19): the sighted inputs (o_t, z_touch, z_diff, confidence) plus the spatial memory block
+# (`tacfind/envs/spatial_memory.py`, 5 G^2 + 7 = 327 values for G = 8): per cell of a G x G grid over the object zone
+# + 5 cm (base frame) whether the hand searched there, felt an object there, the matcher's highest confidence there,
+# whether it set a lifted object down there, and how long ago it was there; then the hand's xy, the best confidence
+# and the offset to its cell, the searched fraction and the time left. Fed flat (no encoder): its first-layer columns
+# start at zero like z_diff's (`from_blind`, set by the experiment), so the policy starts exactly as the blind one.
+_target_: tacfind.networks.policy.ActorCritic
+dim: ${dim}
+hidden: ${policy_hidden}
+init_log_std: -1.0
+blind: false
+split_norm: true
+memory:
+  grid: 8               # G: cells per side (6.9 cm along x, 8.8 cm along y over the 0.55 x 0.70 m area)
+  visit_height: 0.04    # m: a cell counts as searched when the lowest fingertip pad is this low above the table there
+  lift_rise: 0.03       # m: a pinch (thumb + another pad) whose pads rose this much is a carry (own lift state)
+  w_cell: 0.03          # exploration bonus per newly searched cell (new_point pays 0.03 per surface point) ...
+  cell_cap: 0.6         # ... at most this much per episode (20 cells); none once the target has been held

@@ -1,6 +1,6 @@
 """Intermediate visualisation: a rollout video of one world (every camera of `render.views`, tiled) with a confidence
-overlay and a caption band, optionally a many-robot field video of the same steps (`render.field`), the metric
-curves figure and a per-object bar chart.
+overlay and a caption band (and, for a memory policy, an inset of its spatial grid: `memory_inset`), optionally a
+many-robot field video of the same steps (`render.field`), the metric curves figure and a per-object bar chart.
 
 Rendering runs on the CPU from one world's state (`BinEnv.world_state`); nothing else leaves the env device.
 """
@@ -12,6 +12,8 @@ import matplotlib
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
+import numpy as np  # noqa: E402
+from PIL import Image, ImageDraw  # noqa: E402
 
 from tacfind.envs.field import FieldRenderer  # noqa: E402
 from tacfind.envs.render import VideoRecorder, WorldRenderer, caption, overlay  # noqa: E402
@@ -42,10 +44,13 @@ class Clip:
         if fc.enabled and Clip.field is None:
             Clip.field = FieldRenderer(env)
 
-    def add(self, bars: dict[str, float], lines: list[str]) -> bool:
-        """Render the current frame with `bars` (values in [0, 1]) over the first view and `lines` in a caption band
-        below. Returns True when complete."""
-        self.rec.add(caption(overlay(Clip.renderer(self.world), bars), lines))
+    def add(self, bars: dict[str, float], lines: list[str], inset: np.ndarray | None = None) -> bool:
+        """Render the current frame with `bars` (values in [0, 1]) over the first view, `inset` (an image) in the
+        first view's top-right corner and `lines` in a caption band below. Returns True when complete."""
+        frame = overlay(Clip.renderer(self.world), bars)
+        if inset is not None:
+            frame = paste(frame, inset, self.env.cfg.render.view_size[0] - inset.shape[1] - 6, 6)
+        self.rec.add(caption(frame, lines))
         if self.field_rec and (len(self.rec.frames) - 1) % self.env.cfg.render.field.stride == 0:
             self.field_rec.add(caption(Clip.field(), lines[:1]))
         self.left -= 1
@@ -56,6 +61,53 @@ class Clip:
         if self.field_rec and self.field_rec.frames:
             self.field_rec.save()
         return self.rec.save() if self.rec.frames else None
+
+
+def paste(frame: np.ndarray, inset: np.ndarray, x: int, y: int) -> np.ndarray:
+    """A copy of `frame` (H, W, 3) with `inset` (h, w, 3) at column x, row y (clipped to the frame)."""
+    out = frame.copy()
+    h, w = min(inset.shape[0], out.shape[0] - y), min(inset.shape[1], out.shape[1] - x)
+    out[y:y + h, x:x + w] = inset[:h, :w]
+    return out
+
+
+def memory_inset(state: dict, w: int, cell: int = 9) -> np.ndarray:
+    """Image of world row w of a spatial memory's display state (`SpatialMemory.state`): three G x G panels -
+    "visited" (searched cells), "contact" (felt an object; red cross: a lifted object was set down there) and
+    "conf max" (the matcher's highest confidence there, dark to yellow; yellow frame: the best cell). The hand's cell
+    is framed white. Cell (i, j) is drawn at row i, column j: the far side of the table (low x) at the top, the robot
+    at the bottom, +y to the right (the robot's right).
+
+    Args:
+        state: tensors (B, G^2) "mem_visited" / "mem_contact" / "mem_conf" / "mem_rejected", (B,) "mem_hand" (-1:
+            outside the grid). w: the row. cell: px per cell.
+    Returns:
+        (16 + G cell + 4, 3 G cell + 16, 3) uint8.
+    """
+    get = lambda k: state[k][w].detach().float().cpu().numpy()  # noqa: E731
+    vis, con, conf, rej = (get(f"mem_{k}") for k in ("visited", "contact", "conf", "rejected"))
+    g, hand = int(round(len(vis) ** 0.5)), int(get("mem_hand"))
+    best = int(conf.argmax()) if conf.max() > 0 else -1
+    side = g * cell
+    img = Image.new("RGB", (3 * side + 16, side + 20), (18, 22, 28))
+    d = ImageDraw.Draw(img)
+    cmap = matplotlib.colormaps["viridis"]
+    for p, title in enumerate(("visited", "contact", f"conf max {conf.max():.2f}")):
+        x0, y0 = 4 + p * (side + 4), 16
+        d.text((x0, 2), title, fill=(230, 233, 239))
+        for c in range(g * g):
+            x, y = x0 + (c % g) * cell, y0 + (c // g) * cell
+            fill = [(86, 180, 233) if vis[c] else (45, 50, 60), (230, 159, 0) if con[c] else (45, 50, 60),
+                    tuple(int(255 * u) for u in cmap(float(conf[c]))[:3]) if conf[c] > 0 else (45, 50, 60)][p]
+            d.rectangle([x, y, x + cell - 2, y + cell - 2], fill=fill)
+            if p > 0 and rej[c]:
+                d.line([x, y, x + cell - 2, y + cell - 2], fill=(213, 94, 0), width=2)
+                d.line([x, y + cell - 2, x + cell - 2, y], fill=(213, 94, 0), width=2)
+            if c == best and p == 2:
+                d.rectangle([x - 1, y - 1, x + cell - 1, y + cell - 1], outline=(240, 228, 66))
+            if c == hand:
+                d.rectangle([x - 1, y - 1, x + cell - 1, y + cell - 1], outline=(255, 255, 255))
+    return np.asarray(img)
 
 
 PER_OBJECT = "lift_obj/"  # per-object scalars: a bar chart (`plot_per_object`), not one curve panel each

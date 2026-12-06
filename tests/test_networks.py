@@ -431,3 +431,40 @@ def test_blind_policy_gets_zeros():
     assert not seen["z_diff"].any() and not seen["conf"].any()
     blank = model.perceive(x["obs_hist"], x["hist_mask"], x["touch_pts"], x["touch_mask"], None)
     assert not blank.z_diff.any() and not blank.conf_logit.any()  # no target: the matcher is skipped
+
+
+@pytest.mark.parametrize("scene_set", [False, True])
+def test_memory_policy_from_blind_acts_as_blind_and_sends_no_gradient_to_perception(scene_set):
+    """`policy=memory` (v19; with `scene_set` v20): widened from a blind policy it acts and values exactly as the blind
+    one whatever the memory block holds; the block reaches the policy detached, the policy loss reaches no perception
+    module, and the block's columns learn."""
+    torch.manual_seed(0)
+    blind_cfg, cfg = make_cfg(matcher="latent"), make_cfg(matcher="latent")
+    blind_cfg.policy.blind = True
+    cfg.policy.merge_with(OmegaConf.load(CONFIGS / "policy" / "memory.yaml"))
+    cfg.policy.scene_set = scene_set
+    blind, model = TacFind(blind_cfg, SPEC), TacFind(cfg, SPEC)
+    with torch.no_grad():
+        for v in blind.policy.parameters():
+            v.add_(0.05 * torch.randn_like(v))
+    model.load_state_dict(model.policy.widen_blind(blind.state_dict()))
+    assert model.spatial and model.scene_set == scene_set and model.policy.n_memory == 327
+    assert model.policy.actor[0].in_features == blind.policy.actor[0].in_features + blind_cfg.dim + 1 + 4 * scene_set \
+        + 327
+    x, priv = make_inputs(4), torch.randn(4, SPEC.priv_dim)
+    args = (x["obs_hist"], x["hist_mask"], x["touch_pts"], x["touch_mask"])
+    code = model.encode_target(torch.cat([x["cloud"], x["cloud"][:2]]))
+    cand = Candidates(code, torch.tensor([[1, 2, -1], [4, 0, 3], [0, -1, -1], [3, 2, 1]]), torch.tensor([0, 1, 0, 3]))
+    p = model.perceive(*args, code[cand.target], cand if scene_set else None)
+    spatial = torch.rand(4, 327, requires_grad=True)
+    seen, real = {}, model.policy.forward
+    model.policy.forward = lambda *a, **k: seen.update(k) or real(*a, **k)
+    d1, v1, _ = model.act(x["obs_hist"], p, priv, extra={"spatial": spatial})
+    d0, v0, _ = blind.act(x["obs_hist"], blind.perceive(*args, None), priv)
+    assert not seen["spatial"].requires_grad and torch.equal(seen["spatial"], spatial.detach())
+    assert torch.allclose(d0.mean, d1.mean, atol=1e-6) and torch.allclose(v0, v1, atol=1e-6)
+    (d1.mean.sum() + v1.sum()).backward()
+    assert spatial.grad is None
+    assert all(q.grad is None for n, q in model.named_parameters() if n.startswith(("target_encoder.", "matcher.")))
+    assert model.policy.actor[0].weight.grad[:, -327:].abs().sum() > 0  # the memory's columns learn
+    assert model.policy.critic[0].weight.grad[:, -327 - SPEC.priv_dim:-SPEC.priv_dim].abs().sum() > 0

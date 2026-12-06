@@ -6,8 +6,8 @@ library for the duration of `run`): the stage's actor drives the zero-shot world
 window of the last rollout is scored without gradients against the zero-shot library (retrieval among the scene's
 objects and among the 16 zero-shot objects, confidence loss and AUROC, data coverage). Nothing is trained on it.
 In a target-finding PPO stage (`trainer.find`) the probe instead reports the task's rates over its `iters` rollouts
-(`logger.rates`: success, wrong pick, timeout, pick precision, confidence at the events, scene statistics) as
-`heldout/...`.
+(`logger.rates`: success, wrong pick, timeout, pick precision, confidence at the events, scene statistics, spatial
+memory) as `heldout/...`.
 """
 
 from contextlib import contextmanager
@@ -23,7 +23,7 @@ from tacfind.train.stages import Stage
 from tacfind.train.viz import DATA_OBJECT, HELDOUT_OBJECT
 
 SWAPPED = ("env", "N", "buf", "obs", "clouds", "lib_pos", "explorer", "ep_ret", "ep_len", "contact_steps", "clip",
-           "live", "augment")  # trainer state that belongs to one set of worlds
+           "live", "augment", "memory")  # trainer state that belongs to one set of worlds
 
 
 class HeldoutProbe:
@@ -43,7 +43,7 @@ class HeldoutProbe:
         self.state = dict(env=env, N=cfg.n_envs, buf=Rollout(cfg.n_envs, tr.T, tr.H, len(env.clouds), tr.dev),
                           obs=env.reset(), clouds=env.clouds[env.lib_ids], lib_pos=lib_pos, explorer=Explorer(env, seed),
                           ep_ret=zeros(), ep_len=zeros(), contact_steps=zeros(torch.long), clip=None, live=None,
-                          augment=False)
+                          augment=False, memory=tr.new_memory(env))
         with self.lent(tr):
             tr._store_obs(tr.T + tr.H - 1, tr.obs, None)  # the "next" slot, as in the trainer
 
@@ -94,6 +94,6 @@ class HeldoutProbe:
         with self.lent(tr):
             sums = [tr.collect(act, it) for _ in range(self.iters)]
         total = {k: sum(s[k] for s in sums) for k in sums[0]}
-        prefix = {"rollout": "", "conf": "conf_", "reward": "reward_", "rel": "rel_"}
+        prefix = {"rollout": "", "conf": "conf_", "reward": "reward_", "rel": "rel_", "mem": "mem_"}
         return {f"heldout/{prefix[k.split('/')[0]]}{k.split('/', 1)[1]}": v for k, v in rates(total).items()
                 if k.split("/")[0] in prefix}

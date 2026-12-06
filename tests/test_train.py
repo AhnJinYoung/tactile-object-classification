@@ -16,6 +16,7 @@ import pytest  # noqa: E402
 import torch  # noqa: E402
 from hydra import compose, initialize_config_dir  # noqa: E402
 
+from tacfind.networks.model import Percept  # noqa: E402
 from tacfind.train.find import candidates  # noqa: E402
 from tacfind.train.logger import RunLogger  # noqa: E402
 from tacfind.train.rollout import Rollout, gae  # noqa: E402
@@ -461,3 +462,70 @@ def test_find_presets(tmp_path):
         frame = imageio.get_reader(video).get_data(0)
         assert frame.shape[0] == cfg.env.render.view_size[1] + 14 * 3 + 6 and frame.shape[1] == 3 * \
             cfg.env.render.view_size[0]
+
+
+@pytest.mark.parametrize("preset", ["find_memory", "find_memory_scene"])
+def test_find_memory(tmp_path, preset):
+    """v19 find_memory (v20 find_memory_scene) from a v14-like checkpoint: at step 0 it acts and values exactly as the
+    blind actor on the same windows while it really receives a non-empty memory block; the PPO update rebuilds the
+    rollout's actor input from the stored block (same input, same log-probabilities); only the policy trains; the
+    memory metrics, the bonus term and the zero-shot probe's memory rates are logged; the video carries the inset."""
+    small = ["heldout_probe.n_envs=2", "heldout_probe.iters=1", "env.start.tilt_prob=0.0", "viz_steps=3"]
+    base = make_cfg(tmp_path, "+experiment=perception_latent", "init_from=null", "heldout_probe.every=0")
+    source = Trainer(base, None)
+    torch.save({"model": source.model.state_dict()}, tmp_path / "v14.pt")
+    source.close()
+    blind_cfg = make_cfg(tmp_path, "+experiment=find_blind", f"init_from={tmp_path / 'v14.pt'}", "name=blind", *small)
+    cfg = make_cfg(tmp_path, f"+experiment={preset}", f"init_from={tmp_path / 'v14.pt'}", f"name={preset}", *small)
+    assert cfg.version == ("v19" if preset == "find_memory" else "v20") and cfg.env.timeout == 20.0
+    blind, tr = Trainer(blind_cfg, None), Trainer(cfg, RunLogger(cfg))
+    assert tr.model.spatial and tr.memory is not None and tr.model.scene_set == (preset == "find_memory_scene")
+    stage = parse_stages(cfg.train, tr.model, cfg.optim)[0]
+    tr.model.set_trainable(stage.train)
+    for _ in range(25):  # until the windows hold contacts (the memory then holds confidences)
+        tr.collect(stage, 0)
+        if tr.buf.has_contact().any() and tr.memory.contact.any():
+            break
+    st = tr.buf.step
+    assert st["spatial"].shape == (tr.T, tr.N, 327) and st["spatial"][..., -1].gt(0).all()  # time left
+    assert st["spatial"][..., 320].std() > 0  # the hand's x moves
+    t, n = torch.arange(tr.T).repeat_interleave(tr.N), torch.arange(tr.N).repeat(tr.T)
+    w = tr.buf.window(t, n)
+    with torch.no_grad():
+        lib = tr.model.encode_target(tr.clouds)
+        cand = candidates(w, tr.lib_pos, lib) if tr.model.scene_set else None
+        p = tr.model.perceive(w["obs_hist"], w["hist_mask"], w["touch_pts"], w["touch_mask"],
+                              lib[tr.lib_pos[w["target"]]], cand)
+        d1, v1, _ = tr.model.act(w["obs_hist"], p, w["priv"], extra={"spatial": st["spatial"][t, n]})
+        pb = blind.model.perceive(w["obs_hist"], w["hist_mask"], w["touch_pts"], w["touch_mask"], None)
+        d0, v0, _ = blind.model.act(w["obs_hist"], pb, w["priv"])
+    blind.close()
+    assert torch.allclose(d0.mean, d1.mean, atol=1e-6) and torch.allclose(v0, v1, atol=1e-6)  # step 0 == v12
+    seen, real = {}, tr.model.act
+    tr.model.act = lambda obs, p, *a, **k: seen.update(extra=a[3] if len(a) > 3 else k.get("extra")) or real(
+        obs, p, *a, **k)
+    tr.recompute = (False, False)
+    zero = torch.zeros(len(t))
+    with torch.no_grad():
+        tr.losses(stage, t, n, zero, zero)
+    del tr.model.act
+    assert torch.equal(seen["extra"]["spatial"], st["spatial"][t, n])  # the stored block is the actor's input
+    with torch.no_grad():
+        dist = tr.model.act(w["obs_hist"], Percept(p.z_touch, st["z_diff"][t, n], st["conf_logit"][t, n], None,
+                                                   rel=st["rel"][t, n] if "rel" in st else None),
+                            w["priv"], extra={"spatial": st["spatial"][t, n]})[0]
+    assert torch.allclose(dist.log_prob(st["action"][t, n]).sum(-1), st["logp"][t, n], atol=1e-4)
+    before = snapshot(tr.model)
+    tr.run()
+    tr.log.close("done")
+    after = snapshot(tr.model)
+    tr.close()
+    assert changed(before, after, "policy")
+    assert not any(changed(before, after, m) for m in ("touch_encoder", "target_encoder", "matcher"))
+    rows = check_run_dir(tr.log.dir, ["find"])
+    for key in ["reward/mem_cell", "mem/visited_frac", "mem/cells_contact", "mem/conf_max", "mem/lift_at_best",
+                "heldout/mem_visited_frac", "rollout/success_rate"]:
+        assert key in rows[-1], key
+    (video,) = list((tr.log.dir / "videos").glob("find_*.mp4"))
+    frame = imageio.get_reader(video).get_data(0)
+    assert frame.shape[1] == 3 * cfg.env.render.view_size[0]

@@ -1,0 +1,14 @@
+# @package _global_
+# v20 = v19 (find_memory) + v18's scene-set inputs (find_scene_set): the actor reads v15's inputs, the 4 scene
+# statistics of the target against every object on the table and the spatial memory block; the grid's conf_max is
+# still the matcher's absolute confidence. Zero-initialised columns for all of them: step 0 acts as v12. Identical to
+# v19 otherwise. What it can show: whether knowing where it has been and how each touch ranks among the scene's
+# shapes combine (v18 alone: pick precision 0.93, success 0.69 at training time). What it cannot: as v18, it is told
+# the set of shapes on the table (an upper-bound setting).
+defaults:
+  - find_memory
+  - _self_
+name: find_memory_scene
+version: v20
+description: v20 target finding - v19's spatial memory plus v18's scene-set statistics.
+policy: {scene_set: true, scene_temp: 1.0}
