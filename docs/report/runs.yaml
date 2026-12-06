@@ -226,3 +226,13 @@
   model: "hulls and rendering fixed; stiff contacts"
   changes: "v15 plus the shapes of every object on the table: each step the frozen v14 matcher compares the touch with every scene object (and the target when it is absent), batched, and the actor and critic also read 4 detached scene statistics of the target (p_target = softmax over the candidates' confidence logits, margin to the best other object, that object's confidence, cosine margin; first-layer columns start at zero, so it starts as v12). Upper-bound setting: the scene's shapes are given. Identical to v15 otherwise. Started 2026-12-06 on 2 H100."
   outcome: "Finished 300 M env steps (2 H100). Evaluation as v15 (4,096 + 4,096 episodes per split, mean action): success 0.68 (v15 0.67), pick precision 0.93 (0.88), correct rejection 0.83 (0.72), F1 0.74 (0.69). Zero-shot: success 0.61 (0.54), pick precision 0.83 (0.77), correct rejection 0.75 (0.67), F1 0.66 (0.58). Below the offline scene gate (0.96 / 0.91): 23 % / 34 % of kept picks are not the scene argmax."
+
+- version: v19
+  name: "find, spatial memory"
+  date: 2026-12-06
+  run: "*_v19_find_memory"
+  compare_with: v15
+  status: running
+  model: "hulls and rendering fixed; stiff contacts"
+  changes: "v15 plus an explicit memory of where the hand has been and what it felt there (policy=memory, tacfind/envs/spatial_memory.py): an 8 x 8 grid fixed to the table keeps per world and episode the cells searched (lowest pad below 4 cm), the cells where a pad felt an object, the frozen v14 matcher's highest confidence per cell, the cells where a lifted object was set down again (own lift state from pad contacts and hand height) and the time since each visit; the actor and critic read it flat (327 values, detached, zero-initialised first-layer columns, so it starts as v12) with the hand's xy, the best confidence and the offset to its cell, the searched fraction and the time left. Built from the robot's own pad positions, pad contacts and the matcher's output only. A new-cell bonus pays 0.03 per newly searched cell, at most 0.6 per episode, none once the target was held. Identical to v15 otherwise."
+  outcome: ""
