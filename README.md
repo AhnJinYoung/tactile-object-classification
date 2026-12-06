@@ -44,7 +44,7 @@ _Updated after every change or finished experiment. Last update: 2026-12-05._
 
 ### Ongoing
 
-- **What:** v18 is prepared, to be launched when two of GPUs 0-3 are free (approved by the user; like v15: 2 GPUs x
+- **What:** v18 is running since 2026-12-06 on GPUs 1 and 3 of the H100 server (approved by the user; like v15: 2 GPUs x
   4096 worlds, 1145 iterations = 300 M env steps). v17 is prepared and waits for the user's approval.
 - **Why:** v18 tests whether a scene-relative comparison fixes v15's wrong picks and missed rejections; v17 whether
   v15's matcher is needed at all.
@@ -57,7 +57,6 @@ _Updated after every change or finished experiment. Last update: 2026-12-05._
 
 | Step | What | Waits for |
 |---|---|---|
-| v18 run | `+experiment=find_scene_set` on 2 of GPUs 0-3 | two free GPUs |
 | v17 run | `+experiment=find_direct` on 2 GPUs (the no-matcher ablation) | the user's approval, free GPUs |
 | Catalogue variant | v18 with candidates = the whole object library instead of the scene's objects | v18's result |
 | Closed-loop scene gate | frozen v15, pick accepted only when the target is the scene argmax: `scripts/evaluate.py --run <v15> --split test --pick-gate <dir> --gate-stat margin --gate-scene --gate-taus 0` | a decision |
@@ -78,7 +77,7 @@ page's Reports tab.
 <!-- runs:begin (generated from docs/report/runs.yaml) -->
 | Version | Name | Date | Reward | Physics | Env steps | Status | Outcome |
 |---|---|---|---|---|---|---|---|
-| v18 | find, scene set | 2026-12-05 |  |  | n/a | planned |  |
+| v18 | find, scene set | 2026-12-06 |  |  | n/a | running |  |
 | v17 | find, no matcher | 2026-12-05 |  |  | n/a | planned |  |
 | v16 | find, blind control | 2026-12-04 | new_point, new_object, lift, overforce, target_success, wrong_pick, carry_distractor | contacts stiff; arm force limit 40.0 N; staggered starts yes | 300.2 M | done | Finished 300 M env steps (2 H100). Success 0.31, wrong pick 0.65, timeout 0.04; pick precision 0.33 = chance. Zero-shot: success 0.33, pick precision 0.34. Unchanged from step 0: the blind actor cannot pick the target. |
 | v15 | find, with perception | 2026-12-04 | new_point, new_object, lift, overforce, target_success, wrong_pick, carry_distractor | contacts stiff; arm force limit 40.0 N; staggered starts yes | 300.2 M | done | Finished 300 M env steps (2 H100). Success (target held) 0.69, wrong pick 0.08, timeout 0.22; pick precision 0.90 (chance 0.33); target touched in 0.81 of episodes; time to success 8.0 s. Zero-shot objects: success 0.57, wrong pick 0.17, pick precision 0.78. Flat from about 100 M steps. |

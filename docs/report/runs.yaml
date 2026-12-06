@@ -218,9 +218,9 @@
 
 - version: v18
   name: "find, scene set"
-  date: 2026-12-05
+  date: 2026-12-06
   run: "*_v18_find_scene_set"
-  status: planned
+  status: running
   model: "hulls and rendering fixed; stiff contacts"
-  changes: "v15 plus the shapes of every object on the table: each step the frozen v14 matcher compares the touch with every scene object (and the target when it is absent), batched, and the actor and critic also read 4 detached scene statistics of the target (p_target = softmax over the candidates' confidence logits, margin to the best other object, that object's confidence, cosine margin; first-layer columns start at zero, so it starts as v12). Upper-bound setting: the scene's shapes are given. Identical to v15 otherwise. Prepared, not started."
+  changes: "v15 plus the shapes of every object on the table: each step the frozen v14 matcher compares the touch with every scene object (and the target when it is absent), batched, and the actor and critic also read 4 detached scene statistics of the target (p_target = softmax over the candidates' confidence logits, margin to the best other object, that object's confidence, cosine margin; first-layer columns start at zero, so it starts as v12). Upper-bound setting: the scene's shapes are given. Identical to v15 otherwise. Started 2026-12-06 on 2 H100."
   outcome: ""
