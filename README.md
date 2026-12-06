@@ -14,58 +14,56 @@ the page holds no data URIs, which would keep the shared page from opening outsi
 
 ## Current state
 
-_Updated after every change or finished experiment. Last update: 2026-12-05._
+_Updated after every change or finished experiment. Last update: 2026-12-07._
 
 ### Previous work done
 
-- **What:** confusability analysis of v15 (`tacfind/diagnostics/confuse_*.py`, `confusability.py`, `pick_gate.py`,
-  `gate_report.py`, `scene_gate.py`; `scripts/evaluate.py --confusability` / `--pick-gate`): per object pair the
-  felt-shape distance (Chamfer of the CoACD collision hulls after the best rigid alignment), sizes, shape-code cosine,
-  touch-probe confusion and confidence; v15's wrong / false picks split by cause; the confidence distributions of
-  holds, an offline and a closed-loop confidence gate on the pick, and pick rules that know the other objects'
-  clouds. Results in `runs/reports/v15/confusability/` and on the report page under v15's failure cases.
-- **Why:** to learn whether v15's picking errors come from objects that cannot be told apart by touch, and whether
-  a confidence threshold (or a rescaled one) reaches a better F1 / success operating point.
-- **Results** (measured on the server CPU; training / zero-shot objects): only 9 % / 12 % of the 1481 / 1996 wrong
-  and false picks are between objects whose felt shapes differ by less than 4 mm (the hulls differ from the scans by
-  4.2 mm median); 37 % / 32 % are between pairs the frozen touch features separate (best probe confuses at most 10 %
-  of windows) and 54 % / 56 % between pairs they confuse. Per 1.5 s window a linear probe names the object with
-  top-1 0.52 / 0.63, the nearest shape code 0.45 / 0.40. Pair error rate follows touch confusion (Spearman 0.66 / 0.76)
-  and confidence (0.71 / 0.83) more than felt shape (-0.27 / -0.56); shape-code cosine vs felt shape: 0.25. Top
-  pairs: a_lego_duplo <-> c_lego_duplo (2.0 mm), baseball -> orange (100 errors, 4.1 mm, code cosine 0.97). Tennis
-  ball -> cup: 6 false picks in 8 exposures, 4.0 mm. The confidence of kept targets and kept distractors overlaps
-  (AUROC 0.70 / 0.63 at the pick): the best offline gate moves F1 0.69 -> 0.70 / 0.58 -> 0.58, and in closed loop
-  (1024 + 1024 episodes per tau) F1 falls with every tau (0.69, 0.67, 0.58, 0.50 / 0.57, 0.54, 0.48, 0.38 at tau 0,
-  0.1, 0.2, 0.3). Platt scaling fitted on training objects lowers the zero-shot calibration error 0.051 -> 0.022 but
-  cannot change the ranking. Ranking the touch among the scene's objects (matcher on every cloud) separates much
-  better (AUROC 0.84-0.94 / 0.77-0.87): accepting only the scene argmax lifts pick precision 0.89 -> 0.96 /
-  0.76 -> 0.91 and accuracy 0.70 -> 0.78 / 0.61 -> 0.67 (success 0.66 -> 0.62 / 0.52 -> 0.45 if a rejected pick
-  ends the episode); with the whole catalogue as candidates the gain is gone.
+- **What:** v18 `find_scene_set` finished (300 M env steps, 2 H100, 2026-12-06 02:33-07:38) and was evaluated exactly
+  as v15: `scripts/evaluate.py --find-eval` on training and zero-shot objects, seed 0, 128 worlds x 32 mean-action and
+  x 8 sampled-action episodes, target on the table and absent, CPU MuJoCo backend, same clip rules; failure records,
+  taxonomy and failure clips as for v15 (the records now come from the evaluation's own rollouts, `--find-eval <dir>
+  --failures <dir>`, and hold the scene statistics the actor read). Paired analysis against v15:
+  `python -m tacfind.diagnostics.scene_use` (Evaluation section of v18 on the report page). Weights:
+  huggingface.co/napalna/tactile-v18-find-scene-set.
+- **Why:** to test whether handing the actor the comparison of the touch with every object on the table (p_target,
+  margin) fixes v15's wrong picks and missed rejections, as the offline scene gate suggested (pick precision
+  0.96 / 0.91).
+- **Results** (measured; training / zero-shot objects, mean action, v15 in brackets): success 0.68 (0.67) / 0.61
+  (0.54); pick precision 0.93 (0.88) / 0.83 (0.77); correct rejection 0.83 (0.72) / 0.75 (0.67); F1 0.74 (0.69) /
+  0.66 (0.58); accuracy 0.76 (0.70) / 0.68 (0.61). Sampled actions: success 0.72 (0.69) / 0.64 (0.58), precision
+  0.93 (0.88) / 0.84 (0.76), rejection 0.84 (0.68) / 0.77 (0.62). Failure classes (of 4,096): wrong picks D 362 ->
+  222 / 670 -> 529, false rejections C 233 -> 209 / 472 -> 232, false picks F 1119 -> 692 / 1326 -> 1014; never
+  reached A 506 -> 581 / 424 -> 473 and touched-not-lifted B 232 -> 297 / 286 -> 347 grow; search unchanged (1.99 /
+  2.03 objects touched). Use of the inputs: p_target separates target from distractor carries with AUROC 0.97 / 0.93
+  (confidence 0.84 / 0.82); distractors are let go in 90 % / 86 % of carries when another object is the scene's best
+  match, but 23 % / 34 % of kept picks are not the scene argmax (603 / 987 of them distractors); wrong picks hold
+  p_target 0.25 / 0.31 at the decision and 88 % / 85 % happen before the target is touched. Keep / release follows
+  the confidence (AUROC 0.89 / 0.94 on distractors, 0.78 / 0.83 on targets) more than the margin (0.78 / 0.77,
+  0.63 / 0.70). The offline scene gate applied to v18's own picks would still lift precision to 0.97 / 0.93 (success
+  0.62 / 0.52). Look-alike scenes (felt shape < 4 mm): precision 0.64 (0.62) / 0.59 (0.45). Only the first episode
+  of each world plays an identical scene in both runs (160 / 158 pairs): of v15's successes there, 77 % / 74 % are
+  successes in v18. Training: same curve as v15 (plateau from about 150 M), 19.4 k vs 20.9 k env steps/s on the GPU;
+  CPU evaluation 1.6x slower per step than v15. The offline prediction (0.96 / 0.91) did not materialise.
 
 ### Ongoing
 
-- **What:** v18 is running since 2026-12-06 on GPUs 1 and 3 of the H100 server (approved by the user; like v15: 2 GPUs x
-  4096 worlds, 1145 iterations = 300 M env steps). v17 is prepared and waits for the user's approval.
-- **Why:** v18 tests whether a scene-relative comparison fixes v15's wrong picks and missed rejections; v17 whether
-  v15's matcher is needed at all.
-- **Predicted outcomes (predictions):** v18: pick precision and correct rejection rise clearly above v15 (pick
-  precision 0.88 / 0.77 in the find evaluation, training / zero-shot objects); success rises less, because 12 % of
-  episodes never reach the target. Rollout throughput on the GPU drops somewhat (the 8 extra confidence passes;
-  v15's rollout is physics-bound). v17 lands between v16 and v15.
+- **What:** none of this task's jobs run. Observed on the H100 server (not started by this task): v17
+  `find_direct` training since 2026-12-06 16:20 UTC (227 M of 300 M env steps at 20:05 UTC), and a launcher waiting
+  for two idle GPUs to start v19.
+- **Why:** v17 tests whether v15's matcher is needed at all.
+- **Predicted outcomes (predictions):** v17 lands between v16 and v15.
 
 ### Future works
 
 | Step | What | Waits for |
 |---|---|---|
-| v17 run | `+experiment=find_direct` on 2 GPUs (the no-matcher ablation) | the user's approval, free GPUs |
-| Catalogue variant | v18 with candidates = the whole object library instead of the scene's objects | v18's result |
-| Closed-loop scene gate | frozen v15, pick accepted only when the target is the scene argmax: `scripts/evaluate.py --run <v15> --split test --pick-gate <dir> --gate-stat margin --gate-scene --gate-taus 0` | a decision |
-| v10 / v8 / v7 milestones | `python scripts/milestone.py v10` (v8, v7) `--ssh ... --scp ...` | the runs |
-| v7 ablations | One switch off per run (`policy.<switch>=false`) | v7's result |
-| Memory | The actor forgets an object after the 1.5 s touch window; a recurrent or memory input | a decision |
+| Closed-loop scene gate on v18 | `scripts/evaluate.py --run <v18> --pick-gate <dir> --gate-stat margin --gate-scene --gate-taus 0`: offline it lifts v18's precision to 0.97 / 0.93 | a decision |
+| Scene-relative release | Reward or shape the keep / release decision on the margin rather than the absolute confidence (v18 follows the confidence) | a decision |
+| Search coverage | Classes A + B are now the largest failure share; a memory of touched objects or a coverage term | a decision |
+| Catalogue variant | v18 with candidates = the whole object library instead of the scene's objects | a decision |
+| v17 report | Milestone, evaluation and report as for v18 | v17's end |
 | Target-absent training | Mix `env.target_absent` scenes into training (reward a no-pick there) | a decision |
 | Longer confidence window | Label and input over more than 1.5 s, so confidence can approach 1 in a hold | a decision |
-| Physical grasps | Pad forces far above the 30 N sensor range: `w_overforce` / `pad_force_max` | a decision |
 | Physics speed-up | Sweep-and-prune broadphase, larger timestep | a decision |
 
 ## Runs
@@ -77,7 +75,7 @@ page's Reports tab.
 <!-- runs:begin (generated from docs/report/runs.yaml) -->
 | Version | Name | Date | Reward | Physics | Env steps | Status | Outcome |
 |---|---|---|---|---|---|---|---|
-| v18 | find, scene set | 2026-12-06 |  |  | n/a | running |  |
+| v18 | find, scene set | 2026-12-06 | new_point, new_object, lift, overforce, target_success, wrong_pick, carry_distractor | contacts stiff; arm force limit 40.0 N; staggered starts yes | 300.2 M | done | Finished 300 M env steps (2 H100). Evaluation as v15 (4,096 + 4,096 episodes per split, mean action): success 0.68 (v15 0.67), pick precision 0.93 (0.88), correct rejection 0.83 (0.72), F1 0.74 (0.69). Zero-shot: success 0.61 (0.54), pick precision 0.83 (0.77), correct rejection 0.75 (0.67), F1 0.66 (0.58). Below the offline scene gate (0.96 / 0.91): 23 % / 34 % of kept picks are not the scene argmax. |
 | v17 | find, no matcher | 2026-12-05 |  |  | n/a | planned |  |
 | v16 | find, blind control | 2026-12-04 | new_point, new_object, lift, overforce, target_success, wrong_pick, carry_distractor | contacts stiff; arm force limit 40.0 N; staggered starts yes | 300.2 M | done | Finished 300 M env steps (2 H100). Success 0.31, wrong pick 0.65, timeout 0.04; pick precision 0.33 = chance. Zero-shot: success 0.33, pick precision 0.34. Unchanged from step 0: the blind actor cannot pick the target. |
 | v15 | find, with perception | 2026-12-04 | new_point, new_object, lift, overforce, target_success, wrong_pick, carry_distractor | contacts stiff; arm force limit 40.0 N; staggered starts yes | 300.2 M | done | Finished 300 M env steps (2 H100). Success (target held) 0.69, wrong pick 0.08, timeout 0.22; pick precision 0.90 (chance 0.33); target touched in 0.81 of episodes; time to success 8.0 s. Zero-shot objects: success 0.57, wrong pick 0.17, pick precision 0.78. Flat from about 100 M steps. |
