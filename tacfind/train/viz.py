@@ -46,10 +46,12 @@ class Clip:
 
     def add(self, bars: dict[str, float], lines: list[str], inset: np.ndarray | None = None) -> bool:
         """Render the current frame with `bars` (values in [0, 1]) over the first view, `inset` (an image) in the
-        first view's top-right corner and `lines` in a caption band below. Returns True when complete."""
+        second view's top-left corner (the side view's sky; else the first view's top right) and `lines` in a
+        caption band below. Returns True when complete."""
         frame = overlay(Clip.renderer(self.world), bars)
         if inset is not None:
-            frame = paste(frame, inset, self.env.cfg.render.view_size[0] - inset.shape[1] - 6, 6)
+            w = self.env.cfg.render.view_size[0]
+            frame = paste(frame, inset, w + 6 if frame.shape[1] > w else w - inset.shape[1] - 6, 6)
         self.rec.add(caption(frame, lines))
         if self.field_rec and (len(self.rec.frames) - 1) % self.env.cfg.render.field.stride == 0:
             self.field_rec.add(caption(Clip.field(), lines[:1]))
@@ -74,7 +76,8 @@ def paste(frame: np.ndarray, inset: np.ndarray, x: int, y: int) -> np.ndarray:
 def memory_inset(state: dict, w: int, cell: int = 9) -> np.ndarray:
     """Image of world row w of a spatial memory's display state (`SpatialMemory.state`): three G x G panels -
     "visited" (searched cells), "contact" (felt an object; red cross: a lifted object was set down there) and
-    "conf max" (the matcher's highest confidence there, dark to yellow; yellow frame: the best cell). The hand's cell
+    "conf" (conf_max: the matcher's highest confidence there, dark to yellow, the best value in the title; yellow
+    frame: the best cell). The hand's cell
     is framed white. Cell (i, j) is drawn at row i, column j: the far side of the table (low x) at the top, the robot
     at the bottom, +y to the right (the robot's right).
 
@@ -92,7 +95,7 @@ def memory_inset(state: dict, w: int, cell: int = 9) -> np.ndarray:
     img = Image.new("RGB", (3 * side + 16, side + 20), (18, 22, 28))
     d = ImageDraw.Draw(img)
     cmap = matplotlib.colormaps["viridis"]
-    for p, title in enumerate(("visited", "contact", f"conf max {conf.max():.2f}")):
+    for p, title in enumerate(("visited", "contact", f"conf {conf.max():.2f}")):
         x0, y0 = 4 + p * (side + 4), 16
         d.text((x0, 2), title, fill=(230, 233, 239))
         for c in range(g * g):
