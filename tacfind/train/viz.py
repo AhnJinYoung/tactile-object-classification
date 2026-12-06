@@ -78,8 +78,7 @@ def memory_inset(state: dict, w: int, cell: int = 9) -> np.ndarray:
     "visited" (searched cells), "contact" (felt an object; red cross: a lifted object was set down there) and
     "conf" (conf_max: the matcher's highest confidence there, dark to yellow, the best value in the title; yellow
     frame: the best cell). The hand's cell
-    is framed white. Cell (i, j) is drawn at row i, column j: the far side of the table (low x) at the top, the robot
-    at the bottom, +y to the right (the robot's right).
+    is framed white. Drawn as the overview camera sees the table: the robot (high x) at the top, +y to the left.
 
     Args:
         state: tensors (B, G^2) "mem_visited" / "mem_contact" / "mem_conf" / "mem_rejected", (B,) "mem_hand" (-1:
@@ -99,7 +98,7 @@ def memory_inset(state: dict, w: int, cell: int = 9) -> np.ndarray:
         x0, y0 = 4 + p * (side + 4), 16
         d.text((x0, 2), title, fill=(230, 233, 239))
         for c in range(g * g):
-            x, y = x0 + (c % g) * cell, y0 + (c // g) * cell
+            x, y = x0 + (g - 1 - c % g) * cell, y0 + (g - 1 - c // g) * cell  # cell (i, j) = c // g, c % g
             fill = [(86, 180, 233) if vis[c] else (45, 50, 60), (230, 159, 0) if con[c] else (45, 50, 60),
                     tuple(int(255 * u) for u in cmap(float(conf[c]))[:3]) if conf[c] > 0 else (45, 50, 60)][p]
             d.rectangle([x, y, x + cell - 2, y + cell - 2], fill=fill)
