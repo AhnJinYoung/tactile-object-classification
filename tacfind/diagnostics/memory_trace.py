@@ -102,7 +102,8 @@ class MemoryTrace:
         self.away = (self.away | left) & ~here
         self.was_here, self.best_prev = here & ~first, best
         rows = torch.arange(env.n, device=env.device)
-        tgt = env.sim.xpos[rows, env.obj_body[env.active[rows, env.target.clamp(min=0)]]][:, :2]  # privileged, analysis only
+        slot = env.target.clamp(min=0)
+        tgt = env.sim.xpos[rows, env.obj_body[env.active[rows, slot]]][:, :2]  # privileged, analysis only
         d = torch.where(env.target_present, (mem.hand - tgt).norm(dim=-1), float("nan"))
         k = self.steps // self.every
         sample = (self.steps % self.every == 0) & (k < self.n_dist)
