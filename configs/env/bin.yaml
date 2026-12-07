@@ -111,6 +111,7 @@ objects:
   set: ycb                     # ycb: YCB scans (tacfind/envs/ycb.py: list, masses, materials, sources) | procedural
   seed: 0                      # cloud sampling (and procedural shape) seed
   n_points: 512                # surface points per target point cloud
+  inertia: solid               # solid: uniform-density solid of the scan | shell: thin shell, same mass (hollow)
   # procedural set only (object library tests; the env's slot model needs YCB meshes)
   n_objects: 64                # library size
   heldout_frac: 0.25           # fraction of the library never used in "train" worlds
@@ -127,6 +128,9 @@ randomize:
   mass_scale: [0.85, 1.15]     # object mass (and inertia) factor
   friction_scale: [0.8, 1.2]   # object sliding friction factor
   com_offset: 0.004            # uniform +- shift of each object's centre of mass per axis, m
+  com_axis_shift: 0.0          # physics-gap checks: centre of mass moved along the longest extent by this
+                               # fraction of the length, random sign per object and reset (0: off)
+  friction_per_part: false     # physics-gap checks: one friction_scale factor per collision hull
   force_noise: 0.05            # std of Gaussian noise on each fingertip force component, N (moment: x 0.01 m)
   force_threshold: [0.15, 0.25]   # per-world contact threshold, N (replaces force_threshold when enabled)
 

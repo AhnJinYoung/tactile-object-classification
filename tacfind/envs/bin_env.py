@@ -85,7 +85,8 @@ class BinEnv:
             self.object_sets = draw_sets(len(self.split_objects), self.k, n_sets, seed)  # (V, K) split positions
         n_sets = len(self.object_sets)
         world_objs = self.object_sets[np.arange(n_envs) % n_sets]  # (N, K) split object of each slot body
-        self.fields = world_fields(self.mjm, object_rows(self.root, self.split_objects, self.mjm), world_objs)
+        self.fields = world_fields(self.mjm, object_rows(
+            self.root, self.split_objects, self.mjm, getattr(cfg.objects, "inertia", "solid")), world_objs)
         self.sim = make_sim(cfg.sim, self.mjm, n_envs, device, nconmax=cfg.nconmax, njmax=cfg.njmax,
                             solver_iterations=cfg.solver_iterations, nativeccd=cfg.warp_nativeccd,
                             n_threads=cfg.n_threads)
