@@ -32,11 +32,13 @@ symbols:
     means: neighbours per touch token in the touch-side self-attention (all tokens when there are at most k)
   F_a: {expr: "policy_hidden[0]", means: first hidden width of the actor and the critic}
   W_l:
-    expr: {by: policy, mlp: "2 * dim", blind: dim, privileged: dim, sighted: dim}
-    means: "normalised latents of the policy input (blind, privileged = z_touch only; sighted: LN(z_touch), z_diff has
-      its own LN)"
+    expr: {by: policy, mlp: "2 * dim", blind: dim, privileged: dim, sighted: dim, direct: dim, scene_set: dim,
+           memory: dim}
+    means: "normalised latents of the policy input (blind, privileged = z_touch only; sighted, direct, scene_set,
+      memory: LN(z_touch), z_diff or z_target has its own LN)"
   P_a:
-    expr: {by: policy, mlp: 0, blind: 0, sighted: 0, privileged: "15 * env.n_slots + 18", structured: "15 * env.n_slots + 18"}
+    expr: {by: policy, mlp: 0, blind: 0, sighted: 0, direct: 0, scene_set: 0, memory: 0,
+           privileged: "15 * env.n_slots + 18", structured: "15 * env.n_slots + 18"}
     means: "privileged object input of a teacher actor (policy=privileged, envs/privileged.py): per slot, nearest
       first, 1 available + 3 box centre (tcp frame) + 6 rotation + 3 half-extents + 2 pad contacts; plus 6 x 3
       vectors from the palm and each pad to the nearest object's box"
@@ -46,9 +48,22 @@ symbols:
   A_u:
     expr: {by: policy, structured: 32}
     means: "structured policy action u: 6 tcp twist + 4 synergies + 22 joint residuals (28 with synergy=false)"
+  S_c:
+    expr: {by: policy, mlp: 0, blind: 0, privileged: 0, sighted: 0, direct: 0, scene_set: "4 * policy.scene_set",
+           memory: "4 * policy.scene_set"}
+    means: "scene statistics of the target (policy=scene_set, or memory with policy.scene_set; networks/scene_set.py):
+      p_target, margin, max_other, cosine margin"
+  S_m:
+    expr: {by: policy, mlp: 0, blind: 0, privileged: 0, sighted: 0, direct: 0, scene_set: 0,
+           memory: "5 * policy.memory.grid * policy.memory.grid + 7"}
+    means: "spatial memory block (policy=memory, envs/spatial_memory.py): 5 channels per cell of the G x G grid
+      (G = policy.memory.grid) + 7 scalars"
   X_a:
-    expr: {by: policy, mlp: "D_o + 2 * dim + 1", blind: "D_o + dim", privileged: "D_o + dim + P_a", sighted: "D_o + 2 * dim + 1"}
-    means: actor input width (blind = o_t and z_touch only; privileged = also the object input)
+    expr: {by: policy, mlp: "D_o + 2 * dim + 1", blind: "D_o + dim", privileged: "D_o + dim + P_a",
+           sighted: "D_o + 2 * dim + 1", direct: "D_o + 2 * dim", scene_set: "D_o + 2 * dim + 1 + S_c",
+           memory: "D_o + 2 * dim + 1 + S_c + S_m"}
+    means: "actor input width (blind = o_t and z_touch only; privileged = also the object input; direct = z_target in
+      place of z_diff and the confidence; scene_set, memory = also the scene statistics and the memory block)"
 
 modules:
   target_encoder:
@@ -240,7 +255,7 @@ modules:
         trace: {module: touch_encoder.head, io: out}
 
   matcher.embed.points:
-    when: {matcher: points, policy: [mlp, sighted]}  # the blind policy runs no matcher
+    when: {matcher: points, policy: [mlp, sighted, direct, scene_set, memory]}  # the blind policy runs no matcher
     title: Matcher, embed (tactile points)
     class: tacfind.networks.matcher.TouchEmbed + PointTokenizer
     config: matcher.tokenizer
@@ -308,7 +323,7 @@ modules:
         trace: {module: matcher.embed.head, io: out}
 
   matcher.embed.latent:
-    when: {matcher: latent, policy: [mlp, sighted]}  # the blind policy runs no matcher
+    when: {matcher: latent, policy: [mlp, sighted, direct, scene_set, memory]}  # the blind policy runs no matcher
     title: Matcher, embed (z_touch tokens)
     class: tacfind.networks.matcher.TouchEmbed + LatentTokenizer
     config: matcher.tokenizer
@@ -343,7 +358,7 @@ modules:
         trace: {module: matcher.embed.head, io: out}
 
   matcher.embed.latent_head:
-    when: {matcher: latent_head, policy: [mlp, sighted]}  # the blind policy runs no matcher
+    when: {matcher: latent_head, policy: [mlp, sighted, direct, scene_set, memory]}  # the blind policy runs no matcher
     title: Matcher, embed (z_touch as estimated points)
     class: tacfind.networks.matcher.TouchEmbed + LatentHeadTokenizer
     config: matcher.tokenizer
@@ -402,7 +417,7 @@ modules:
     title: Matcher, confidence
     class: tacfind.networks.matcher.Confidence
     config: matcher
-    when: {policy: [mlp, sighted]}
+    when: {policy: [mlp, sighted, direct, scene_set, memory]}
     purpose: >-
       Asks, for each target token, how much of it the touch evidence explains: vector cross-attention with
       queries = target tokens and keys / values = touch tokens, without a position term (the two clouds live in
@@ -463,7 +478,7 @@ modules:
         trace: {module: matcher.confidence.head, io: out}
 
   policy:
-    when: {policy: [mlp, blind, privileged, sighted]}
+    when: {policy: [mlp, blind, privileged, sighted, direct, scene_set, memory]}
     title: Exploration and retrieval policy
     class: tacfind.networks.policy.ActorCritic
     config: policy
@@ -472,24 +487,31 @@ modules:
       The critic also gets the privileged simulator state during training. Actions are increments of the 28
       joint targets. policy=blind (the collect task's data collector) drops z_diff and the confidence: the actor
       sees o_t and z_touch only, nothing about a target. policy=privileged (a teacher) also gives the actor where
-      the objects are (s_obj).
+      the objects are (s_obj). policy=direct reads the target's shape code z_target in place of z_diff and the
+      confidence; policy=scene_set also reads the target's scene statistics s_scene; policy=memory also reads the
+      spatial memory block m_grid (and s_scene with policy.scene_set).
     inputs:
       - {name: o_t, shape: [B, D_o], means: current observation}
       - {name: "z_touch, z_diff", shape: [B, dim], means: latents (z_diff and confidence detached in staged / joint)}
       - {name: confidence, shape: [B], means: matcher confidence}
       - {name: s_priv, shape: [B, P], means: privileged state, critic only}
       - {name: s_obj, shape: [B, P_a], means: "privileged object input, actor and critic (policy=privileged; else 0)"}
+      - {name: z_target, shape: [B, dim], means: "target shape code, detached (policy=direct: replaces z_diff, c_hat)"}
+      - {name: s_scene, shape: [B, S_c], means: "scene statistics of the target, detached (scene_set; else 0)"}
+      - {name: m_grid, shape: [B, S_m], means: "spatial memory block, detached (policy=memory; else 0)"}
     outputs:
       - {name: action distribution, shape: [B, A], means: Gaussian mean and std per joint}
       - {name: value, shape: [B], means: state value}
     steps:
       - name: Normalise latents
         text: The latents have no fixed scale, unlike the normalised o_t.
-        formula: "l = LN([z_touch, z_diff])  (blind: LN(z_touch); sighted: [LN(z_touch), LN'(z_diff)])"
+        formula: "l = LN([z_touch, z_diff])  (blind: LN(z_touch); sighted: [LN(z_touch), LN'(z_diff)]; direct:
+          [LN(z_touch), LN'(z_target)])"
         shape: [B, W_l]
         trace: {module: policy.norm, io: out}
       - name: Actor input
-        formula: "x = [o_t, l, c_hat]  (blind: [o_t, l]; privileged: [o_t, l, s_obj])"
+        formula: "x = [o_t, l, c_hat]  (blind: [o_t, l]; privileged: [o_t, l, s_obj]; direct: [o_t, l];
+          scene_set: [o_t, l, c_hat, s_scene]; memory: [o_t, l, c_hat, s_scene?, m_grid])"
         shape: [B, X_a]
         trace: {module: policy.actor, io: in}
       - name: First hidden layer

@@ -143,9 +143,12 @@ class TacFind(nn.Module):
 
     def forward(self, obs_hist: Tensor, hist_mask: Tensor, touch_pts: Tensor, touch_mask: Tensor, cloud: Tensor,
                 priv: Tensor | None = None, detach_matcher: bool = True, apriv: Tensor | None = None,
-                extra: dict | None = None) -> tuple[Normal, Tensor, Percept]:
-        """encode_target + perceive + act in one call. Returns: (dist, value (B,), Percept)."""
-        percept = self.perceive(obs_hist, hist_mask, touch_pts, touch_mask, self.encode_target(cloud))
+                extra: dict | None = None, cand: Candidates | None = None) -> tuple[Normal, Tensor, Percept]:
+        """encode_target + perceive + act in one call (cand: a scene-set policy's candidates).
+
+        Returns: (dist, value (B,), Percept).
+        """
+        percept = self.perceive(obs_hist, hist_mask, touch_pts, touch_mask, self.encode_target(cloud), cand)
         return *self.act(obs_hist, percept, priv, detach_matcher, apriv, extra)[:2], percept
 
     def set_trainable(self, names: list[str]) -> list[nn.Parameter]:

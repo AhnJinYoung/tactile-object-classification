@@ -10,6 +10,7 @@ hidden: ${policy_hidden}
 init_log_std: -1.0
 blind: false
 split_norm: true
+scene_set: false        # true: also the scene statistics of policy=scene_set (v20, find_memory_scene)
 memory:
   grid: 8               # G: cells per side (6.9 cm along x, 8.8 cm along y over the 0.55 x 0.70 m area)
   visit_height: 0.04    # m: a cell counts as searched when the lowest fingertip pad is this low above the table there

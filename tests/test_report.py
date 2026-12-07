@@ -15,12 +15,14 @@ from omegaconf import OmegaConf
 from PIL import Image
 
 from tacfind.networks.model import TacFind
+from tacfind.networks.scene_set import Candidates
+from tacfind.networks.target_encoder import TargetCode
 from tacfind.report.configs import CONFIGS, compose_preset, config_sources
 from tacfind.report.page import build, object_gallery
 from tacfind.report.runs import downsample, parse_overrides
 from tacfind.report.specs import active_modules, expand_steps, load_specs, shape_numbers, symbol_values
 from tacfind.report.sprites import sheet
-from tacfind.report.versions import README_BEGIN, README_END, update_readme
+from tacfind.report.versions import README_BEGIN, README_END, load_versions, update_readme
 from tacfind.spec import EnvSpec
 
 REPO = Path(__file__).resolve().parents[1]
@@ -30,17 +32,23 @@ B = 2
 
 
 def dummy_batch(cfg: dict, sym: dict) -> tuple:
-    """Inputs of TacFind.forward with every step and contact real (so T = min(L, max_tokens))."""
+    """Inputs of TacFind.forward with every step and contact real (so T = min(L, max_tokens)); the memory block
+    (policy=memory) and a 4-object scene library (scene-set policies) when the policy reads them."""
     H, L = sym["H"], sym["L"]
     normal = torch.nn.functional.normalize(torch.randn(B, L, 3), dim=-1)
     touch_pts = torch.cat([0.02 * torch.randn(B, L, 3), normal, torch.rand(B, L, 1) + 0.5, torch.rand(B, L, 1)], -1)
     cloud_xyz = 0.03 * torch.randn(B, sym["N"], 3)
     cloud = torch.cat([cloud_xyz, torch.nn.functional.normalize(cloud_xyz, dim=-1)], -1)
+    extra = {"mem": torch.randn(B, sym["K_e"], 13), "mem_valid": torch.rand(B, sym["K_e"]) > 0.5,
+             "grid": torch.rand(B, 3, sym["G_h"], sym["G_w"])} if "K_e" in sym else None
+    if sym.get("S_m"):
+        extra = {"spatial": torch.rand(B, sym["S_m"])}
+    M, dim = sym["M"], sym["dim"]
+    code = TargetCode(torch.randn(4, M, dim), 0.03 * torch.randn(4, M, 3), torch.randn(4, dim))
+    cand = Candidates(code, torch.tensor([[0, 2, -1], [3, 1, 2]]), torch.tensor([0, 1])) if sym.get("S_c") else None
     return (torch.randn(B, H, sym["D_o"]), torch.ones(B, H, dtype=torch.bool), touch_pts,
             torch.ones(B, L, dtype=torch.bool), cloud, torch.randn(B, sym["P"]), True,
-            torch.randn(B, sym["P_a"]) if sym["P_a"] else None,
-            {"mem": torch.randn(B, sym["K_e"], 13), "mem_valid": torch.rand(B, sym["K_e"]) > 0.5,
-             "grid": torch.rand(B, 3, sym["G_h"], sym["G_w"])} if "K_e" in sym else None)
+            torch.randn(B, sym["P_a"]) if sym["P_a"] else None, extra, cand)
 
 
 @pytest.mark.parametrize("preset", PRESETS)
@@ -54,8 +62,10 @@ def test_spec_shapes_match_the_networks(preset):
     model = TacFind(OmegaConf.create(cfg), EnvSpec(obs_dim=sym["D_o"], act_dim=sym["A"], priv_dim=sym["P"],
                                                    actor_priv_dim=sym["P_a"], **mem))
     model.train()  # no fused inference path: every submodule is called, so every hook fires
+    active = active_modules(choices, specs)
+    assert {"policy", "structured_policy"} & set(active), f"{preset}: no policy spec for policy={choices['policy']}"
     seen, steps = {}, []
-    for module in active_modules(choices, specs).values():
+    for module in active.values():
         steps += expand_steps(module, cfg, sym)
     for step in steps:
         t = step["trace"]
@@ -161,9 +171,14 @@ def test_build_with_fake_runs(tmp_path):
 
 
 def test_empty_state_has_no_numbers(tmp_path):
+    """No runs: nothing measured on the page; the only side files are the versions' architecture figures, which are
+    drawings committed under docs/figures (runs.yaml `architecture`), not run outputs."""
     (tmp_path / "runs").mkdir()
     page, data, copied = build(tmp_path / "runs", tmp_path / "build", tmp_path / "missing.yaml")
-    assert data["runs"] == [] and data["envCheck"] is None and data["gallery"] is None and copied == {}
+    figures = {f"reports/arch/{Path(e['architecture']['src']).name}" for e in load_versions() if "architecture" in e}
+    assert data["runs"] == [] and data["envCheck"] is None and data["gallery"] is None and set(copied) == figures
+    _, _, copied = build(tmp_path / "runs", tmp_path / "bare", tmp_path / "missing.yaml", versions=tmp_path / "no.yaml")
+    assert copied == {}
     assert len(data["planned"]) == len(PRESETS) and data["planned"][0]["status"] == "planned"
     assert "No training runs yet." in page.read_text()
 
