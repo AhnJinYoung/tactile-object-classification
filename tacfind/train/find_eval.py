@@ -154,21 +154,18 @@ class FindRecorder:
 
     def _frame(self, info, conf, done, up, cos_lib) -> None:
         """Display state of worlds 0..film-1 after this step (a finished world already shows its next episode), with
-        what the networks computed before it: confidence, cosines of e_touch to the split's shape codes (N, L) and
-        z_diff; for a scene-set actor also b_k per scene slot and its scene statistics; for a memory actor its grid."""
+        what the networks computed before it: confidence and cosines of e_touch to the split's shape codes (N, L);
+        for a scene-set actor also its scene statistics (p_target, margin, ...); for a memory actor its grid."""
         env, f = self.env, slice(0, self.film)
         keep = ~done[f]
         st = {"qpos": env.sim.qpos[f], "tcp": env.sim.site_xpos[f, env.tcp_site], "pts": env.reading["point_base"][f],
               "pts_valid": env.reading["valid"][f], "active_body": env.obj_body[env.active[f]],
               "target_slot": env.target[f], "target_present": env.target_present[f], "target_lib": env.target_lib()[f],
-              "conf": conf[f], "touched": torch.where(keep, info["touched"][f], -1), "carried": up[f].any(1) & keep,
-              "hold": info["hold_s"][f] * keep, "t": env.t[f], "ep": self.ep[f], "up": up[f] & keep[:, None],
-              "cos_lib": cos_lib[f], "z_diff": self.out["z_diff"][f].float(),
+              "conf": conf[f], "touched": torch.where(keep, info["touched"][f], -1), "t": env.t[f], "ep": self.ep[f],
+              "up": up[f] & keep[:, None], "cos_lib": cos_lib[f],
               "on": (env.t[f] % self.stride == 0) & (self.ep[f] < self.keep)}
-        if "rel" in self.out:  # scene-set actor: b_k per scene slot (the target's slot: its own confidence), stats
-            lg, scene = self.out["cand_logit"][f].float(), torch.where(env.slot_valid, env.lib_of(env.active), -1)[f]
-            st |= {"b_scene": torch.where(lg.isinf(), torch.where(scene >= 0, conf[f, None], torch.nan), lg.sigmoid()),
-                   "rel": self.out["rel"][f].float()}
+        if "rel" in self.out:  # scene-set actor: its scene statistics
+            st["rel"] = self.out["rel"][f].float()
         if self.tr.memory is not None:  # memory actor: its grid for the clip's inset
             st |= self.tr.memory.state(f)
         self.frames.append({k: v.detach().cpu().clone() for k, v in st.items()})

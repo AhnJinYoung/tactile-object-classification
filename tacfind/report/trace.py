@@ -70,17 +70,9 @@ def trace_data(folder: Path, prefix: str) -> tuple[dict, dict[str, Path]] | None
     return data, files
 
 
-def video_context(version: str, store: Path = STORE) -> dict:
-    """What the recognition video states beyond the episodes, from the version's fetched run files: the version, the
-    frozen actor (run name of the checkpoint the run started from) and the run's latest recognition scores."""
-    from tacfind.report.perception_figs import perception_summary
-    from tacfind.report.versions import read_run
-    run = read_run(store / version)
-    if run is None:
-        raise FileNotFoundError(f"no fetched run files in {store / version}")
-    init = run["cfg"].get("init_from")  # runs/<stamp>_<name>/ckpt/<ckpt>.pt
-    return {"run": version, "actor": Path(init).parts[-3].split("_", 1)[-1] if init else "unknown",
-            "scores": perception_summary(run["rows"])}
+def video_context(version: str) -> dict:
+    """What the recognition video states beyond the episodes: the version (header line)."""
+    return {"run": version}
 
 
 if __name__ == "__main__":

@@ -1,16 +1,14 @@
 """Live panels of the target-finding evaluation clips (`tacfind/viz/find_clips.py`): one 1280 x 720 frame per stored
-display state, the three camera views on top and below them what the networks computed at that moment: the
-confidence over time (carries shaded, lift / release / pick marked), the top 5 of the split's library by cosine of the
-touch embedding e_touch to each object's shape code z_target, the scene objects against the (possibly absent) target,
-and a state strip with the hold timer and z_diff; for a scene-set actor (v18) also each scene object's confidence b_k
-and the target's scene statistics (p_target, margin). Settings and, at the end, the outcome are badges in the header.
+display state, the three camera views on top and below them, side by side, what the networks computed at that
+moment: the confidence over time (carries shaded, lift / release / pick marked; for a scene-set actor (v18) also the
+target's scene statistics p_target and margin) and the top 5 of the split's library by cosine of the touch embedding
+e_touch to each object's shape code z_target. Settings and, at the end, the outcome are badges in the header.
 
 Input: the episode dict of `find_clips.episode` (numpy series, one row per frame). Colours: Okabe-Ito (colour-blind
 safe), always with a text label.
 """
 
 import numpy as np
-from matplotlib import colormaps
 from PIL import Image, ImageDraw
 
 from tacfind.viz.trace_video import font, name, rgb
@@ -20,7 +18,6 @@ BG, PANEL, FG, MUTED, LINE, GREY = (rgb(c) for c in ("#12161c", "#1a2029", "#e6e
                                                      "#5a6270"))
 GREEN, RED, AMBER, SKY, YELLOW, PURPLE, BLUE = (rgb(c) for c in ("#009e73", "#d55e00", "#e69f00", "#56b4e9",
                                                                  "#f0e442", "#cc79a7", "#0072b2"))
-DIVERGE = colormaps["PuOr"]
 
 
 def ink(colour: tuple) -> tuple:
@@ -52,12 +49,20 @@ def header(d: ImageDraw.ImageDraw, ep: dict, k: int) -> None:
                anchor="ra")
 
 
-def panel(d: ImageDraw.ImageDraw, box: tuple, title: str, note: str = "") -> None:
-    """Panel background with its title (and a muted note at the right)."""
+def panel(d: ImageDraw.ImageDraw, box: tuple, title: str, note: str = "", colour: tuple = MUTED) -> None:
+    """Panel background with its title and a note line below it."""
     d.rounded_rectangle(box, 8, fill=PANEL, outline=LINE)
-    d.text((box[0] + 12, box[1] + 7), title, font=font(15, True), fill=FG)
+    d.text((box[0] + 14, box[1] + 9), title, font=font(20, True), fill=FG)
     if note:
-        d.text((box[2] - 12, box[1] + 9), note, font=font(13), fill=MUTED, anchor="ra")
+        fit(d, (box[0] + 14, box[1] + 39), note, 16, box[2] - box[0] - 28, colour, True)
+
+
+def fit(d: ImageDraw.ImageDraw, xy: tuple, text: str, size: int, width: float, fill: tuple,
+        bold: bool = False) -> None:
+    """Text at xy in the largest size <= `size` px that fits `width` px (never clipped by the panel edge)."""
+    while size > 10 and font(size, bold).getlength(text) > width:
+        size -= 1
+    d.text(xy, text, font=font(size, bold), fill=fill)
 
 
 def chart(d: ImageDraw.ImageDraw, ep: dict, k: int, box: tuple, values: np.ndarray, lo: float, hi: float,
@@ -72,40 +77,42 @@ def chart(d: ImageDraw.ImageDraw, ep: dict, k: int, box: tuple, values: np.ndarr
                 d.rectangle((X(a), y0, X(min(b, k)), y1), fill=(0, 70, 52) if is_t else (90, 40, 10))
     for v in ticks:
         d.line([(x0, Y(v)), (x1, Y(v))], fill=LINE)
-        d.text((x0 - 5, Y(v)), f"{v:g}", font=font(12), fill=MUTED, anchor="rm")
+        d.text((x0 - 6, Y(v)), f"{v:g}", font=font(15), fill=MUTED, anchor="rm")
     if k:
-        d.line([(X(i), Y(v)) for i, v in enumerate(values[:k + 1])], fill=colour, width=2)
+        d.line([(X(i), Y(v)) for i, v in enumerate(values[:k + 1])], fill=colour, width=3)
     d.line([(X(k), y0), (X(k), y1)], fill=FG, width=1)
     return X, Y
 
 
 def confidence(d: ImageDraw.ImageDraw, ep: dict, k: int, box: tuple) -> None:
-    """Confidence curve with carries shaded by what is held and the lift / release / pick events."""
-    panel(d, box, "Confidence: the touched object is the target", ep["blind_note"])
+    """Confidence curve with carries shaded by what is held and the lift / release / pick events; a scene-set actor's
+    p_target (the target's share of the scene) and margin (target minus the best other object) in the note line."""
     x0, y0, x1, y1 = box
-    d.text((x0 + 14, y0 + 34), f"{ep['conf'][k]:.2f}", font=font(36, True), fill=SKY)
-    d.text((x0 + 14, y0 + 80), "confidence\nnow", font=font(13), fill=MUTED)
-    if "rel" in ep:  # scene-set actor: the target against the other candidates
+    notes = [ep["blind_note"]] if ep["blind_note"] else []
+    if "rel" in ep:
         p_t, margin = ep["rel"][k, :2]
-        d.text((x1 - 12, y0 + 9), f"p_target {p_t:.2f}   margin {margin:+.2f}", font=font(13, True), fill=YELLOW,
-               anchor="ra")
-    d.rectangle((x0 + 14, y1 - 52, x0 + 26, y1 - 40), fill=(0, 70, 52))
-    d.text((x0 + 32, y1 - 54), "held: target", font=font(12), fill=MUTED)
-    d.rectangle((x0 + 14, y1 - 34, x0 + 26, y1 - 22), fill=(90, 40, 10))
-    d.text((x0 + 32, y1 - 36), "held: not target", font=font(12), fill=MUTED)
-    X, Y = chart(d, ep, k, (x0 + 150, y0 + 34, x1 - 14, y1 - 26), ep["conf"], 0, 1, SKY, True, (0, 0.5, 1))
-    d.text((x0 + 150, y1 - 22), "0 s", font=font(12), fill=MUTED)
-    d.text((x1 - 14, y1 - 22), f"{ep['t_end']:.1f} s", font=font(12), fill=MUTED, anchor="ra")
+        notes.append(f"target vs the other scene objects: p_target {p_t:.2f}   margin {margin:+.2f}")
+    panel(d, box, "Confidence: the touched object is the target", "   ".join(notes), YELLOW if "rel" in ep else MUTED)
+    d.text((x0 + 14, y0 + 78), f"{ep['conf'][k]:.2f}", font=font(52, True), fill=SKY)
+    d.text((x0 + 16, y0 + 142), "confidence\nnow", font=font(16), fill=MUTED)
+    for i, (text, fill) in enumerate((("held: target", (0, 70, 52)), ("held: not target", (90, 40, 10)))):
+        y = y1 - 70 + 26 * i
+        d.rectangle((x0 + 16, y + 2, x0 + 32, y + 18), fill=fill)
+        d.text((x0 + 40, y), text, font=font(15), fill=MUTED)
+    cx0, cy0, cx1, cy1 = x0 + 200, y0 + 104, x1 - 18, y1 - 34
+    X, Y = chart(d, ep, k, (cx0, cy0, cx1, cy1), ep["conf"], 0, 1, SKY, True, (0, 0.5, 1))
+    d.text((cx0, cy1 + 8), "0 s", font=font(15), fill=MUTED)
+    d.text((cx1, cy1 + 8), f"{ep['t_end']:.1f} s", font=font(15), fill=MUTED, anchor="ra")
     last = {}  # x of the last labelled event per row: a close neighbour gets its mark only
     for i, kind in ep["events"]:
         if i <= k:
             colour = {"lift": FG, "release": AMBER, "pick": GREEN if ep["outcome"] == 0 else RED}[kind]
             mark = {"lift": "▲", "release": "▼", "pick": "★"}[kind]
             row = "low" if kind == "release" else "high"  # releases low, so they do not cover the lift labels
-            x = min(X(i), x1 - 40)
-            text = mark if x - last.get(row, -1e9) < 60 else f"{mark}{kind}"
+            x = min(X(i), cx1 - 50)
+            text = mark if x - last.get(row, -1e9) < 80 else f"{mark}{kind}"
             last[row] = x if text != mark else last[row]
-            d.text((x, y1 - 44 if row == "low" else y0 + 30), text, font=font(12, True), fill=colour, anchor="ma")
+            d.text((x, cy1 - 24 if row == "low" else cy0 - 24), text, font=font(16, True), fill=colour, anchor="ma")
 
 
 def top5(d: ImageDraw.ImageDraw, ep: dict, k: int, box: tuple) -> None:
@@ -113,101 +120,38 @@ def top5(d: ImageDraw.ImageDraw, ep: dict, k: int, box: tuple) -> None:
     x0, y0, x1, y1 = box
     src, n = ep["src"][k], ep["n_lib"]
     panel(d, box, f"Top 5 of {n} by cos(e_touch, z)",
-          f"{'★ target' if ep['present'] else '☆ absent target'}   ■ in scene   ▢ touched")
+          f"{'★ target' if ep['present'] else '☆ absent target (not on the table)'}   ■ in scene   ▢ touched")
     if src < 0:
-        d.text(((x0 + x1) / 2, (y0 + y1) / 2), "no contact yet", font=font(17, True), fill=MUTED, anchor="mm")
+        d.text(((x0 + x1) / 2, (y0 + y1) / 2 + 20), "no contact yet", font=font(22, True), fill=MUTED, anchor="mm")
         return
     live = src == k
     cos, order, touched = ep["cos"][src], ep["order"][src], ep["touched"][src]
     fg, bar = (FG, SKY) if live else (GREY, GREY)
-    zero, top = x0 + 330, y0 + 32
+    zero, top = x0 + 380, y0 + 72
     for r, j in enumerate(order[:5]):
-        y, lib = top + r * 23, ep["lib"][j]
+        y, lib = top + r * 41, ep["lib"][j]
         if lib == touched:
-            d.rectangle((x0 + 8, y - 2, x1 - 8, y + 20), outline=YELLOW if live else GREY, width=2)
+            d.rectangle((x0 + 8, y - 4, x1 - 8, y + 30), outline=YELLOW if live else GREY, width=2)
         if lib == ep["target"]:
-            d.text((x0 + 16, y), "★" if ep["present"] else "☆", font=font(16), fill=GREEN if live else GREY)
+            d.text((x0 + 16, y), "★" if ep["present"] else "☆", font=font(21), fill=GREEN if live else GREY)
         if lib in ep["scene"]:
-            d.text((x0 + 36, y + 1), "■", font=font(15), fill=AMBER if live else GREY)
-        d.text((x0 + 56, y + 1), f"{r + 1}. {name(ep['names'][lib])}", font=font(15, r == 0), fill=fg)
-        d.text((zero - 8, y + 1), f"{cos[j]:+.2f}", font=font(15), fill=fg, anchor="ra")
+            d.text((x0 + 40, y + 1), "■", font=font(19), fill=AMBER if live else GREY)
+        fit(d, (x0 + 64, y + 1), f"{r + 1}. {name(ep['names'][lib])}", 20, zero - 80 - x0 - 64, fg, r == 0)
+        d.text((zero - 10, y + 1), f"{cos[j]:+.2f}", font=font(20), fill=fg, anchor="ra")
         length = np.clip(cos[j], -0.15, 1.0) * (x1 - 20 - zero)
-        d.rectangle((min(zero, zero + length), y + 3, max(zero, zero + length), y + 17), fill=bar)
+        d.rectangle((min(zero, zero + length), y + 4, max(zero, zero + length), y + 24), fill=bar)
     rank = lambda lib: int(np.flatnonzero(order == ep["lib"].index(lib))[0]) + 1  # noqa: E731
-    jt = ep["lib"].index(ep["target"])
-    word = "target" if ep["present"] else "absent target"
-    d.text((x0 + 14, y1 - 44), ("touched object: " if live else "last touched (no contact now): ") +
-           f"{name(ep['names'].get(int(touched)))}, rank {rank(touched)} of {n} (cos "
-           f"{cos[ep['lib'].index(touched)]:+.2f})", font=font(14), fill=fg)
-    d.text((x0 + 14, y1 - 24), f"{word} {name(ep['target_name'])}: rank {rank(ep['target'])} of {n} (cos "
-                               f"{cos[jt]:+.2f})",
-           font=font(14, True), fill=(GREEN if ep["present"] else PURPLE) if live else GREY)
-
-
-def scene(d: ImageDraw.ImageDraw, ep: dict, k: int, box: tuple) -> None:
-    """One row per scene object: touched yet, lifts so far, live cosine of e_touch to the target code while it is
-    touched (last value held), and the shape-code cosine to the target (z_object . z_target)."""
-    x0, y0, x1, y1 = box
-    word = "target" if ep["present"] else "absent target"
-    panel(d, box, f"Scene objects vs the {word} {name(ep['target_name'])}")
-    b = ep.get("b_scene")  # scene-set actor: (S, K) each scene object's confidence b_k
-    cols = (x0 + 14, x0 + 222, x0 + 290, x0 + 340, x0 + 455, x0 + 556) if b is None else (
-        x0 + 14, x0 + 190, x0 + 250, x0 + 295, x0 + 385, x0 + 556, x0 + 485)
-    heads = ("object", "touched", "lifts", "cos e_touch·z_t", "cos z_obj·z_t", "now") if b is None else (
-        "object", "touched", "lifts", "cos e·z_t", "cos z·z_t", "now", "b_k now")
-    for x, text in zip(cols, heads):
-        d.text((x, y0 + 30), text, font=font(12, True), fill=MUTED)
-    best = int(np.argmax(ep["shape_scene"]))
-    for r, lib in enumerate(ep["scene"]):
-        y, f = y0 + 50 + r * 19, font(14)
-        now = ep["touched"][k] == lib
-        if now:
-            d.rectangle((x0 + 8, y - 1, x1 - 8, y + 17), outline=YELLOW, width=1)
-        is_t = ep["present"] and lib == ep["target"]
-        d.text((cols[0], y), ("★ " if is_t else "") + name(ep["names"][lib]), font=f, fill=GREEN if is_t else FG)
-        d.text((cols[1] + 20, y), "✓" if ep["seen"][k, r] else "–", font=f, fill=FG if ep["seen"][k, r] else GREY)
-        d.text((cols[2] + 12, y), str(int(ep["lifts"][k, r])), font=f, fill=FG)
-        c = ep["touch_cos"][k, r]
-        d.text((cols[3] + 24, y), "–" if np.isnan(c) else f"{c:+.2f}", font=f, fill=FG if now else MUTED)
-        d.text((cols[4] + 12, y), f"{ep['shape_scene'][r]:+.2f}" + (" max" if r == best else ""), font=f, fill=FG)
-        if b is not None:
-            d.text((cols[6] + 8, y), "–" if np.isnan(b[k, r]) else f"{b[k, r]:.2f}", font=f, fill=FG if now else MUTED)
-        status = "carried" if ep["up"][k, r] else "touching" if now else ""
-        d.text((cols[5], y), status, font=font(13, True), fill=AMBER if ep["up"][k, r] else YELLOW)
-
-
-def state(d: ImageDraw.ImageDraw, ep: dict, k: int, box: tuple) -> None:
-    """Time, contact, carried object, hold timer to the pick; z_diff now as a strip and its norm over time."""
-    x0, y0, x1, y1 = box
-    panel(d, box, "State", ep["blind_note"])
-    contact, carried = ep["touched"][k] >= 0, ep["carried_obj"][k]
-    y = y0 + 32
-    d.text((x0 + 14, y), f"t {ep['t'][k]:4.1f} s", font=font(15, True), fill=FG)
-    d.ellipse((x0 + 100, y + 3, x0 + 112, y + 15), fill=YELLOW if contact else GREY)
-    d.text((x0 + 118, y), f"contact: {'yes' if contact else 'no'}", font=font(15), fill=FG)
-    d.text((x0 + 250, y), f"carried: {name(ep['names'][carried]) if carried >= 0 else '-'}", font=font(15), fill=FG)
-    y += 26
-    hold, full = ep["hold"][k], ep["hold_time"]
-    d.text((x0 + 14, y), f"hold {hold:.1f} / {full:.1f} s to a pick", font=font(14), fill=FG)
-    bx = x0 + 200
-    d.rectangle((bx, y + 2, x1 - 14, y + 16), outline=LINE)
-    if hold > 0:
-        d.rectangle((bx, y + 2, bx + min(hold / full, 1) * (x1 - 14 - bx), y + 16), fill=AMBER)
-    y += 26
-    d.text((x0 + 14, y), f"z_diff now ({ep['zdiff'].shape[1]}-d; purple < 0 < orange)", font=font(13), fill=MUTED)
-    y += 18
-    z, cw = ep["zdiff"][k] / ep["z_scale"], (x1 - x0 - 28) / ep["zdiff"].shape[1]
-    for i, v in enumerate(z):
-        c = tuple(int(255 * u) for u in DIVERGE(0.5 + 0.5 * float(np.clip(v, -1, 1)))[:3])
-        d.rectangle((x0 + 14 + i * cw, y, x0 + 14 + (i + 1) * cw, y + 16), fill=c)
-    y += 22
-    d.text((x0 + 14, y + 4), "|z_diff|", font=font(13), fill=MUTED)
-    norm = ep["znorm"]
-    chart(d, ep, k, (x0 + 80, y, x1 - 14, y1 - 8), norm, 0, float(norm.max()) or 1.0, PURPLE)
+    jt, width = ep["lib"].index(ep["target"]), x1 - x0 - 28
+    fit(d, (x0 + 14, y1 - 62), ("touched object: " if live else "last touched (no contact now): ") +
+        f"{name(ep['names'].get(int(touched)))}, rank {rank(touched)} of {n} (cos "
+        f"{cos[ep['lib'].index(touched)]:+.2f})", 18, width, fg)
+    fit(d, (x0 + 14, y1 - 34), f"{'target' if ep['present'] else 'absent target'} {name(ep['target_name'])}: rank "
+        f"{rank(ep['target'])} of {n} (cos {cos[jt]:+.2f})", 18, width,
+        (GREEN if ep["present"] else PURPLE) if live else GREY, True)
 
 
 def frame(ep: dict, k: int, tiles: list[np.ndarray]) -> np.ndarray:
-    """Frame k (H, W, 3) uint8: header, the camera tiles, the four panels; end banner over the views at the end."""
+    """Frame k (H, W, 3) uint8: header, the camera tiles, the two panels; end banner over the views at the end."""
     im = Image.new("RGB", (W, H), BG)
     d = ImageDraw.Draw(im)
     header(d, ep, k)
@@ -216,11 +160,8 @@ def frame(ep: dict, k: int, tiles: list[np.ndarray]) -> np.ndarray:
         im.paste(Image.fromarray(t), (x, HEAD + 4))
         x += t.shape[1] + GAP
     top = HEAD + 4 + tiles[0].shape[0] + GAP
-    half = W // 2
-    confidence(d, ep, k, (GAP, top, half - 4, top + 172))
-    state(d, ep, k, (GAP, top + 180, half - 4, H - GAP))
-    top5(d, ep, k, (half + 4, top, W - GAP, top + 186))
-    scene(d, ep, k, (half + 4, top + 194, W - GAP, H - GAP))
+    confidence(d, ep, k, (GAP, top, W // 2 - 4, H - GAP))
+    top5(d, ep, k, (W // 2 + 4, top, W - GAP, H - GAP))
     if k >= ep["steps"] - 1:
         text, colour = ep["end"]
         f = font(26, True)

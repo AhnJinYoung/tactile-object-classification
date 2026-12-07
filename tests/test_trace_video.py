@@ -1,5 +1,5 @@
-"""Trace explainer videos (tacfind/viz/trace_video*.py) on a tiny synthetic trace: the recognition layout's ranking
-and tally, and both layouts composed into an mp4 of title card + one frame per step."""
+"""Trace explainer videos (tacfind/viz/trace_video*.py) on a tiny synthetic trace: the recognition layout's ranking,
+and both layouts composed into an mp4 of title card + one frame per step."""
 
 import json
 
@@ -12,8 +12,7 @@ from tacfind.viz.trace_export import quantize
 from tacfind.viz.trace_video import TITLE_S, compose, load_episode
 
 S, LIB = 4, ["apple", "golf_ball", "tomato_soup_can", "pear", "dice", "mug"]
-CTX = {"run": "v0", "actor": "v12_test", "scores": {k: 0.5 for k in ("scene", "sceneHeld", "chance", "library",
-                                                                    "libraryHeld", "auroc", "aurocHeld")}}
+CTX = {"run": "v0"}
 
 
 def synthetic(folder, key="train_target"):
@@ -43,14 +42,15 @@ def synthetic(folder, key="train_target"):
                      macro_block_size=1)
 
 
-def test_recognition_ranking_and_tally(tmp_path):
+def test_recognition_ranking(tmp_path):
     synthetic(tmp_path)
     ep = rec.prepare(load_episode(tmp_path, "train_target"))
     assert [ep["library"][j] for j in ep["order"][1][:2]] == ["pear", "tomato_soup_can"]
     assert ep["library"][ep["order"][3][0]] == "tomato_soup_can"
     assert ep["sim_lib"][3][2] == pytest.approx(0.7)  # scene objects keep their exact cosine
-    assert ep["tally"][-1].tolist() == [3, 2, 2]  # scored steps, right among the scene, right among the library
-    assert rec.frame(ep, "A", 0, CTX).shape == (rec.H, rec.W, 3)
+    assert ep["split_word"] == "training"
+    for k in range(S):  # step 0: nothing touched (not scored)
+        assert rec.frame(ep, "A", k, CTX).shape == (rec.H, rec.W, 3)
 
 
 @pytest.mark.parametrize("layout,size", [("recognition", (1280, 720)), ("pipeline", (1920, 1080))])

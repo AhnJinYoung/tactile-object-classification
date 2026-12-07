@@ -3,7 +3,7 @@ recorded multi-view clip with recorded per-step values drawn around it, one mp4 
 another, each after a title card. Composed on the CPU from the clips and JSONs only (no simulation).
 
 Two layouts, one module each: "recognition" (`trace_video_recognition.py`: how recognition is scored, the top 5 of the
-library by cosine, the confidence and a running tally; for the report page) and "pipeline"
+library by cosine and the confidence; for the report page) and "pipeline"
 (`trace_video_pipeline.py`: the page block "How a touch becomes a confidence" as a 16:9 video for slides). Entry point:
     python -m tacfind.report.trace <version> [<trace dir>] --video recognition|pipeline [--out <mp4>]
 """

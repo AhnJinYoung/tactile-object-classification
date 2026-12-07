@@ -1,9 +1,8 @@
 """Episode clips of the target-finding evaluation (`tacfind/train/find_eval.py`): typical episodes of chosen outcomes,
 rendered from the stored display states in three views (overview, side, hand close-up; `render.find_views`) above the
-live panels of `find_panels.py` (confidence, cosine of e_touch to the library, scene objects vs the target, state
-strip with z_diff), the settings as badges and, over the last 1.5 s, the outcome; a memory actor's grid (visited,
-contact, confidence) is an inset in the overview. Real speed (one frame per `stride`
-control steps), 1280 x 720.
+live panels of `find_panels.py` (confidence over time, top 5 of the library by cosine to e_touch), the settings as
+badges and, over the last 1.5 s, the outcome; a memory actor's grid (visited, contact, confidence) is an inset in the
+overview. Real speed (one frame per `stride` control steps), 1280 x 720.
 
 Typical, not cherry-picked: among the filmed episodes of an outcome, those closest to the condition's median number
 of touched objects, then to its median episode length; a target-absent false pick first shows the most common
@@ -14,8 +13,6 @@ from pathlib import Path
 
 import imageio
 import numpy as np
-import torch
-import torch.nn.functional as F
 from PIL import Image, ImageDraw
 
 from tacfind.envs.render import WorldRenderer
@@ -95,11 +92,7 @@ class ClipWriter:
         self.ren = WorldRenderer(tr.env, list(VIEWS), "find_views")
         c = tr.env.cfg
         self.dt = c.timestep * c.substeps
-        self.hold_time = float(getattr(c, "collect", c).hold_time)  # the pick's hold (info "hold_s")
         self.lib = [int(j) for j in tr.env.lib_ids]  # column order of the stored cosines
-        with torch.no_grad():
-            zn = F.normalize(tr.model.encode_target(tr.clouds).z.float(), dim=-1)
-        self.shape = (zn @ zn.T).cpu().numpy()  # (L, L) shape-code cosines
 
     def episode(self, fs: list[dict], w: int, row: dict, stride: int) -> dict:
         """The panels' input: world w's series over the frames `fs` of one episode plus the episode's facts."""
@@ -108,12 +101,8 @@ class ClipWriter:
         slots = [i for i, j in enumerate(row["scene"]) if j >= 0]
         scene, target, present = [int(row["scene"][i]) for i in slots], int(row["target"]), bool(row["present"])
         touched, up, cos = g("touched"), g("up")[:, slots], g("cos_lib")
-        jt = self.lib.index(target)
         on = touched[:, None] == np.array(scene)[None]  # (S, K) the touched object
-        idx = np.arange(len(fs))
-        src = np.maximum.accumulate(np.where(touched >= 0, idx, -1))
-        last = np.maximum.accumulate(np.where(on, idx[:, None], -1), 0)  # (S, K) last frame touching each object
-        touch_cos = np.where(last >= 0, cos[last.clip(0), jt], np.nan)
+        src = np.maximum.accumulate(np.where(touched >= 0, np.arange(len(fs)), -1))  # last contact frame
         events = [(a, "lift") for r in range(len(slots)) for a, _ in runs(up[:, r])]
         events += [(b + 1, "release") for r in range(len(slots)) for _, b in runs(up[:, r]) if b + 1 < len(fs)]
         if int(row["outcome"]) in (0, 1):
@@ -123,21 +112,16 @@ class ClipWriter:
         detail = text.split(" (")[0].split(": ") if outcome == 1 else [word]  # ["FALSE PICK", "mug"]
         short = SHORT.get(outcome, SHORT[3]).format(*detail)
         lc, t_end = float(row["last_contact"]), float(row["t_end"])
-        zdiff = g("z_diff")
-        scene_set = {"b_scene": g("b_scene")[:, slots], "rel": g("rel")} if "b_scene" in fs[0] else {}
+        scene_set = {"rel": g("rel")} if "rel" in fs[0] else {}  # scene-set actor: (p_target, margin, ...)
         return {"version": self.version, "actor": self.actor, "names": self.names, "lib": self.lib,
                 "n_lib": len(self.lib), "split_word": "training" if self.split == "train" else "zero-shot",
                 "target": target, "target_name": nm(target), "present": present, "scene": scene,
                 "outcome": int(row["outcome"]), "t": g("t") * self.dt, "t_end": t_end, "steps": len(fs),
-                "conf": g("conf"), "touched": touched, "hold": g("hold"), "hold_time": self.hold_time, "up": up,
-                "carried_obj": np.where(up.any(1), np.array(scene)[up.argmax(1)], -1), "cos": cos,
-                "order": np.argsort(-cos, 1, kind="stable"), "src": src, "touch_cos": touch_cos,
-                "seen": np.maximum.accumulate(on, 0),
-                "lifts": np.cumsum(np.diff(up.astype(int), axis=0, prepend=0) > 0, 0),
-                "shape_scene": self.shape[jt, [self.lib.index(j) for j in scene]], "events": sorted(events),
+                "conf": g("conf"), "touched": touched, "up": up, "cos": cos,
+                "order": np.argsort(-cos, 1, kind="stable"), "src": src, "seen": np.maximum.accumulate(on, 0),
+                "lifts": np.cumsum(np.diff(up.astype(int), axis=0, prepend=0) > 0, 0), "events": sorted(events),
                 "spans": [(a, b, present and scene[r] == target) for r in range(len(slots)) for a, b in runs(up[:, r])],
-                "zdiff": zdiff, "z_scale": float(np.percentile(np.abs(zdiff), 99)) or 1.0,
-                "znorm": np.linalg.norm(zdiff, axis=1), "end": (text, colour), "end_short": short,
+                "end": (text, colour), "end_short": short,
                 "no_pick": outcome == 2,
                 "contact_note": "no contact in this episode" if lc <= 0 else f"last contact at {lc:.1f} s" + (
                     ", searched to the end" if outcome == 2 and t_end - lc <= SEARCH_END_S else ""),
