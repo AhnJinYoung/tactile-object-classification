@@ -250,3 +250,33 @@
   model: "hulls and rendering fixed; stiff contacts"
   changes: "v19's spatial memory plus v18's scene-set statistics (the 4 statistics of the target against every object on the table; zero-initialised first-layer columns, so it starts as v12). The grid's conf_max is still the matcher's absolute confidence, and the carry-path flaw of v19's grid is unchanged. Upper-bound setting as v18: the scene's shapes are given. Identical to v19 otherwise. Trained 2026-12-07 02:11-07:21 UTC on 2 H100."
   outcome: "Finished 300 M env steps (2 H100). Evaluation as v15 (4,096 + 4,096 episodes per split, mean action): success 0.68 (v18 0.68), pick precision 0.92 (0.93), correct rejection 0.81 (0.83), F1 0.72 (0.74). Zero-shot: success 0.60 (0.61), pick precision 0.83 (0.83), correct rejection 0.76 (0.75), F1 0.66 (0.66). No difference from v18 beyond the noise (success -0.003 [-0.023, +0.018] / -0.007 [-0.028, +0.014]); as in v19 the memory turns never-reached episodes (581 -> 496 / 473 -> 370) into touched-not-lifted ones (297 -> 341 / 347 -> 469)."
+
+- version: v21
+  name: "find, realistic physics"
+  date: 2026-12-08
+  run: "*_v21_find_physics"
+  compare_with: v18
+  status: planned
+  model: "hulls and rendering fixed; stiff contacts; exact inertia, corrected masses"
+  changes: "v18 trained under realistic object physics (configs/physics/realistic.yaml): the exact uniform-solid inertia instead of MuJoCo's legacy one (17 of 56 objects had their centre of mass more than 4 mm off), four corrected catalogue masses (estimates: marbles, two toy airplane parts, two Duplo bricks), and wider random ranges per object and reset: friction x0.5-1.2, mass x0.7-2.0, centre of mass moved along the longest axis by up to 25 % of the length. Start weights as v18 (v12 actor, v14 perception, new columns zero); budget 300 M env steps. The frozen perception was trained under legacy physics. Prepared, not started."
+  outcome: ""
+
+- version: v22
+  name: "find, dwell + clean map"
+  date: 2026-12-08
+  run: "*_v22_find_dwell"
+  compare_with: v20
+  status: planned
+  model: "hulls and rendering fixed; stiff contacts"
+  changes: "v20 with two memory fixes: the grid records contacts and confidences only while nothing is carried (a carry's best confidence and the rejected mark go to the cell where its pinch began), and a contact-dwell bonus replaces the new-cell bonus (0.01 per step on a touched cell that is not rejected, for at most 1.5 s per cell, none while carrying or once the target was held, at most 1.0 per episode). Nominal physics. Start weights as v20; budget 300 M env steps. Prepared, not started."
+  outcome: ""
+
+- version: v23
+  name: "find, dwell + realistic physics"
+  date: 2026-12-08
+  run: "*_v23_find_dwell_physics"
+  compare_with: v22
+  status: planned
+  model: "hulls and rendering fixed; stiff contacts; exact inertia, corrected masses"
+  changes: "v22's memory fixes and v21's realistic object physics together. Start weights as v20; budget 300 M env steps. Prepared, not started."
+  outcome: ""
