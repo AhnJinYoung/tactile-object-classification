@@ -2,10 +2,10 @@
 
 The simulation makes every object one rigid body with a uniform-density solid's centre of mass and inertia, one
 friction and one contact stiffness (`scene.add_object`, `ycb.py`). This module estimates, per object in use, how far
-a real object would be from that: it voxelises each visual scan (ray parity), puts mass on the voxels under a stated
-assumption about the real object (thin shell, settled liquid, a dense part along the long axis, a dense rim) and
-compares the centre of mass (mm) and principal moments (%) with the uniform solid; plus MuJoCo's own thin-shell
-inertia of the scan. Friction parts, stiffness class and contents are annotated by hand (`NOTES`, estimates).
+a real object would be from that: it fills each visual scan with volume points (ray parity) and samples its surface,
+puts mass on them under a stated assumption about the real object (thin shell, settled liquid, a dense part along the
+long axis) and compares the centre of mass (mm) and principal moments (%) with the uniform solid; plus MuJoCo's own
+thin-shell inertia of the scan. Friction parts, stiffness class and contents are annotated by hand (`NOTES`, estimates).
 
     python -m tacfind.diagnostics.physics_audit runs/dev/physics_gap/audit      # server: loads all 56 scans
 """
@@ -26,8 +26,7 @@ RANDOM_COM_MM = 4.0  # the training randomisation's +-4 mm per axis
 # Models: ("shell",) hollow thin wall, used when the scan's implied density < half the material's (else the scan
 # already has the walls); ("mixshell", a) a of the mass on the surface; ("split", thin|thick, thr, rho_dense,
 # rho_light) slabs across the long axis thinner / thicker than thr x the median slab are the dense part; ("fill",
-# wall kg, rho_liquid) liquid settled at the wide end of the long axis, wall mass on the surface; ("radial", f, rho
-# rim, rho) rim beyond f of the radius in the plane of the two longest axes.
+# wall kg, rho_liquid) liquid settled at the wide end of the long axis, wall mass on the surface.
 H, P = ("shell",), "uniform plastic"
 hol = lambda stiff="rigid", rub=P: ("hollow", stiff, H, rub, None)  # noqa: E731
 est = lambda kind, com, inertia, rub=P, stiff="rigid": (kind, stiff, None, rub, (com, inertia))  # noqa: E731
@@ -55,7 +54,7 @@ NOTES = {
     "potted_meat_can": est("filled", 1.0, 3.0, "paper label on the side"),
     "adjustable_wrench": est("solid", 1.0, 2.0, "uniform steel"),
     "hammer": ("multi", "rigid", ("split", "thick", 2.0, 7850.0, 700.0), "steel head vs wood handle", None),
-    "skillet_lid": ("multi", "rigid", ("radial", 0.92, 7850.0, 2500.0), "glass vs steel rim vs knob", None),
+    "skillet_lid": ("hollow", "rigid", H, "glass vs steel rim vs plastic knob (knob touched)", None),
     "gelatin_box": est("filled", 3.0, 5.0, "uniform cardboard", "compliant"),
     "pudding_box": est("filled", 3.0, 5.0, "uniform cardboard", "compliant"),
     "cracker_box": est("filled", 8.0, 10.0, "uniform cardboard", "compliant"),
@@ -69,15 +68,19 @@ NOTES = {
 }
 
 
-def voxelize(verts: np.ndarray, faces: np.ndarray, h: float) -> tuple[np.ndarray, np.ndarray, int]:
-    """Inside voxels of a closed surface by ray parity along x.
+def solid_points(verts: np.ndarray, faces: np.ndarray, n: int = 220) -> tuple[np.ndarray, np.ndarray, int]:
+    """Volume of a closed surface as weighted points: rays along its shortest extent on an n x n grid, the inside
+    intervals (ray parity) cut into pieces no longer than the grid step (thin walls across the rays stay exact).
 
     Returns:
-        centres (M, 3) m of the inside voxels, their (M, 3) int grid indices, rays skipped for an odd hit count.
+        points (M, 3) m, their volumes (M,) m^3, rays skipped for an odd hit count.
     """
-    lo, off = verts.min(0) - h, 0.5137  # off: rays avoid vertices and edges on the grid
-    n = np.ceil((verts.max(0) + h - lo) / h).astype(int)
-    tri = verts[faces]  # (F, 3, 3)
+    ax = int(np.argmin(verts.max(0) - verts.min(0)))
+    perm = [ax, *[i for i in range(3) if i != ax]]
+    v = verts[:, perm]
+    lo, off = v.min(0), 0.5137  # off: rays avoid vertices and edges on the grid
+    h = float(np.sqrt(np.prod(v.max(0)[1:] - lo[1:])) / n)
+    tri = v[faces]  # (F, 3, 3)
     c0 = np.ceil((tri[..., 1:].min(1) - lo[1:]) / h - off).astype(int)  # (F, 2) first ray (y, z) in the bbox
     c1 = np.floor((tri[..., 1:].max(1) - lo[1:]) / h - off).astype(int)
     cnt = np.clip(c1 - c0 + 1, 0, None)
@@ -85,28 +88,28 @@ def voxelize(verts: np.ndarray, faces: np.ndarray, h: float) -> tuple[np.ndarray
     t = np.repeat(np.arange(len(tri)), per)
     k = np.arange(per.sum()) - np.repeat(np.cumsum(per) - per, per)
     iy, iz = c0[t, 0] + k // cnt[t, 1], c0[t, 1] + k % cnt[t, 1]
-    p = lo[1:] + (np.stack([iy, iz], 1) + off) * h  # (R, 2) ray points
+    q = lo[1:] + (np.stack([iy, iz], 1) + off) * h  # (R, 2) ray points
     a, b, c = tri[t, 0], tri[t, 1], tri[t, 2]
-    v0, v1, v2 = b[:, 1:] - a[:, 1:], c[:, 1:] - a[:, 1:], p - a[:, 1:]
+    v0, v1, v2 = b[:, 1:] - a[:, 1:], c[:, 1:] - a[:, 1:], q - a[:, 1:]
     den = v0[:, 0] * v1[:, 1] - v1[:, 0] * v0[:, 1]
     den = np.where(den == 0, np.nan, den)
     s, r = (v2[:, 0] * v1[:, 1] - v1[:, 0] * v2[:, 1]) / den, (v0[:, 0] * v2[:, 1] - v2[:, 0] * v0[:, 1]) / den
     hit = (s >= 0) & (r >= 0) & (s + r <= 1)
     x = (a[:, 0] + s * (b[:, 0] - a[:, 0]) + r * (c[:, 0] - a[:, 0]))[hit]
-    ray = (iy * n[2] + iz)[hit]
+    yz, ray = q[hit], (iy * (c1[:, 1].max() + 2) + iz)[hit]
     order = np.lexsort((x, ray))
-    ray, x = ray[order], x[order]
+    ray, x, yz = ray[order], x[order], yz[order]
     _, counts = np.unique(ray, return_counts=True)
     even = np.repeat(counts % 2 == 0, counts)
-    ray, x = ray[even], x[even]
-    xa, xb, rr = x[0::2], x[1::2], ray[0::2]
-    i0, i1 = np.ceil((xa - lo[0]) / h - 0.5).astype(int), np.floor((xb - lo[0]) / h - 0.5).astype(int)
-    m = np.clip(i1 - i0 + 1, 0, None)
-    ix = np.repeat(i0, m) + np.arange(m.sum()) - np.repeat(np.cumsum(m) - m, m)
-    rr = np.repeat(rr, m)
-    idx = np.stack([ix, rr // n[2], rr % n[2]], 1)
-    centres = lo + (idx + [0.5, off, off]) * h
-    return centres, idx, int((counts % 2).sum())
+    x, yz = x[even], yz[even]
+    xa, xb, yz = x[0::2], x[1::2], yz[0::2]
+    m = np.ceil((xb - xa) / h).clip(min=1).astype(int)  # pieces per interval
+    j = np.arange(m.sum()) - np.repeat(np.cumsum(m) - m, m)
+    step = np.repeat((xb - xa) / m, m)
+    pts = np.column_stack([np.repeat(xa, m) + (j + 0.5) * step, np.repeat(yz, m, axis=0)])
+    back = np.empty(3, int)
+    back[perm] = np.arange(3)
+    return pts[:, back], step * h * h, int((counts % 2).sum())
 
 
 def moments(p: np.ndarray, w: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -117,52 +120,42 @@ def moments(p: np.ndarray, w: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     return com, np.sort(np.linalg.eigvalsh(inertia))
 
 
-def surface(idx: np.ndarray) -> np.ndarray:
-    """(M,) bool: voxels with an empty face neighbour."""
-    g = np.zeros(idx.max(0) + 3, bool)
-    g[tuple((idx + 1).T)] = True
-    full = np.logical_and.reduce([np.roll(g, s, a) for a in range(3) for s in (1, -1)])
-    return ~full[tuple((idx + 1).T)]
+def model_mass(model: tuple, p: np.ndarray, vol: np.ndarray, surf: np.ndarray, mass: float
+               ) -> tuple[np.ndarray, np.ndarray, str]:
+    """Point masses of the real-object model: points (M', 3), masses (M',), the assumption in words.
 
-
-def model_weights(model: tuple, p: np.ndarray, idx: np.ndarray, mass: float, h: float) -> tuple[np.ndarray, str]:
-    """Per-voxel masses (M,) under a model, and the assumption in words."""
-    surf, kind = surface(idx), model[0]
-    ext = p.max(0) - p.min(0)
+    Args:
+        p, vol: solid points and their volumes (`solid_points`). surf: (S, 3) area-uniform surface samples.
+    """
+    kind, ext = model[0], p.max(0) - p.min(0)
     ax = int(ext.argmax())
+    bins = np.round((p[:, ax] - p[:, ax].min()) / 2e-3).astype(int)  # 2 mm slabs across the long axis
+    area = np.bincount(bins, vol) / 2e-3  # (n_slabs,) cross-section area, m^2
     if kind == "shell":
-        return surf * mass / surf.sum(), "thin uniform wall (mass on the surface voxels)"
+        return surf, np.full(len(surf), mass / len(surf)), "thin uniform wall (mass on the surface)"
     if kind == "mixshell":
         a = model[1]
-        return a * mass * surf / surf.sum() + (1 - a) * mass / len(p), f"{a:.0%} of the mass on the surface"
+        return (np.vstack([surf, p]), np.concatenate([np.full(len(surf), a * mass / len(surf)),
+                (1 - a) * mass * vol / vol.sum()]), f"{a:.0%} of the mass on the surface, the rest uniform")
     if kind == "split":
         _, sel, thr, rd, rl = model
-        slab = idx[:, ax] - idx[:, ax].min()
-        area = np.bincount(slab)
-        a = area[slab] / np.median(area[area > 0])
-        dense = a < thr if sel == "thin" else a > thr
-        rho = np.where(dense, rd, rl)
-        return rho * mass / rho.sum(), (f"slabs across the long axis {'thinner' if sel == 'thin' else 'thicker'} than "
-                                        f"{thr} x the median are {rd:.0f} kg/m^3, the rest {rl:.0f}")
+        rel = area[bins] / np.median(area[area > 0])
+        rho = np.where(rel < thr if sel == "thin" else rel > thr, rd, rl)
+        w = rho * vol
+        return p, w * mass / w.sum(), (f"slabs across the long axis {'thinner' if sel == 'thin' else 'thicker'} "
+                                       f"than {thr} x the median are {rd:.0f} kg/m^3, the rest {rl:.0f}")
     if kind == "fill":
         _, wall, rho = model
-        slab = idx[:, ax] - idx[:, ax].min()
-        area = np.bincount(slab)
         q = max(1, len(area) // 7)
         sign = 1 if area[:q].mean() >= area[-q:].mean() else -1  # liquid settles at the wide end (the base)
-        inner = np.flatnonzero(~surf)
-        n_fill = min(len(inner), int(round((mass - wall) / rho / h ** 3)))
-        filled = inner[np.argsort(sign * p[inner, ax])[:n_fill]]
-        w = surf * wall / surf.sum()
-        w[filled] += (mass - wall) / max(n_fill, 1)
-        return w, (f"{wall * 1e3:.0f} g wall on the surface, liquid {rho:.0f} kg/m^3 settled at the wide end, "
-                   f"fill {n_fill / max(len(inner), 1):.0%} of the inside")
-    if kind == "radial":
-        _, f, rd, rl = model
-        plane = [i for i in range(3) if i != int(ext.argmin())]
-        r = np.linalg.norm(p[:, plane] - p[:, plane].mean(0), axis=1)
-        rho = np.where(r > f * r.max(), rd, rl)
-        return rho * mass / rho.sum(), f"rim beyond {f} of the radius {rd:.0f} kg/m^3, the rest {rl:.0f}"
+        order = np.argsort(sign * p[:, ax])
+        full = np.cumsum(vol[order]) <= (mass - wall) / rho
+        w = np.zeros(len(p))
+        w[order[full]] = vol[order[full]]
+        w *= (mass - wall) / w.sum()
+        return (np.vstack([surf, p]), np.concatenate([np.full(len(surf), wall / len(surf)), w]),
+                f"{wall * 1e3:.0f} g wall on the surface, liquid {rho:.0f} kg/m^3 settled at the wide end, "
+                f"{full.mean():.0%} of the inside filled")
     raise ValueError(kind)
 
 
@@ -187,14 +180,13 @@ def audit_one(name: str) -> dict:
     kind, stiff, model, friction, guess = NOTES[name]
     verts, faces, volume = ycb.load_mesh(ROOT, name)
     ext = verts.max(0) - verts.min(0)
-    h = float(np.clip(ext.max() / 120, 0.6e-3, 3e-3))
-    p, idx, odd = voxelize(verts, faces, h)
-    com_u, mom_u = moments(p, np.full(len(p), mass / len(p)))
-    rho_impl = mass / volume
+    p, vol, odd = solid_points(verts, faces)
+    com_u, mom_u = moments(p, mass * vol / vol.sum())
+    rho_impl = mass / vol.sum()
     row = {"object": name, "split": "zero-shot" if split == "heldout" else "train", "size_mm": sorted(
         np.round(ext * 1e3).astype(int).tolist(), reverse=True), "mass_kg": mass, "material": material,
         "kind": kind, "stiffness": stiff, "friction_parts": friction, "implied_density": round(rho_impl),
-        "voxel_volume_err_pct": round((len(p) * h ** 3 / volume - 1) * 100, 1), "odd_rays": odd,
+        "volume_vs_mujoco_pct": round((vol.sum() / volume - 1) * 100, 1), "odd_rays": odd,
         "mujoco_shell": mujoco_shell(name, mass)}
     hollow_ok = model == H and rho_impl > 0.5 * RHO[material]
     if model is None or hollow_ok:
@@ -204,12 +196,14 @@ def audit_one(name: str) -> dict:
             row |= {"com_mm": 0.0, "inertia_pct": 0.0, "basis": f"computed: the scan's solid already has the walls "
                     f"(implied density {rho_impl:.0f} kg/m^3 vs {RHO[material]:.0f})"}
     else:
-        w, why = model_weights(model, p, idx, mass, h)
-        com, mom = moments(p, w)
+        surf = ycb.sample_mesh(verts, faces, 40_000, np.random.default_rng(0))[:, :3].astype(float)
+        pm, w, why = model_mass(model, p, vol, surf, mass)
+        com, mom = moments(pm, w)
         row |= {"com_mm": round(float(np.linalg.norm(com - com_u) * 1e3), 1),
                 "inertia_pct": round(float(np.abs(mom / mom_u - 1).max() * 100), 1),
                 "basis": f"computed under assumption: {why}"}
-    mass_bad = name in ycb.MASS_NOTE and not 0.3 < rho_impl / RHO[material] < 1.5
+    ratio = rho_impl / RHO[material]
+    mass_bad = ratio > 1.5 or (kind == "solid" and ratio < 0.3)  # heavier than solid material / far too light
     row["mass_flag"] = bool(mass_bad)
     row["severity"] = round(severity(row), 2)
     return row
