@@ -45,16 +45,18 @@ _ROWS = {}  # compiled once per process and object list (the env tests build man
 
 
 def object_rows(root: Path, objects: list[LibObject], base: mujoco.MjModel,
-                inertia: str = "solid") -> dict[str, np.ndarray]:
+                inertia: str = "legacy") -> dict[str, np.ndarray]:
     """Field rows of every object in slot layout: {field: (n_objects, rows, ...)}; rows = 1 body, GEOMS_PER_SLOT
     geoms or 6 dofs. Mesh ids refer to `base` (any model of the same object list); an unused hull sits at the first
     hull's centre (inside that hull).
 
     Args:
-        inertia: "solid": mass, centre of mass and inertia of a uniform-density solid of the scan (as trained);
-            "shell": of a thin uniform shell on the scan's surface, same mass (a hollow object; physics-gap checks).
-            Geometry rows stay those of the solid; a render model painted with shell rows draws the visual mesh in
-            the shell's inertial frame (it carries the mass), a few mm off the collision hulls.
+        inertia: MuJoCo's mesh inertia of the visual scan, which carries the object's mass. "legacy" (MuJoCo's
+            default, as trained): sums absolute tetrahedron volumes, so for a non-convex scan its centre of mass and
+            inertia are off the uniform solid's (`diagnostics/physics_audit.py`); "exact": the uniform solid;
+            "shell": a thin uniform shell on the surface, same mass (a hollow object). Geometry rows stay the legacy
+            compile's (the base model's mesh vertices are centred in its frames); a render model painted with other
+            rows draws the visual mesh in their inertial frame, a few mm off the collision hulls.
     """
     key = (str(root), tuple(o.family for o in objects), inertia)
     if key not in _ROWS:
@@ -62,23 +64,21 @@ def object_rows(root: Path, objects: list[LibObject], base: mujoco.MjModel,
     return _ROWS[key]
 
 
-def _one_body(root: Path, obj: LibObject, shell: bool) -> mujoco.MjModel:
+def _one_body(root: Path, obj: LibObject, inertia: str) -> mujoco.MjModel:
     spec = mujoco.MjSpec()
     add_null_mesh(spec)
     add_object_assets(spec, "o", obj, root, False)
-    if shell:
-        spec.mesh("o_visual").inertia = mujoco.mjtMeshInertia.mjMESH_INERTIA_SHELL
+    spec.mesh("o_visual").inertia = getattr(mujoco.mjtMeshInertia, f"mjMESH_INERTIA_{inertia.upper()}")
     add_object(spec, 0, obj, root, False, "o", MAX_HULLS)
     return spec.compile()
 
 
 def _compile_rows(root: Path, objects: list[LibObject], base: mujoco.MjModel, inertia: str) -> dict[str, np.ndarray]:
-    assert inertia in ("solid", "shell"), inertia
+    assert inertia in ("legacy", "exact", "shell"), inertia
     out = {f: [] for f in SLOT_FIELDS}
     for o, obj in enumerate(objects):
-        m = _one_body(root, obj, False)
-        mi = _one_body(root, obj, True) if inertia == "shell" else m  # body and dof fields; geoms keep the solid
-        # compile's frames, which the base model's mesh vertices are centred in
+        m = _one_body(root, obj, "legacy")
+        mi = _one_body(root, obj, inertia) if inertia != "legacy" else m  # body and dof fields only
         geoms = slice(m.body_geomadr[1], m.body_geomadr[1] + GEOMS_PER_SLOT)
         names = [m.mesh(int(i)).name for i in m.geom_dataid[geoms]]
         dataid = [base.mesh(NULL_MESH if n == NULL_MESH else f"lib{o}{n[1:]}").id for n in names]

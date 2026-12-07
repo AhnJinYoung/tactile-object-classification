@@ -1,11 +1,12 @@
 """Physics-gap options of the randomiser and the object rows (`randomize.py`, `object_sets.py`): off by default and
 then bit-identical to the plain randomisation; on, they shift the centre of mass along the longest extent, draw one
-friction per hull, or give a thin-shell inertia."""
+friction per hull, or give the exact or a thin-shell inertia."""
 
 import numpy as np
 import torch
 
 from tacfind.envs.bin_env import BinEnv
+from tacfind.envs.object_sets import object_rows
 
 N = 3
 FIELDS = ("body_mass", "body_inertia", "body_ipos", "geom_friction")
@@ -60,13 +61,25 @@ def test_axis_shift_and_per_part_friction(cfg):
 
 def test_shell_inertia_same_mass_larger_inertia(cfg):
     envs = {}
-    for kind in ("shell", "solid"):
+    for kind in ("shell", "legacy"):
         cfg.objects.inertia = kind
         envs[kind] = BinEnv(cfg, 1, history=30, device="cpu", seed=0)
         envs[kind].sim.pool.shutdown()
-    shell, solid, obj = envs["shell"].fields, envs["solid"].fields, envs["solid"].obj_body.numpy()
+    shell, solid, obj = envs["shell"].fields, envs["legacy"].fields, envs["legacy"].obj_body.numpy()
     assert np.allclose(shell["body_mass"], solid["body_mass"])
     tr = lambda f: f["body_inertia"][0].sum(-1)  # noqa: E731  trace, invariant to the principal-axis order
     assert (tr(shell)[obj] > tr(solid)[obj]).mean() >= 0.8  # a shell of the same mass turns harder
     for f in ("geom_pos", "geom_quat", "geom_dataid"):
         assert np.array_equal(shell[f], solid[f])
+
+
+def test_exact_inertia_is_the_uniform_solid(cfg):
+    """The exact rows put the centre of mass at the uniform solid's (the YCB files' origin), legacy does not."""
+    cfg.objects.inertia = "exact"
+    env = BinEnv(cfg, 1, history=30, device="cpu", seed=0)
+    env.sim.pool.shutdown()
+    names = [o.family for o in env.split_objects]
+    rows = {k: object_rows(env.root, env.split_objects, env.mjm, k) for k in ("legacy", "exact")}
+    h = names.index("hammer")
+    assert np.abs(rows["exact"]["body_ipos"][h]).max() < 1e-3 < np.abs(rows["legacy"]["body_ipos"][h]).max()
+    assert np.allclose(rows["exact"]["body_mass"], rows["legacy"]["body_mass"])

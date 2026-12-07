@@ -111,7 +111,8 @@ objects:
   set: ycb                     # ycb: YCB scans (tacfind/envs/ycb.py: list, masses, materials, sources) | procedural
   seed: 0                      # cloud sampling (and procedural shape) seed
   n_points: 512                # surface points per target point cloud
-  inertia: solid               # solid: uniform-density solid of the scan | shell: thin shell, same mass (hollow)
+  inertia: legacy              # mesh inertia: legacy (MuJoCo default; off the uniform solid for non-convex scans) |
+                               # exact (uniform solid) | shell (thin shell, same mass: hollow)
   # procedural set only (object library tests; the env's slot model needs YCB meshes)
   n_objects: 64                # library size
   heldout_frac: 0.25           # fraction of the library never used in "train" worlds
