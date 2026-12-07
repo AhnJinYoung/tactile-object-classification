@@ -160,62 +160,70 @@ def model_mass(model: tuple, p: np.ndarray, vol: np.ndarray, surf: np.ndarray, m
     raise ValueError(kind)
 
 
-def mujoco_shell(name: str, mass: float) -> dict:
-    """MuJoCo's solid vs thin-shell inertia of the scan (what `objects.inertia: shell` simulates)."""
+def mujoco_props(name: str, mass: float) -> dict[str, tuple[np.ndarray, np.ndarray]]:
+    """{legacy | exact | shell: (centre of mass (3,) m in the file frame, sorted principal moments (3,) kg m^2)}.
+    legacy is MuJoCo's default mesh inertia and what the simulation uses (`object_sets`); it sums absolute
+    tetrahedron volumes, so it is wrong for non-convex scans. exact is the uniform solid; shell what
+    `objects.inertia: shell` simulates."""
     out = {}
-    for kind in ("solid", "shell"):
+    for kind in ("legacy", "exact", "shell"):
         spec = mujoco.MjSpec()
         mesh = spec.add_mesh(name="v", file=str(ROOT / ycb.MESH_DIR / name / "textured.obj"))
-        if kind == "shell":
-            mesh.inertia = mujoco.mjtMeshInertia.mjMESH_INERTIA_SHELL
+        mesh.inertia = getattr(mujoco.mjtMeshInertia, f"mjMESH_INERTIA_{kind.upper()}")
         spec.worldbody.add_body().add_geom(type=mujoco.mjtGeom.mjGEOM_MESH, meshname="v", mass=mass)
         m = spec.compile()
         out[kind] = (m.body_ipos[1].copy(), np.sort(m.body_inertia[1]))
-    (c0, i0), (c1, i1) = out["solid"], out["shell"]
-    return {"com_mm": float(np.linalg.norm(c1 - c0) * 1e3), "inertia_pct": float(np.abs(i1 / i0 - 1).max() * 100)}
+    return out
+
+
+def gap(a: tuple, b: tuple) -> tuple[float, float]:
+    """Centre-of-mass distance (mm) and largest principal-moment change (%) of a against b."""
+    return round(float(np.linalg.norm(a[0] - b[0]) * 1e3), 1), round(float(np.abs(a[1] / b[1] - 1).max() * 100), 1)
 
 
 def audit_one(name: str) -> dict:
-    """One row of the audit (module docstring)."""
+    """One row of the audit: the real-object model against the simulated body (legacy) and the uniform solid."""
     mass, material, split = ycb.OBJECTS[name]
     kind, stiff, model, friction, guess = NOTES[name]
-    verts, faces, volume = ycb.load_mesh(ROOT, name)
+    verts, faces, _ = ycb.load_mesh(ROOT, name)
     ext = verts.max(0) - verts.min(0)
     p, vol, odd = solid_points(verts, faces)
-    com_u, mom_u = moments(p, mass * vol / vol.sum())
+    uniform = moments(p, mass * vol / vol.sum())
+    mj = mujoco_props(name, mass)
     rho_impl = mass / vol.sum()
+    sim_err = gap(mj["legacy"], uniform)  # the simulation's own error against the uniform solid
     row = {"object": name, "split": "zero-shot" if split == "heldout" else "train", "size_mm": sorted(
         np.round(ext * 1e3).astype(int).tolist(), reverse=True), "mass_kg": mass, "material": material,
         "kind": kind, "stiffness": stiff, "friction_parts": friction, "implied_density": round(rho_impl),
-        "volume_vs_mujoco_pct": round((vol.sum() / volume - 1) * 100, 1), "odd_rays": odd,
-        "mujoco_shell": mujoco_shell(name, mass)}
-    hollow_ok = model == H and rho_impl > 0.5 * RHO[material]
-    if model is None or hollow_ok:
-        row |= {"com_mm": guess[0] if guess else None, "inertia_pct": guess[1] if guess else None,
-                "basis": "estimate" if guess else "not applicable (not a rigid body)"}
-        if hollow_ok:
-            row |= {"com_mm": 0.0, "inertia_pct": 0.0, "basis": f"computed: the scan's solid already has the walls "
-                    f"(implied density {rho_impl:.0f} kg/m^3 vs {RHO[material]:.0f})"}
+        "odd_rays": odd, "check_exact_vs_rays": gap(mj["exact"], uniform), "sim_vs_uniform": sim_err,
+        "shell_vs_sim": gap(mj["shell"], mj["legacy"])}
+    if model is None or (model == H and rho_impl > 0.5 * RHO[material]):
+        if model == H or guess == (0.0, 0.0):  # the uniform solid is the real object: only the simulation's error
+            real, basis = (0.0, 0.0), (f"computed: the scan's solid already has the walls (implied density "
+                                       f"{rho_impl:.0f} kg/m^3)" if model == H else "estimate: uniform real object")
+            row |= {"real_vs_uniform": real, "real_vs_sim": sim_err, "basis": basis}
+        elif guess:
+            row |= {"real_vs_uniform": guess, "basis": "estimate (real vs uniform); simulation offset computed",
+                    "real_vs_sim": (round(float(np.hypot(guess[0], sim_err[0])), 1), guess[1] + sim_err[1])}
+        else:
+            row |= {"real_vs_uniform": None, "real_vs_sim": None, "basis": "not applicable (not a rigid body)"}
     else:
         surf = ycb.sample_mesh(verts, faces, 40_000, np.random.default_rng(0))[:, :3].astype(float)
         pm, w, why = model_mass(model, p, vol, surf, mass)
-        com, mom = moments(pm, w)
-        row |= {"com_mm": round(float(np.linalg.norm(com - com_u) * 1e3), 1),
-                "inertia_pct": round(float(np.abs(mom / mom_u - 1).max() * 100), 1),
+        real = moments(pm, w)
+        row |= {"real_vs_uniform": gap(real, uniform), "real_vs_sim": gap(real, mj["legacy"]),
                 "basis": f"computed under assumption: {why}"}
     ratio = rho_impl / RHO[material]
-    mass_bad = ratio > 1.5 or (kind == "solid" and ratio < 0.3)  # heavier than solid material / far too light
-    row["mass_flag"] = bool(mass_bad)
+    row["mass_flag"] = bool(name in ycb.MASS_NOTE and not 0.3 < ratio < 1.5)  # an estimated mass the scan rejects
     row["severity"] = round(severity(row), 2)
     return row
 
 
 def severity(r: dict) -> float:
-    """Heuristic ranking: centre-of-mass error beyond the +-4 mm randomisation (per 4 mm), inertia error (per 50 %),
-    a differently rubbing part (0.5), compliance (compliant 0.5, articulated 1, soft 1.5, deformable 3), a listed
-    mass that does not fit the scan (1.5)."""
-    com = r["com_mm"] if r["com_mm"] is not None else 0.0
-    inertia = r["inertia_pct"] if r["inertia_pct"] is not None else 0.0
+    """Heuristic ranking of the real object against the simulated body: centre-of-mass error beyond the +-4 mm
+    randomisation (per 4 mm), inertia error (per 50 %, at most 4), a differently rubbing part (0.5), compliance
+    (compliant 0.5, articulated 1, soft 1.5, deformable 3), an estimated mass the scan rejects (1.5)."""
+    com, inertia = r["real_vs_sim"] or (0.0, 0.0)
     stiff = {"rigid": 0, "compliant": 0.5, "articulated": 1, "soft": 1.5, "deformable": 3}[r["stiffness"]]
     rub = 0.0 if r["friction_parts"].startswith("uniform") else 0.5
     return (max(0.0, com - RANDOM_COM_MM) / RANDOM_COM_MM + min(abs(inertia), 200) / 50 + rub + stiff
@@ -223,21 +231,24 @@ def severity(r: dict) -> float:
 
 
 def markdown(rows: list[dict]) -> str:
-    """Compact table, most severe first."""
-    head = ("| object | split | size mm | mass kg | kind | stiffness | CoM err mm | inertia err % | basis | "
-            "friction parts | severity |\n" + "|---" * 11 + "|\n")
-    fmt = lambda v: "n/a" if v is None else f"{v:g}"  # noqa: E731
+    """Compact table, most severe first. CoM / inertia: mm / % of the real-object model against the simulated body;
+    in brackets the simulated body against the uniform solid of the scan (MuJoCo's legacy mesh inertia)."""
+    head = ("| object | split | size mm | mass kg | kind | stiffness | CoM err mm (sim) | inertia err % (sim) | "
+            "basis | friction parts | severity |\n" + "|---" * 11 + "|\n")
+    fmt = lambda v, i: "n/a" if v is None else f"{v[i]:g}"  # noqa: E731
     return head + "".join(
         f"| {r['object']} | {r['split']} | {'x'.join(map(str, r['size_mm']))} | {r['mass_kg']:g}"
-        f"{' (mass?)' if r['mass_flag'] else ''} | {r['kind']} | {r['stiffness']} | {fmt(r['com_mm'])} | "
-        f"{fmt(r['inertia_pct'])} | {r['basis'].split(':')[0]} | {r['friction_parts']} | {r['severity']} |\n"
-        for r in rows)
+        f"{' (mass?)' if r['mass_flag'] else ''} | {r['kind']} | {r['stiffness']} | {fmt(r['real_vs_sim'], 0)} "
+        f"({r['sim_vs_uniform'][0]:g}) | {fmt(r['real_vs_sim'], 1)} ({r['sim_vs_uniform'][1]:g}) | "
+        f"{r['basis'].split(' (')[0].split(':')[0]} | {r['friction_parts']} | {r['severity']} |\n" for r in rows)
 
 
 def main(out: Path) -> None:
     rows = sorted((audit_one(n) for n in ycb.OBJECTS), key=lambda r: -r["severity"])
-    big = [r["object"] for r in rows if r["com_mm"] is not None and r["com_mm"] > RANDOM_COM_MM]
+    big = [r["object"] for r in rows if r["real_vs_sim"] and r["real_vs_sim"][0] > RANDOM_COM_MM]
+    sim = [r["object"] for r in rows if r["sim_vs_uniform"][0] > RANDOM_COM_MM]
     summary = {"objects": len(rows), "com_err_above_4mm": len(big), "com_err_above_4mm_objects": big,
+               "sim_com_off_uniform_above_4mm": len(sim), "sim_com_off_uniform_above_4mm_objects": sim,
                "computed": sum(r["basis"].startswith("computed") for r in rows)}
     out.mkdir(parents=True, exist_ok=True)
     (out / "audit.json").write_text(json.dumps({"summary": summary, "rows": rows}, indent=1))
