@@ -3,10 +3,11 @@
 memory and with the memory input ablated), and the first-layer column norms; writes the tables as a detail section of
 v19's Evaluation block and the raw numbers for the README:
 
-    python -m tacfind.diagnostics.memory_use <v19 report store> <out.json>
+    python -m tacfind.diagnostics.memory_use <report store> <out.json> [version]
 
 Store layout: failures/failures_<split>.npz (full evaluation), memprobe/<probe>/failures_<split>.npz with probe in
-`PROBES`, memprobe/weights_<v19|v15>.json, config.yaml (grid geometry). Measured numbers only.
+`PROBES`, memprobe/weights_<v19|v15>.json, config.yaml (grid geometry). Without memprobe/ (a later memory run such as
+v20) only the full-evaluation tables (c)-(e) are written. Measured numbers only.
 """
 
 import json
@@ -139,7 +140,9 @@ def analyse(store: Path) -> dict:
     """All numbers of the section, per split."""
     cfg = yaml.safe_load((store / "config.yaml").read_text())
     lo, cs = geometry(cfg)
-    out = {"weights": {v: json.loads((store / "memprobe" / f"weights_{v}.json").read_text()) for v in ("v19", "v15")}}
+    w = {v: store / "memprobe" / f"weights_{v}.json" for v in ("v19", "v15")}
+    out = {"weights": {v: json.loads(f.read_text()) for v, f in w.items()} if all(f.is_file() for f in w.values())
+           else None}
     for split in SPLITS:
         ep = load(store / "failures" / f"failures_{split}.npz")["present"]["ep"]
         probes = {p: load(f)["present"]["ep"] for p in PROBES
@@ -155,8 +158,13 @@ def pair(an: dict, f, d: int = 2, key: bool = True) -> list:
     return [cell(" / ".join(num(f(an[s]), d) for s in SPLITS), key)]
 
 
-def tables(an: dict) -> list[dict]:
-    """The page tables of `analyse`."""
+def tables(an: dict, version: str = "v19") -> list[dict]:
+    """The page tables of `analyse` (`version` labels the full-evaluation tables)."""
+    return (probe_tables(an) if an["weights"] else []) + full_tables(an, version)
+
+
+def probe_tables(an: dict) -> list[dict]:
+    """(a) weights and ablations, (b) search against v15: v19's memory probes."""
     w19, w15 = an["weights"]["v19"], an["weights"]["v15"]
     rows = [(g, [cell(num(w19["actor"][g]["mean_col"]), True), num(w19["critic"][g]["mean_col"]),
                  num(w15["actor"][g]["mean_col"]) if g in w15["actor"] else "-", str(w19["actor"][g]["cols"])])
@@ -187,6 +195,12 @@ def tables(an: dict) -> list[dict]:
                      "without), training / zero-shot objects. 'Set-down cell': a cell where the actor's own lift state "
                      "ended a carry; 'best cell': the cell of the highest matcher confidence felt so far.",
                      ["v19", "v15"], rows))
+    return out
+
+
+def full_tables(an: dict, version: str) -> list[dict]:
+    """(c) carry paint, (d) new-cell bonus, (e) never reached: the full evaluation's failure records."""
+    out = []
     f = lambda k: lambda s: s["full"][k]  # noqa: E731
     rows = [("contact cells painted during a carry", pair(an, f("paint_share"))),
             ("conf_max cells last raised during a carry", pair(an, f("conf_carry_share"))),
@@ -225,19 +239,20 @@ def tables(an: dict) -> list[dict]:
     dist = lambda s, i: f"{num(s['never_reached']['dist_A'][i])}, {num(s['never_reached']['dist_ok'][i])}"  # noqa
     rows += [(f"median hand-target distance at {t} s, m (A, successes)",
               [cell(" / ".join(dist(an[s], i) for s in SPLITS))]) for i, t in enumerate((0, 5, 10, 15, 19))]
-    out.append(table("(e) Never reached the target (class A)", "Full evaluation, v19. Distances in the base frame's "
+    out.append(table("(e) Never reached the target (class A)", f"Full evaluation, {version}. Distances in the base frame's "
                      "xy plane (hand = mean pad position); a success's distance is undefined after its end (median of "
                      "the episodes still running).", ["training / zero-shot"], rows))
     return out
 
 
 def main(args: list[str]) -> None:
-    store, out = Path(args[0]), Path(args[1])
+    store, out, version = Path(args[0]), Path(args[1]), args[2] if len(args) > 2 else "v19"
     an = analyse(store)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps({"title": "Why the memory did not raise success", "intro": [
         "Measured numbers only; the interpretation is in the README and the notes. Training / zero-shot objects in "
-        "every cell."], "tables": tables(an)}, indent=1))
+        "every cell."], "tables": tables(an, version)}, indent=1))
+    (store / "memprobe").mkdir(exist_ok=True)
     (store / "memprobe" / "memory_use_raw.json").write_text(json.dumps(an, indent=1))
     print(json.dumps({k: v for k, v in an.items() if k != "weights"}, indent=1))
 
