@@ -233,8 +233,20 @@
   name: "find, spatial memory"
   date: 2026-12-06
   run: "*_v19_find_memory"
+  hf: napalna/tactile-v19-find-memory
   compare_with: v15
-  status: running
+  status: done
   model: "hulls and rendering fixed; stiff contacts"
   changes: "v15 plus an explicit memory of where the hand has been and what it felt there (policy=memory, tacfind/envs/spatial_memory.py): an 8 x 8 grid fixed to the table keeps per world and episode the cells searched (lowest pad below 4 cm), the cells where a pad felt an object, the frozen v14 matcher's highest confidence per cell, the cells where a lifted object was set down again (own lift state from pad contacts and hand height) and the time since each visit; the actor and critic read it flat (327 values, detached, zero-initialised first-layer columns, so it starts as v12) with the hand's xy, the best confidence and the offset to its cell, the searched fraction and the time left. Built from the robot's own pad positions, pad contacts and the matcher's output only. A new-cell bonus pays 0.03 per newly searched cell, at most 0.6 per episode, none once the target was held. Identical to v15 otherwise."
-  outcome: ""
+  outcome: "Finished 300 M env steps (2 H100). Evaluation as v15 (4,096 + 4,096 episodes per split, mean action): success 0.65 (v15 0.67), pick precision 0.87 (0.88), correct rejection 0.68 (0.72), F1 0.66 (0.69). Zero-shot: success 0.55 (0.54), pick precision 0.75 (0.77), correct rejection 0.66 (0.67), F1 0.59 (0.58). The memory brings the hand to the target more often (never reached 506 -> 465 / 424 -> 338) but those episodes end touched and not lifted; ablating the memory at evaluation costs at most 0.02-0.03 success. 56 % of its contact cells are painted during carries."
+
+- version: v20
+  name: "find, memory + scene set"
+  date: 2026-12-07
+  run: "*_v20_find_memory_scene"
+  hf: napalna/tactile-v20-find-memory-scene
+  compare_with: v18
+  status: done
+  model: "hulls and rendering fixed; stiff contacts"
+  changes: "v19's spatial memory plus v18's scene-set statistics (the 4 statistics of the target against every object on the table; zero-initialised first-layer columns, so it starts as v12). The grid's conf_max is still the matcher's absolute confidence, and the carry-path flaw of v19's grid is unchanged. Upper-bound setting as v18: the scene's shapes are given. Identical to v19 otherwise. Trained 2026-12-07 02:11-07:21 UTC on 2 H100."
+  outcome: "Finished 300 M env steps (2 H100). Evaluation as v15 (4,096 + 4,096 episodes per split, mean action): success 0.68 (v18 0.68), pick precision 0.92 (0.93), correct rejection 0.81 (0.83), F1 0.72 (0.74). Zero-shot: success 0.60 (0.61), pick precision 0.83 (0.83), correct rejection 0.76 (0.75), F1 0.66 (0.66). No difference from v18 beyond the noise (success -0.003 [-0.023, +0.018] / -0.007 [-0.028, +0.014]); as in v19 the memory turns never-reached episodes (581 -> 496 / 473 -> 370) into touched-not-lifted ones (297 -> 341 / 347 -> 469)."

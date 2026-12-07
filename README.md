@@ -18,89 +18,107 @@ _Updated after every change or finished experiment. Last update: 2026-12-07._
 
 ### Previous work done
 
-- **What:** v17 `find_direct` finished (300 M env steps, 2 H100, 2026-12-06 16:20-21:17 UTC) and was evaluated exactly
-  as v15 and v18: `scripts/evaluate.py --find-eval <dir> --failures <dir>` on training and zero-shot objects, seed 0,
-  128 worlds x 32 mean-action and x 8 sampled-action episodes, target on the table and absent, CPU MuJoCo backend,
-  same clip lists; failure taxonomy and failure clips as for v15. Paired analysis against v15: `python -m
-  tacfind.diagnostics.scene_use` (it now also reports, for any actor, lift selection and keep / release against the
-  matcher's logged confidence; Evaluation section of v17 on the report page). Weights:
-  huggingface.co/napalna/tactile-v17-find-direct.
-- **Why:** to answer whether the matcher is needed, or whether the actor can learn the touch-vs-target comparison
-  itself when it gets the target's shape code z_target (128-d) instead of the matcher's z_diff and confidence.
-- **Results** (measured; mean action, 4,096 + 4,096 episodes per split; training / zero-shot objects):
+- **What:** v19 `find_memory` and v20 `find_memory_scene` finished (300 M env steps each, 2 H100; v19 2026-12-06
+  21:19 - 2026-12-07 02:10 UTC, v20 2026-12-07 02:11-07:21 UTC) and were evaluated exactly as v15: training and
+  zero-shot objects, seed 0, 128 worlds x 32 mean-action and x 8 sampled-action episodes, target on the table and
+  absent, CPU MuJoCo backend, same clip lists; failure records with the grid trace of the same rollouts
+  (`tacfind/diagnostics/memory_trace.py`), failure taxonomy and clips. v19 also: memory probes (1,024 mean-action
+  episodes per split; v15, v19, and v19 with what the actor reads of the memory zeroed / frozen at reset / frozen
+  except the time left / frozen except hand xy and time left) and first-layer column norms. Analyses:
+  `python -m tacfind.diagnostics.memory_use <store> <out> [version]` (tables (a)-(e) "Why the memory did not raise
+  success" in the Evaluation blocks of v19 and v20; without probes it writes (c)-(e)) and `scene_use` paired against
+  the base run (v19 vs v15, v20 vs v18). v20's evaluation clips were chosen offline from its failure records with
+  the evaluation's own rule (`find_clips.choose`; checked to reproduce all 11 of v19's clips) and filmed with
+  `--refilm`, because its evaluation was started without `--clips`. Weights:
+  huggingface.co/napalna/tactile-v19-find-memory, huggingface.co/napalna/tactile-v20-find-memory-scene.
+- **Why:** v15's failures looked like search failures (12 % / 10 % of episodes never reach the target, most wrong
+  picks before the target was touched) that a memory of where the hand has been and what it felt should fix (v19);
+  v20 asks whether that memory and v18's scene statistics (better pick decisions) add up.
+- **Results** (measured; mean action, 4,096 + 4,096 episodes per split; training / zero-shot objects; 95 % Wilson
+  intervals in the report's tables):
 
-  | | v17 direct | v15 matcher | v16 blind | v18 scene set |
-  |---|---|---|---|---|
-  | success | 0.53 / 0.48 | 0.67 / 0.54 | 0.33 / 0.30 | 0.68 / 0.61 |
-  | pick precision | 0.64 / 0.59 | 0.88 / 0.77 | 0.34 / 0.32 | 0.93 / 0.83 |
-  | correct rejection | 0.37 / 0.38 | 0.72 / 0.67 | 0.04 / 0.04 | 0.83 / 0.75 |
-  | F1 | 0.49 / 0.46 | 0.69 / 0.58 | 0.28 / 0.27 | 0.73 / 0.66 |
-  | accuracy | 0.45 / 0.44 | 0.70 / 0.61 | 0.18 / 0.17 | 0.75 / 0.68 |
+  | | v20 memory + scene | v18 scene set | v19 memory | v15 matcher | v17 direct |
+  |---|---|---|---|---|---|
+  | success | 0.68 / 0.60 | 0.68 / 0.61 | 0.65 / 0.55 | 0.67 / 0.54 | 0.53 / 0.48 |
+  | wrong pick | 0.06 / 0.13 | 0.05 / 0.13 | 0.09 / 0.18 | 0.09 / 0.16 | 0.30 / 0.34 |
+  | timeout | 0.26 / 0.27 | 0.27 / 0.26 | 0.25 / 0.26 | 0.24 / 0.29 | 0.17 / 0.18 |
+  | pick precision | 0.92 / 0.83 | 0.93 / 0.83 | 0.87 / 0.75 | 0.88 / 0.77 | 0.64 / 0.59 |
+  | correct rejection | 0.81 / 0.76 | 0.83 / 0.75 | 0.68 / 0.66 | 0.72 / 0.67 | 0.37 / 0.38 |
+  | F1 | 0.72 / 0.66 | 0.74 / 0.66 | 0.66 / 0.59 | 0.69 / 0.58 | 0.49 / 0.46 |
+  | accuracy | 0.74 / 0.68 | 0.75 / 0.68 | 0.67 / 0.61 | 0.70 / 0.61 | 0.45 / 0.43 |
+  | target never touched | 0.17 / 0.19 | 0.19 / 0.23 | 0.19 / 0.24 | 0.20 / 0.24 | 0.36 / 0.36 |
 
-  Sampled actions: v17 success 0.53 / 0.50, precision 0.62 / 0.60, rejection 0.35 / 0.36 (v15 0.69 / 0.58,
-  0.88 / 0.76, 0.68 / 0.62). Failure classes (of 4,096, v15 -> v17): wrong picks D 362 -> 1,242 / 670 -> 1,383 (85 % /
-  84 % before the target was touched, kept at a confidence of 0.01 / 0.04); false picks F 1,119 -> 2,551 / 1,326 ->
-  2,519; false rejections C 233 -> 102 / 472 -> 128; never reached A 506 -> 413 / 424 -> 321; touched, not lifted B
-  232 -> 168 / 286 -> 271. What the direct actor does: it lifts a touched target in 0.88 / 0.83 of cases and a touched
-  distractor in 0.42 / 0.43 (v15 0.92 / 0.88 vs 0.45 / 0.53); its first lift is the target in 0.61 / 0.58 of episodes
-  (v15 0.58 / 0.51, chance 0.33 / 0.32). It then lets go of only 21 % / 19 % of its distractor carries (v15 82 % /
-  79 %) and 12 % / 13 % of its target carries (v15 16 % / 26 %). Its keep / release does not follow the matcher's
-  confidence 1 s into the carry (AUROC 0.50 / 0.54 on distractors; v15 0.92 / 0.94; with the carry's maximum
-  0.66 / 0.71, which grows with carry length). Search: 1.51 / 1.55 objects touched (v15 1.99 / 2.03), target touched
-  in 0.64 / 0.64 of episodes (0.80 / 0.76), 1.0 carries per episode (1.4 / 1.5); median time to success 6.0 / 6.5 s
-  (6.9 / 7.0), to a wrong pick 5.3 / 5.4 s (6.8 / 6.5). Look-alike scenes (felt shape < 4 mm): precision 0.44 (v15
-  0.62) / 0.33 (0.45). Target absent: false pick 0.62 / 0.61 (v15 0.27 / 0.32); the picked object is the absent
-  target's most similar one in 44 % / 38 % (chance 30 % / 29 %). Training: pick precision 0.39 at 25 M, 0.56 at 100 M,
-  0.61 at 200 M, 0.64 at 300 M (v15 0.86 at 100 M, flat after); 0.60 on zero-shot objects at the end. Videos: the hand
-  goes to one object, lifts it and holds it to the pick even at a confidence near 0 (frames of `train_absent_pick_1`,
-  `heldout_absent_pick_1`, the latest training video); in `train_present_none_1` it touches the target and a can
-  within 6 s, then hovers without contact until the 20 s limit.
+  Sampled actions (1,024 + 1,024): success v20 0.68 / 0.64, v18 0.72 / 0.64, v19 0.67 / 0.55, v15 0.69 / 0.58;
+  precision 0.90 / 0.83, 0.93 / 0.84, 0.86 / 0.74, 0.88 / 0.76. Training-time metrics (mean of the last 10 logs):
+  v20 success 0.70, wrong pick 0.05, timeout 0.24, precision 0.93, zero-shot 0.59 / 0.81; v18 0.69, 0.05, 0.25,
+  0.93, 0.60 / 0.80; v19 0.68, 0.10, 0.22, 0.88, 0.58 / 0.77. Differences beyond the noise (95 % Newcombe intervals,
+  mean action): v20 - v18 success -0.003 [-0.023, +0.018] / -0.007 [-0.028, +0.014], precision -0.009
+  [-0.023, +0.004] / +0.003 [-0.017, +0.022]; only correct rejection on training objects differs, -0.022
+  [-0.039, -0.006]. v19 - v15 success -0.018 [-0.038, +0.003] / +0.009 [-0.013, +0.030]; correct rejection -0.043
+  [-0.063, -0.023] on training objects; on zero-shot objects wrong pick +0.021 [+0.004, +0.037], timeout -0.031
+  [-0.051, -0.012]. Failure classes (of 4,096): never reached A v15 506 / 424 -> v19 465 / 338, v18 581 / 473 ->
+  v20 496 / 370; touched, never lifted B 232 / 286 -> 297 / 378 and 297 / 347 -> 341 / 469; lifted, let go C
+  233 / 472 -> 254 / 338 and 209 / 232 -> 228 / 250; wrong pick D 362 / 670 -> 385 / 754 and 222 / 529 -> 252 / 514;
+  false pick F 1,119 / 1,326 -> 1,288 / 1,380 and 692 / 1,014 -> 779 / 977. B episodes see the target for 0.25 /
+  0.50 s (v19), 0.20 / 0.50 s (v20) at a confidence of 0.08-0.11 (successes 2.6 s).
 
-  Interpretation (not measured): the matcher is needed for v15's level within this budget. The direct actor did build
-  a comparison of its own from z_touch and the shape code, but only at the touch: it chooses what to lift nearly as
-  well as v15. What it did not learn is to re-check a lifted object and put a wrong one down, which is where v15 gains
-  most of its precision; a memoryless MLP that sees a constant code and a touch window gets no growing evidence during
-  a carry, and the value of putting a wrong object down reaches it only through the later +10 / -5 outcome, a sparse
-  signal for PPO. Limits: one seed; same 300 M budget; a constant 128-d code and a memoryless MLP, so a different
-  architecture (a recurrent actor, or a learned comparison head trained by RL alone) could do better. The curve still
-  rises slowly; a longer run is predicted (prediction, from saturating and log-linear fits of the last 270 M steps) to
-  reach a pick precision of about 0.64-0.72 at 600 M, still well below v15's 0.88-0.90, so it is not worth the GPUs
-  for this question.
+  Diagnosis of v19 (the same holds for v20; tables (a)-(e) on the report page):
+  (a) The actor reads the memory, weakly: its first-layer memory columns grew from 0 to 0.82 (visited), 0.92
+  (contact), 1.00 (conf_max), 1.12 (set-down), 0.21 (age), 0.96 / 0.92 (best-cell offset), 0.16 (time left), next to
+  z_diff 0.48 and the confidence 0.56. Ablations (1,024 episodes per split, success / never reached): v19 0.65 / 0.53,
+  0.10 / 0.08; memory zeroed 0.64 / 0.53, 0.16 / 0.14; frozen at reset 0.63 / 0.51, 0.17 / 0.14; frozen except the
+  time left 0.64 / 0.51, 0.15 / 0.15; frozen except hand xy and time left 0.64 / 0.52, 0.17 / 0.14; v15 0.66 / 0.52,
+  0.14 / 0.12. Removing the memory costs reach, hardly success (within the ±0.03 noise of 1,024 episodes).
+  (b) Search against v15 (same probe scenes): visited cells 0.30 / 0.31 (v15 0.30 / 0.31), objects touched 1.98 /
+  2.01 (1.98 / 2.05), touched before a pick 1.75 / 1.78 (1.82 / 1.84), re-entered a set-down cell 0.28 / 0.25 of the
+  episodes with one (0.34 / 0.38), came back to a left best cell 0.33 / 0.28 (0.37 / 0.47), lifts at the best cell
+  0.61 / 0.57 (0.60 / 0.56). Never-reached episodes on the same scenes 107 / 78 (v15 144 / 119), closest approach
+  3.4 / 3.2 cm (5.7 / 4.6 cm), hand-target distance after 5 s 0.30-0.34 m (v15 0.36-0.41 m).
+  (c) Carry paint: 56 % of contact cells and 65 % / 64 % of conf_max cells were written during carries, 47 % / 48 %
+  of contact cells lie off every object's start footprint; when the target was touched, the best cell lies on it in
+  31 % / 33 % of episodes, on another object 19 %, on no object 50 % / 48 % (v20: 52 %, 64 % / 62 %, 34 %).
+  (d) Bonus: 0.40 per episode of the 0.6 cap (v20 0.42); 78 % earned in 0-5 s, 20 % in 5-10 s, 2 % later; cap
+  reached by 39 % / 38 % of episodes at a median 7.5 / 7.4 s, by 99 % of class A episodes.
+  (e) Never reached (465 / 338 episodes): target inside the grid 0.99 / 0.98, inside the object zone 0.95 / 0.93;
+  closest tcp approach 3.6 / 3.4 cm, within 5 cm in 69 % / 71 %, the hand searched low over a target cell in 88 % /
+  87 %, touched another object in 95 %, still in contact in the last 5 s in 61 %; median hand-target distance 0.30,
+  0.33, 0.31, 0.34, 0.33 m at 0, 5, 10, 15, 19 s (successes 0.27 -> 0.01 m).
+  v20's paired decisions against v18: 27 % / 34 % of kept picks are not the scene argmax (v18 23 % / 34 %), keep /
+  release follows p_target with AUROC 0.96 / 0.93 (v18 0.97 / 0.93); it lifts a touched distractor in 0.30 / 0.39.
+  Videos (frames of the latest training videos and of 5+ clips per version): the contact panel of the inset shows
+  long L- and U-shaped strips of contact cells along carries, and v20's conf_max panel a strip of bright cells while
+  a distractor is carried at confidence 0.58; class A clips (`train_A`: d toy airplane next to a chain) show the hand
+  returning to the same two objects next to the target for 15 s; class B (`train_B`: plate) touches the target at 5 s
+  at confidence 0.10, then goes back to the bowl and marbles; C (`train_C`: skillet lid) lifts the target at cos
+  +0.62 but confidence 0.11 and releases it, never returning; D (`heldout_D`: baseball for orange) is a near-tie of
+  the touch similarity (0.38 vs 0.39). v20: `heldout_B` (cracker box) touches the target at 4.9 s with p_target
+  0.99 but a confidence of 0.05 and does not lift it; `heldout_D` (baseball for peach) lifts at a confidence of 0.74
+  and p_target 0.81, which fall to 0.30 / 0.30 (margin -0.20) by the pick, kept anyway; `train_absent_pick_1` keeps a
+  tomato soup can at a confidence of 0.02 and margin -0.30; `train_present_none_1` lifts the target at 0.09 and
+  releases it, then touches the hammer and marbles until the limit.
+
+  Interpretation (not measured): the memory does what it was built for only half-way. It brings the hand near and
+  onto the target more often, but a target touched for a fraction of a second at a confidence near 0.1 is not
+  recognised, so the episodes move from A to B and success does not change. The map the actor reads is mostly carry
+  paint, so 'go back to the best cell' points at a carry path half the time; and the bonus is earned in the first
+  seconds and capped, so it rewards an early sweep rather than the slow, deliberate re-touch these failures need.
+  The scene statistics (v18) and the memory act on different stages (decision vs reach) and did not interact.
 
 ### Ongoing
 
-- **What:** v19 `find_memory` runs since 2026-12-06 21:19 UTC on GPUs 2 and 3 of the H100 server (authorised for
-  the night by the user; like v15: 2 GPUs x 4096 worlds, 1145 iterations = 300 M env steps; run
-  `20261206-211910_v19_find_memory`). v19 = v15 plus a spatial memory (`policy=memory`,
-  `tacfind/envs/spatial_memory.py`): an 8 x 8 grid fixed to the table with, per cell, searched / felt an object /
-  the matcher's highest confidence / a lifted object set down there / time since the visit, plus the hand's xy, the
-  best confidence and the offset to its cell, the searched fraction and the time left (327 inputs, zero-initialised
-  columns), built only from the robot's own pad positions, pad contacts and the matcher's output; a new-cell bonus of
-  0.03, at most 0.6 per episode, none once the target was held. v20 `find_memory_scene` (v19 + v18's scene-set
-  inputs) is prepared; a launcher on the server starts it if two of GPUs 0-3 become idle. v17 finished and
-  was evaluated (Previous work done).
-- **Why:** v15's failures are mostly search and memory failures: 12 % / 10 % of episodes never reach the target, and
-  in 312 of 362 wrong picks the target was never touched (the 1.5 s window forgets what was checked); v18's scene
-  inputs raised pick precision but not coverage.
-- **Measured so far:** the first 5 iterations follow v15's (success 0.29, wrong pick 0.59 at iteration 4; v15 0.29,
-  0.61); rollout throughput 18.5 k env steps/s (v15 18.6 k); searched fraction of the grid at episode end 0.16.
-- **Predicted outcomes (predictions):** timeouts and never-reached-target episodes fall below v15's (0.22 / 12 %),
-  the searched fraction rises, and lifts at the best-confidence cell become frequent; success rises a few points
-  above v15 (0.69 at training time), pick precision stays near v15's 0.90 (the memory does not change what one touch
-  can tell).
+- Nothing of ours runs on the server.
 
 ### Future works
 
 | Step | What | Waits for |
 |---|---|---|
-| v19 report | Milestone, evaluation and report as for v17 / v18 | v19's end |
+| Recommended: v21 dwell + clean map | v20 with the grid's carry paint removed (contact and conf_max only while not carrying; a carried object's confidence written to the cell where its lift began) and the new-cell bonus replaced by a contact-dwell bonus on felt objects (up to the 1.5 s confidence window per object, none once the target is held), so the actor is paid to finish recognising what it touches. Prediction (not a result): B falls toward v15's 232 / 286, success rises 3-5 points over v18 / v20 (to about 0.71 / 0.64), precision unchanged | a decision |
+| Recurrent actor | A GRU actor over z_touch / confidence so evidence accumulates across short touches without a hand-built map; a fallback if v21's dwell does not lift B | a decision |
 | Closed-loop scene gate on v18 | `scripts/evaluate.py --run <v18> --pick-gate <dir> --gate-stat margin --gate-scene --gate-taus 0`: offline it lifts v18's precision to 0.97 / 0.93 | a decision |
-| Scene-relative release | Reward or shape the keep / release decision on the margin rather than the absolute confidence (v18 follows the confidence) | a decision |
-| Carry-time check without a matcher | If the matcher-free route matters: a recurrent actor (or one that also reads z_touch history) so v17's comparison can be re-checked during a carry; v17 chooses what to lift almost as well as v15 but keeps 79 % of its distractor carries | a decision |
-| Longer v17 | Predicted (prediction) pick precision about 0.64-0.72 at 600 M, still below v15; low priority | a decision |
-| Catalogue variant | v18 with candidates = the whole object library instead of the scene's objects | a decision |
+| Longer confidence window | Label and input over more than 1.5 s, so confidence can approach 1 in a hold (also addresses class B and C) | a decision |
 | Target-absent training | Mix `env.target_absent` scenes into training (reward a no-pick there) | a decision |
-| Longer confidence window | Label and input over more than 1.5 s, so confidence can approach 1 in a hold | a decision |
+| Object-centred slots | Memory as per-object slots (position of a felt object, best confidence, lifted / rejected) instead of cells; larger change, after v21 | a decision |
+| Catalogue variant | v18 with candidates = the whole object library instead of the scene's objects | a decision |
 | Physics speed-up | Sweep-and-prune broadphase, larger timestep | a decision |
 
 ## Runs
@@ -112,7 +130,8 @@ page's Reports tab.
 <!-- runs:begin (generated from docs/report/runs.yaml) -->
 | Version | Name | Date | Reward | Physics | Env steps | Status | Outcome |
 |---|---|---|---|---|---|---|---|
-| v19 | find, spatial memory | 2026-12-06 |  |  | n/a | running |  |
+| v20 | find, memory + scene set | 2026-12-07 | new_point, new_object, lift, overforce, target_success, wrong_pick, carry_distractor | contacts stiff; arm force limit 40.0 N; staggered starts yes | 300.2 M | done | Finished 300 M env steps (2 H100). Evaluation as v15 (4,096 + 4,096 episodes per split, mean action): success 0.68 (v18 0.68), pick precision 0.92 (0.93), correct rejection 0.81 (0.83), F1 0.72 (0.74). Zero-shot: success 0.60 (0.61), pick precision 0.83 (0.83), correct rejection 0.76 (0.75), F1 0.66 (0.66). No difference from v18 beyond the noise (success -0.003 [-0.023, +0.018] / -0.007 [-0.028, +0.014]); as in v19 the memory turns never-reached episodes (581 -> 496 / 473 -> 370) into touched-not-lifted ones (297 -> 341 / 347 -> 469). |
+| v19 | find, spatial memory | 2026-12-06 | new_point, new_object, lift, overforce, target_success, wrong_pick, carry_distractor | contacts stiff; arm force limit 40.0 N; staggered starts yes | 300.2 M | done | Finished 300 M env steps (2 H100). Evaluation as v15 (4,096 + 4,096 episodes per split, mean action): success 0.65 (v15 0.67), pick precision 0.87 (0.88), correct rejection 0.68 (0.72), F1 0.66 (0.69). Zero-shot: success 0.55 (0.54), pick precision 0.75 (0.77), correct rejection 0.66 (0.67), F1 0.59 (0.58). The memory brings the hand to the target more often (never reached 506 -> 465 / 424 -> 338) but those episodes end touched and not lifted; ablating the memory at evaluation costs at most 0.02-0.03 success. 56 % of its contact cells are painted during carries. |
 | v18 | find, scene set | 2026-12-06 | new_point, new_object, lift, overforce, target_success, wrong_pick, carry_distractor | contacts stiff; arm force limit 40.0 N; staggered starts yes | 300.2 M | done | Finished 300 M env steps (2 H100). Evaluation as v15 (4,096 + 4,096 episodes per split, mean action): success 0.68 (v15 0.67), pick precision 0.93 (0.88), correct rejection 0.83 (0.72), F1 0.74 (0.69). Zero-shot: success 0.61 (0.54), pick precision 0.83 (0.77), correct rejection 0.75 (0.67), F1 0.66 (0.58). Below the offline scene gate (0.96 / 0.91): 23 % / 34 % of kept picks are not the scene argmax. |
 | v17 | find, no matcher | 2026-12-05 | new_point, new_object, lift, overforce, target_success, wrong_pick, carry_distractor | contacts stiff; arm force limit 40.0 N; staggered starts yes | 300.2 M | done | Finished 300 M env steps (2 H100), still rising slowly. Evaluation as v15 (4,096 + 4,096 episodes per split, mean action): success 0.53 (v15 0.67), pick precision 0.64 (0.88), correct rejection 0.37 (0.72), F1 0.49 (0.69). Zero-shot: success 0.48 (0.54), pick precision 0.59 (0.77), correct rejection 0.38 (0.67), F1 0.46 (0.58). It lifts a touched target 0.88 of the time and a touched distractor 0.42 (v15 0.92 / 0.45), but keeps 79 % of its distractor carries (v15 18 %). |
 | v16 | find, blind control | 2026-12-04 | new_point, new_object, lift, overforce, target_success, wrong_pick, carry_distractor | contacts stiff; arm force limit 40.0 N; staggered starts yes | 300.2 M | done | Finished 300 M env steps (2 H100). Success 0.31, wrong pick 0.65, timeout 0.04; pick precision 0.33 = chance. Zero-shot: success 0.33, pick precision 0.34. Unchanged from step 0: the blind actor cannot pick the target. |
