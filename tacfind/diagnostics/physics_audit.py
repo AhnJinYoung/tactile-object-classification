@@ -20,7 +20,8 @@ import numpy as np
 from tacfind.envs import ycb
 
 ROOT = Path(__file__).resolve().parents[2] / "third_party"
-RHO = {"plastic": 1050.0, "metal": 7850.0, "glass": 2500.0, "rubber": 1100.0, "leather": 900.0}  # kg/m^3, nominal
+RHO = {"plastic": 1050.0, "metal": 7850.0, "glass": 2500.0, "rubber": 1100.0, "leather": 900.0,
+       "cardboard": 700.0}  # kg/m^3, nominal material densities (cardboard: the box wall)
 RANDOM_COM_MM = 4.0  # the training randomisation's +-4 mm per axis
 # name: (kind, stiffness, mass model, friction parts, estimate (com mm, inertia %) when no model is computed).
 # Models: ("shell",) hollow thin wall, used when the scan's implied density < half the material's (else the scan
