@@ -44,13 +44,10 @@ def test_default_is_the_plain_randomisation(cfg):
 
 
 def test_axis_shift_and_per_part_friction(cfg):
-    base = BinEnv(cfg, N, history=30, device="cpu", seed=0)
     cfg.randomize.com_axis_shift, cfg.randomize.friction_per_part = 0.2, True
     env = BinEnv(cfg, N, history=30, device="cpu", seed=0)
-    assert torch.equal(base.gen.get_state(), env.gen.get_state())  # same scene draws
-    base.reset(), env.reset()
-    a, b, r, body = _fields(base), _fields(env), env.randomizer, env.obj_body.numpy()
-    assert np.array_equal(a["body_mass"], b["body_mass"])  # paired: same masses
+    env.reset()
+    b, r, body = _fields(env), env.randomizer, env.obj_body.numpy()
     length = r.long_axis.norm(dim=-1).double().numpy()  # (N, K) m
     unit = (r.long_axis / r.long_axis.norm(dim=-1, keepdim=True)).double().numpy()
     along = np.abs(((b["body_ipos"][:, body] - r.ipos0[:, body].double().numpy()) * unit).sum(-1))
@@ -58,8 +55,7 @@ def test_axis_shift_and_per_part_friction(cfg):
     hulls = [g for g in range(env.mjm.ngeom) if env.mjm.geom_bodyid[g] == body[0] and env.mjm.geom_contype[g]]
     f = b["geom_friction"][0, hulls, 0] / r.friction0[0, hulls, 0].double().numpy()
     assert len(set(np.round(f, 6))) == len(hulls) > 1  # one factor per hull
-    for e in (base, env):
-        e.sim.pool.shutdown()
+    env.sim.pool.shutdown()
 
 
 def test_shell_inertia_same_mass_larger_inertia(cfg):

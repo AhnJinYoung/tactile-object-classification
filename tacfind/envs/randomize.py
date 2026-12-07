@@ -6,7 +6,7 @@ Two options model what a real object may have and the uniform-density scan lacks
 `tacfind/diagnostics/physics_gap.py`; both off by default): `com_axis_shift` moves each object's centre of mass along
 its longest extent by that fraction of its length (sign drawn per object and reset), and `friction_per_part` draws one
 friction factor per collision hull instead of one per object. Their draws come from a separate generator, so the
-default draws (and with them the scenes) are the same with and without them.
+default draws are untouched (scenes still differ: the settled-state bank settles under the changed physics).
 """
 
 import torch
