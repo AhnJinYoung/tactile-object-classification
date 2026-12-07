@@ -464,7 +464,7 @@ def test_find_presets(tmp_path):
             cfg.env.render.view_size[0]
 
 
-@pytest.mark.parametrize("preset", ["find_memory", "find_memory_scene"])
+@pytest.mark.parametrize("preset", ["find_memory", "find_memory_scene", "find_dwell"])
 def test_find_memory(tmp_path, preset):
     """v19 find_memory (v20 find_memory_scene) from a v14-like checkpoint: at step 0 it acts and values exactly as the
     blind actor on the same windows while it really receives a non-empty memory block; the PPO update rebuilds the
@@ -477,9 +477,11 @@ def test_find_memory(tmp_path, preset):
     source.close()
     blind_cfg = make_cfg(tmp_path, "+experiment=find_blind", f"init_from={tmp_path / 'v14.pt'}", "name=blind", *small)
     cfg = make_cfg(tmp_path, f"+experiment={preset}", f"init_from={tmp_path / 'v14.pt'}", f"name={preset}", *small)
-    assert cfg.version == ("v19" if preset == "find_memory" else "v20") and cfg.env.timeout == 20.0
+    assert cfg.version == {"find_memory": "v19", "find_memory_scene": "v20", "find_dwell": "v22"}[preset]
+    assert cfg.env.timeout == 20.0
     blind, tr = Trainer(blind_cfg, None), Trainer(cfg, RunLogger(cfg))
-    assert tr.model.spatial and tr.memory is not None and tr.model.scene_set == (preset == "find_memory_scene")
+    assert tr.model.spatial and tr.memory is not None and tr.model.scene_set == (preset != "find_memory")
+    assert tr.memory.clean == tr.memory.dwell == (preset == "find_dwell")
     stage = parse_stages(cfg.train, tr.model, cfg.optim)[0]
     tr.model.set_trainable(stage.train)
     for _ in range(25):  # until the windows hold contacts (the memory then holds confidences)
@@ -523,7 +525,8 @@ def test_find_memory(tmp_path, preset):
     assert changed(before, after, "policy")
     assert not any(changed(before, after, m) for m in ("touch_encoder", "target_encoder", "matcher"))
     rows = check_run_dir(tr.log.dir, ["find"])
-    for key in ["reward/mem_cell", "mem/visited_frac", "mem/cells_contact", "mem/conf_max", "mem/lift_at_best",
+    bonus = "reward/mem_dwell" if preset == "find_dwell" else "reward/mem_cell"
+    for key in [bonus, "rollout/target_contact_before_lift_s", "mem/visited_frac", "mem/cells_contact", "mem/conf_max", "mem/lift_at_best",
                 "heldout/mem_visited_frac", "rollout/success_rate"]:
         assert key in rows[-1], key
     (video,) = list((tr.log.dir / "videos").glob("find_*.mp4"))

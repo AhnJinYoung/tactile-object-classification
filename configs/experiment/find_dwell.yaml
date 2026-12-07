@@ -1,0 +1,24 @@
+# @package _global_
+# v22 = v20 (find_memory_scene) with two fixes of its memory (policy.memory, tacfind/envs/spatial_memory.py):
+# - clean map: the grid records contacts and the matcher's confidence only while the hand is not carrying anything.
+#   When a carry ends, its highest confidence and the "rejected" mark go to the cell where the pinch began. (In v19,
+#   over half of the contact and best-confidence cells were painted during carries.)
+# - dwell bonus instead of the new-cell bonus: 0.01 per step while a fingertip pad touches an object in a cell that
+#   is not rejected and has been touched for less than 1.5 s, never while carrying, never once the target was held.
+#   At most 1.0 per episode (5 s of such contact), well below the +10 for success and the -5 for a wrong pick.
+#   (In v19, 78 % of the new-cell bonus was earned in the first 5 s, and a target touched for 0.2-0.5 s was not
+#   recognised.)
+# Nominal physics. Start weights: as v20 - v12's actor and touch encoder with v14's perception, the memory and scene
+# input columns zero, so step 0 acts as v12. Budget as v20: 1145 iterations x 4096 worlds x 2 GPUs = 300 M env steps.
+# What it can show: whether paying the hand to stay on an object until the matcher has had its 1.5 s turns
+# "touched, never lifted" episodes into successes. What it cannot show: which of the two fixes matters (both change
+# together), and whether an object-level memory would do better (a cell is 7 x 9 cm and can hold two small objects,
+# and one large object can span several cells).
+defaults:
+  - find_memory_scene
+  - _self_
+name: find_dwell
+version: v22
+description: v22 target finding - v20 with a clean memory map (no carry paint) and a contact-dwell bonus instead of the new-cell bonus.
+policy:
+  memory: {clean_map: true, dwell: true}

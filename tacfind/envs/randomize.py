@@ -4,9 +4,10 @@ Sits under `BinEnv._reset`. The physical parameters go to the backend as per-wor
 MuJoCo Warp batches them with `put_model(batch_sizes)`); the tactile noise and threshold are applied in `tactile.py`.
 Two options model what a real object may have and the uniform-density scan lacks (physics-gap checks,
 `tacfind/diagnostics/physics_gap.py`; both off by default): `com_axis_shift` moves each object's centre of mass along
-its longest extent by that fraction of its length (sign drawn per object and reset), and `friction_per_part` draws one
-friction factor per collision hull instead of one per object. Their draws come from a separate generator, so the
-default draws are untouched (scenes still differ: the settled-state bank settles under the changed physics).
+its longest extent by a fraction of its length - a number: that fraction, sign drawn per object and reset; a range
+[lo, hi]: a fraction drawn uniformly in it per object and reset (`configs/physics/realistic.yaml`) - and
+`friction_per_part` draws one friction factor per collision hull instead of one per object. Their draws come from a
+separate generator, so the default draws are untouched (scenes still differ: the settled-state bank settles under the changed physics).
 """
 
 import torch
@@ -56,8 +57,11 @@ class Randomizer:
         thr = c.force_threshold[0] + (c.force_threshold[1] - c.force_threshold[0]) * u()
         if self.shift or self.per_part:
             g = lambda *s: torch.rand(n, *s, generator=self.gen_gap, device=env.device)
-            sign = torch.where(g(k) < 0.5, -1.0, 1.0)  # (N, K)
-            ipos[:, body] += self.shift * sign[..., None] * self.long_axis
+            if isinstance(self.shift, (int, float)):  # a fixed fraction, random sign
+                frac = self.shift * torch.where(g(k) < 0.5, -1.0, 1.0)  # (N, K)
+            else:  # a range: uniform fraction per object and reset
+                frac = self.shift[0] + (self.shift[1] - self.shift[0]) * g(k)
+            ipos[:, body] += frac[..., None] * self.long_axis
             part = c.friction_scale[0] + (c.friction_scale[1] - c.friction_scale[0]) * g(fr_geom.shape[1])
             fr_geom = part if self.per_part else fr_geom
         friction = self.friction0.clone()

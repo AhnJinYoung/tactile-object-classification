@@ -207,15 +207,16 @@ def build_library(cfg, root: Path = REPO / "third_party") -> list[LibObject]:
     """Build the object library (cached per configuration).
 
     Args:
-        cfg: `env.objects` config node (set, n_points, seed; procedural: n_objects, families, extent, thickness,
-            density, max_mass, friction).
+        cfg: `env.objects` config node (set, n_points, seed, mass_fix; procedural: n_objects, families, extent,
+            thickness, density, max_mass, friction).
         root: fetched assets (YCB meshes).
 
     Returns:
         YCB: the objects of `ycb.OBJECTS` in table order. Procedural: n_objects objects, families cycled in config
         order, sizes drawn uniformly from the config ranges.
     """
-    key = (getattr(cfg, "set", "procedural"), cfg.seed, cfg.n_points, getattr(cfg, "n_objects", 0), str(root))
+    key = (getattr(cfg, "set", "procedural"), cfg.seed, cfg.n_points, getattr(cfg, "n_objects", 0), str(root),
+           bool(getattr(cfg, "mass_fix", False)))
     if key not in _CACHE:
         _CACHE[key] = _build_ycb(cfg, root) if key[0] == "ycb" else _build_procedural(cfg)
     return _CACHE[key]
@@ -230,9 +231,11 @@ def ycb_object(root: Path, name: str, mass: float, material: str, n_points: int,
 
 
 def _build_ycb(cfg, root: Path) -> list[LibObject]:
-    """YCB library: measured masses, material friction, clouds sampled from the visual scans."""
+    """YCB library: measured masses (`ycb.MASS_FIX` instead where `mass_fix` is on), material friction, clouds sampled
+    from the visual scans."""
     rng = np.random.default_rng(cfg.seed)
-    return [ycb_object(root, name, mass, material, cfg.n_points, rng)
+    fix = ycb.MASS_FIX if getattr(cfg, "mass_fix", False) else {}
+    return [ycb_object(root, name, fix.get(name, mass), material, cfg.n_points, rng)
             for name, (mass, material, _) in ycb.OBJECTS.items()]
 
 

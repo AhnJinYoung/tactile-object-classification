@@ -1,0 +1,21 @@
+# @package _global_
+# v21 = v18 (find_scene_set) trained under realistic object physics (configs/physics/realistic.yaml): the exact
+# uniform-solid inertia instead of MuJoCo's legacy one, four corrected catalogue masses, and wider random ranges drawn
+# per object at every reset (friction x0.5-1.2, mass x0.7-2.0, centre of mass moved along the longest axis by up to
+# 25 % of the length). Nothing else changes.
+# Start weights: as v18 - v12's actor and touch encoder with v14's perception (the v14 checkpoint), the new input
+# columns zero, so step 0 acts as v12. Budget as v18: 1145 iterations x 4096 worlds x 2 GPUs = 300 M env steps.
+# The frozen perception (touch encoder v12, matcher v14) was trained under the legacy physics; in the stress test its
+# confidence did not change under exact physics (nor under any other tested condition).
+# What it can show: whether training under these conditions makes the policy hold on to objects that are slippery,
+# heavy or unevenly weighted (stress test of v18: -4 to -8 points of success at friction x0.5, twice the target drops
+# at mass x2, -7.5 points on zero-shot objects with the centre of mass moved by 30 %), and what that costs in the
+# nominal evaluation. What it cannot show: how the real objects behave - the ranges are guesses around the study's
+# findings, the corrected masses are estimates, and contact stiffness was not studied.
+defaults:
+  - find_scene_set
+  - /physics: realistic
+  - _self_
+name: find_physics
+version: v21
+description: v21 target finding - v18 trained under realistic object physics (exact inertia, corrected masses, wider friction, mass and centre-of-mass ranges).

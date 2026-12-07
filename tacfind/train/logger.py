@@ -188,6 +188,8 @@ def rates(s: dict) -> dict:
                 "rollout/lift_target_share": s["c/lift_start_target"] / s["c/lift_start"],
                 "rollout/lifts_per_episode": s["c/lift_start"] / n,
                 "rollout/time_to_success": s["c/success_s"] / s["success"]}
+        if "c/target_dwell_n" in s:  # s of pad contact on the target before its first lift (episodes touching it)
+            out["rollout/target_contact_before_lift_s"] = s["c/target_dwell_s"] / s["c/target_dwell_n"]
         out |= {f"conf/{k}": s[f"c/conf_{k}"] / s[f"c/n_{k}"] for k in CONF_EVENTS if f"c/n_{k}" in s}
     if "c/n_hold" in s:  # scene-set actor (find.add_rel_sums): its scene statistics while holding something
         out |= {f"rel/{v}_{k}": s[f"c/rel_{v}_{k}"] / s[f"c/n_{k}"] for k in HOLD_EVENTS

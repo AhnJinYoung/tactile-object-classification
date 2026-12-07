@@ -1,12 +1,19 @@
 """Physics-gap options of the randomiser and the object rows (`randomize.py`, `object_sets.py`): off by default and
 then bit-identical to the plain randomisation; on, they shift the centre of mass along the longest extent, draw one
-friction per hull, or give the exact or a thin-shell inertia."""
+friction per hull, or give the exact or a thin-shell inertia. The realistic physics preset (`configs/physics`): the
+range form of the centre-of-mass shift and the opt-in catalogue mass fix; the default stays as trained."""
+
+from pathlib import Path
 
 import numpy as np
 import torch
+from omegaconf import OmegaConf
 
+from tacfind.envs import ycb
 from tacfind.envs.bin_env import BinEnv
 from tacfind.envs.object_sets import object_rows
+
+REPO = Path(__file__).resolve().parents[1]
 
 N = 3
 FIELDS = ("body_mass", "body_inertia", "body_ipos", "geom_friction")
@@ -83,3 +90,51 @@ def test_exact_inertia_is_the_uniform_solid(cfg):
     h = names.index("hammer")
     assert np.abs(rows["exact"]["body_ipos"][h]).max() < 1e-3 < np.abs(rows["legacy"]["body_ipos"][h]).max()
     assert np.allclose(rows["exact"]["body_mass"], rows["legacy"]["body_mass"])
+
+
+def test_default_physics_is_as_trained():
+    """bin.yaml keeps the physics every earlier run trained with; the preset changes only the object physics."""
+    env = OmegaConf.load(REPO / "configs" / "env" / "bin.yaml")
+    assert env.objects.inertia == "legacy" and not env.objects.mass_fix
+    r = env.randomize
+    assert (list(r.mass_scale), list(r.friction_scale), r.com_offset, r.com_axis_shift, r.friction_per_part) == (
+        [0.85, 1.15], [0.8, 1.2], 0.004, 0.0, False)
+    real = OmegaConf.load(REPO / "configs" / "physics" / "realistic.yaml")
+    assert set(real) == {"objects", "randomize"} and real.objects.inertia == "exact" and real.objects.mass_fix
+    assert list(real.randomize.com_axis_shift) == [-0.25, 0.25]
+
+
+def test_axis_shift_range(cfg):
+    """Range form: the centre of mass moves along the longest axis by a fraction drawn in [-0.25, 0.25] per object
+    and reset (plus the +-4 mm jitter), with both signs and varying sizes."""
+    cfg.randomize.com_axis_shift = [-0.25, 0.25]
+    env = BinEnv(cfg, N, history=30, device="cpu", seed=0)
+    frac = []
+    for _ in range(2):
+        env.reset()
+        b, r, body = _fields(env), env.randomizer, env.obj_body.numpy()
+        length = r.long_axis.norm(dim=-1).double().numpy()  # (N, K) m
+        unit = (r.long_axis / r.long_axis.norm(dim=-1, keepdim=True)).double().numpy()
+        along = ((b["body_ipos"][:, body] - r.ipos0[:, body].double().numpy()) * unit).sum(-1)
+        assert (np.abs(along) <= 0.25 * length + cfg.randomize.com_offset + 1e-6).all()
+        frac.append(along / length)
+    frac = np.stack(frac)
+    assert (frac > 0.05).any() and (frac < -0.05).any() and np.unique(np.round(np.abs(frac), 2)).size > 4
+    env.sim.pool.shutdown()
+
+
+def test_mass_fix(cfg):
+    """`objects.mass_fix`: the four contradicted catalogue masses (five objects) replaced in the library and in the
+    simulated bodies; off, the listed masses. Both in one process: the library and row caches keep them apart."""
+    masses = {}
+    for fix in (True, False):
+        cfg.objects.mass_fix = fix
+        env = BinEnv(cfg, 1, history=30, device="cpu", seed=0)
+        env.sim.pool.shutdown()
+        rows = object_rows(env.root, env.split_objects, env.mjm, "legacy")["body_mass"][:, 0]
+        masses[fix] = {o.family: (o.mass, float(rows[i])) for i, o in enumerate(env.split_objects)}
+    fixed = [n for n in masses[True] if n in ycb.MASS_FIX]
+    assert sorted(fixed) == sorted(n for n in ycb.MASS_FIX if ycb.OBJECTS[n][2] == "train")
+    for name in masses[True]:
+        want = ycb.MASS_FIX.get(name, ycb.OBJECTS[name][0])
+        assert np.allclose(masses[True][name], want) and np.allclose(masses[False][name], ycb.OBJECTS[name][0])

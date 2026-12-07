@@ -1,6 +1,7 @@
 """Tests of the v19 spatial memory (`tacfind/envs/spatial_memory.py`) on hand-made trajectories with a stand-in env (no
 simulator): cells, visited / contact / conf_max / rejected channels, reset per world, batch independence, the actor
-block's layout and the bound of the exploration bonus."""
+block's layout and the bound of the exploration bonus; the options clean_map (no carry paint) and dwell (the
+contact-dwell bonus and its bound), off by default."""
 
 from pathlib import Path
 from types import SimpleNamespace
@@ -122,6 +123,103 @@ def test_view_layout_and_offset():
     hand_x, hand_y, best_conf, dx, dy, frac, left = v[5 * g2:].tolist()
     assert abs(best_conf - 0.6) < 1e-6 and dx < 0 and dy < 0 and abs(frac - 1 / g2) < 1e-6 and abs(left - 0.75) < 1e-6
     assert abs(hand_x - (-0.4 + 0.625) / 0.275) < 0.05 and abs(hand_y - (0.2 + 0.05) / 0.35) < 0.05
+
+
+def opts(**kw):
+    """The memory config with options set."""
+    return OmegaConf.merge(CFG, kw)
+
+
+def test_defaults_are_v19():
+    """Options off by default; the trainer's reward term is then the new-cell bonus itself (v19 / v20 reproduce)."""
+    assert not CFG.clean_map and not CFG.dwell
+    env, envb = FakeEnv(1), FakeEnv(1)
+    mem, ref = SpatialMemory(env, CFG), SpatialMemory(envb, CFG)
+    no = torch.zeros(1, dtype=torch.bool)
+    for x in (-0.8, -0.6, -0.4):
+        env.place(0, x, 0.0, 0.02)
+        envb.place(0, x, 0.0, 0.02)
+        mem.observe(obs(env))
+        ref.observe(obs(envb))
+        terms = mem.reward(no, no)
+        assert list(terms) == ["r/mem_cell"] and torch.equal(terms["r/mem_cell"], ref.bonus(no, no))
+
+
+def carry(clean: bool):
+    """World 0 pinches an object at (-0.5, 0.1), lifts it 4 cm, carries it to (-0.72, -0.2) at a confidence of 0.8
+    and lets go there."""
+    env = FakeEnv(1)
+    mem = SpatialMemory(env, opts(clean_map=clean))
+    pinch = torch.zeros(1, 5, dtype=torch.bool)
+    pinch[:, [0, 1]] = True
+    for i, z in enumerate((0.05, 0.06, 0.09)):
+        env.place(0, -0.5, 0.1, z)
+        mem.observe(obs(env, pinch))
+        mem.feel(torch.tensor([0]), torch.tensor([0.3 if i < 2 else 0.6]))
+    assert mem.carried.all()
+    for x, y in ((-0.6, -0.03), (-0.72, -0.2)):  # the carry path, held at 10 cm
+        env.place(0, x, y, 0.10)
+        mem.observe(obs(env, pinch))
+        mem.feel(torch.tensor([0]), torch.tensor([0.8]))
+    env.place(0, -0.72, -0.2, 0.05)
+    mem.observe(obs(env))  # the hand opens: the carry ends
+    return mem, cell(mem, -0.5, 0.1), cell(mem, -0.72, -0.2), cell(mem, -0.6, -0.03)
+
+
+def test_clean_map_leaves_no_carry_trail():
+    """Clean: contact only where the pinch began, the carry's best confidence (0.8) and `rejected` there, nothing on
+    the path or at the set-down. Default (v19): the path and the set-down are painted, `rejected` at the set-down."""
+    mem, start, down, path = carry(True)
+    assert mem.contact[0].nonzero().flatten().tolist() == [start]
+    assert abs(float(mem.conf[0, start]) - 0.8) < 1e-6 and mem.conf[0, down] == 0 and mem.conf[0, path] == 0
+    assert mem.rejected[0].nonzero().flatten().tolist() == [start] and mem.carry_conf[0] == 0
+    old, start, down, path = carry(False)
+    assert old.contact[0, [start, path, down]].all() and abs(float(old.conf[0, down]) - 0.8) < 1e-6
+    assert old.rejected[0].nonzero().flatten().tolist() == [down]
+    assert set(mem.state(slice(None))) == set(old.state(slice(None)))  # the video inset reads the same channels
+
+
+def test_dwell_window_carry_and_held():
+    """0.01 per step on a fresh cell for its 1.5 s window (30 steps): 40 steps on one cell pay 0.30 (world 0). None
+    while carrying (world 1), none once the target was held (world 2). A rejected cell pays nothing."""
+    env = FakeEnv(3)
+    mem = SpatialMemory(env, opts(clean_map=True, dwell=True))
+    touch, pinch, no = torch.zeros(3, 5, dtype=torch.bool), torch.zeros(3, 5, dtype=torch.bool), torch.zeros(3).bool()
+    touch[0, 1] = pinch[1, [0, 1]] = pinch[2, [0, 1]] = True
+    total = torch.zeros(3)
+    for i in range(40):
+        env.place(0, -0.6, 0.0, 0.03)
+        env.place(1, -0.5, 0.1, 0.05 + 0.01 * min(i, 6))  # lifted 4 cm by step 4, then carried
+        env.place(2, -0.4, -0.2, 0.03)
+        mem.observe(obs(env, touch | pinch))
+        terms = mem.reward(torch.tensor([False, False, i == 0]), no)
+        assert list(terms) == ["r/mem_dwell"]
+        total += terms["r/mem_dwell"]
+    assert abs(float(total[0]) - 0.30) < 1e-5 and abs(float(total[1]) - 0.04) < 1e-5 and total[2] == 0
+    env.place(1, -0.5, 0.1, 0.05)
+    mem.observe(obs(env))  # world 1 lets go: its pinch cell is rejected
+    env.place(1, -0.5, 0.1, 0.03)
+    mem.observe(obs(env, touch.roll(1, 0)))  # world 1 touches that cell again: no pay
+    assert mem.rejected[1, cell(mem, -0.5, 0.1)] and mem.reward(no, no)["r/mem_dwell"][1] == 0
+
+
+def test_dwell_bonus_is_bounded():
+    """Hand calculation: 30 steps x 0.01 = 0.30 per cell, 64 cells = 19.2 > dwell_cap 1.0, so an episode pays at most
+    1.0 (< 5 = |wrong pick| < 10 = success); nothing on the step that ends the episode."""
+    c = opts(clean_map=True, dwell=True)
+    env = FakeEnv(2)
+    mem = SpatialMemory(env, c)
+    touch, no, total = torch.ones(2, 5, dtype=torch.bool), torch.zeros(2, dtype=torch.bool), torch.zeros(2)
+    touch[:, 0] = False  # no pinch: never a carry
+    for i in range(8):
+        for j in range(8):
+            for _ in range(30):
+                for w in range(2):
+                    env.place(w, -0.9 + 0.069 * (i + 0.5), -0.40 + 0.0875 * (j + 0.5), 0.02)
+                mem.observe(obs(env, touch))
+                total += mem.reward(no, torch.tensor([False, i == j == 0]))["r/mem_dwell"]
+    assert abs(float(total[0]) - c.dwell_cap) < 1e-5 and abs(float(total[1]) - c.dwell_cap) < 1e-5
+    assert c.dwell_cap < 5.0 and c.w_dwell * round(c.dwell_window / 0.05) * 64 > c.dwell_cap
 
 
 def test_bonus_is_bounded_and_stops_once_the_target_is_held():

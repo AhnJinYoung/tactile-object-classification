@@ -16,3 +16,10 @@ memory:
   lift_rise: 0.03       # m: a pinch (thumb + another pad) whose pads rose this much is a carry (own lift state)
   w_cell: 0.03          # exploration bonus per newly searched cell (new_point pays 0.03 per surface point) ...
   cell_cap: 0.6         # ... at most this much per episode (20 cells); none once the target has been held
+  # options (off: v19 / v20 as trained; tacfind/envs/spatial_memory.py)
+  clean_map: false      # contact and conf_max painted only while not carrying; a carry's best confidence and the
+                        # `rejected` mark go to the cell where its pinch began
+  dwell: false          # replace the new-cell bonus by the contact-dwell bonus below
+  w_dwell: 0.01         # per step with a pad on an object in a cell not rejected and still inside its window ...
+  dwell_window: 1.5     # ... s of contact per cell (the matcher's confidence window), not while carrying ...
+  dwell_cap: 1.0        # ... at most this much per episode (100 steps = 5 s); none once the target has been held

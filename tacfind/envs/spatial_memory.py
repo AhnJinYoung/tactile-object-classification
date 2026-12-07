@@ -15,6 +15,14 @@ with i along x, j along y; points outside it mark no cell (the hand's own positi
 Own lift state: a pinch (thumb pad and another pad in contact) whose pads rose `lift_rise` above where it began is a
 carry; it lasts while any pad still touches. A carry that ends without the episode ending is a set-down (or a drop):
 the cell under the hand becomes `rejected`.
+
+Options (both off by default: v19 / v20 as trained). `clean_map`: contact and conf_max are painted only while no carry
+is going on, so a carried object leaves no trail; when a carry ends, its highest confidence is written to the cell
+where its pinch began and that cell (not the one under the set-down) becomes `rejected`. `dwell`: the new-cell bonus is
+replaced by a contact-dwell bonus - `w_dwell` per step in which a pad touches an object, not carrying, in a cell that is
+not `rejected` and has been touched for less than `dwell_window` s in the episode (the matcher's 1.5 s confidence
+window; a cell stands in for "an object": only the robot's own contacts and this grid are used), at most `dwell_cap`
+per episode, none once the target was held.
 """
 
 import torch
@@ -34,7 +42,8 @@ class SpatialMemory:
 
     Args:
         env: the `BinEnv` (zone, table, clock, sim, tactile pads).
-        cfg: `policy.memory` (grid, visit_height m, lift_rise m, w_cell, cell_cap).
+        cfg: `policy.memory` (grid, visit_height m, lift_rise m, w_cell, cell_cap; options clean_map, dwell,
+            w_dwell, dwell_window s, dwell_cap).
     """
 
     def __init__(self, env, cfg):
@@ -50,6 +59,10 @@ class SpatialMemory:
         self.touch_idx, self.touch_ok = z(5, dt=torch.long), z(5)  # cell of each pad's contact point now
         self.pinch, self.carried, self.grasp_z = z(), z(), z(dt=torch.float32)
         self.new_cells, self.paid, self.held = z(dt=torch.long), z(dt=torch.float32), z()
+        self.clean, self.dwell = bool(cfg.get("clean_map", False)), bool(cfg.get("dwell", False))
+        self.grasp_cell, self.grasp_ok, self.carry_conf = z(dt=torch.long), z(), z(dt=torch.float32)  # clean_map
+        self.touched_steps, self.dwelling = z(g * g, dt=torch.long), z()  # dwell: contact steps per cell, paid now
+        self.window = round(cfg.get("dwell_window", 1.5) / self.dt) if self.dwell else 0  # steps
 
     def cell_of(self, xy: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         """Flat cell index (0 outside) and inside-the-grid flag of base-frame points (..., 2)."""
@@ -58,7 +71,8 @@ class SpatialMemory:
         return torch.where(ok, ij[..., 0] * self.g + ij[..., 1], 0), ok
 
     def _clear(self, mask: torch.Tensor) -> None:
-        for name in ("visited", "contact", "rejected", "conf", "last", "pinch", "carried", "grasp_z", "paid", "held"):
+        for name in ("visited", "contact", "rejected", "conf", "last", "pinch", "carried", "grasp_z", "paid", "held",
+                     "grasp_ok", "carry_conf", "touched_steps"):
             v = getattr(self, name)
             setattr(self, name, torch.where(mask.view(-1, *[1] * (v.dim() - 1)), torch.zeros_like(v), v))
 
@@ -75,20 +89,37 @@ class SpatialMemory:
         self.visited |= visit
         self.last = torch.where(visit, env.t[:, None], self.last)
         valid = obs["pts_valid"]  # (N, 5) pad-object contacts only
-        idx, ok = self.cell_of(obs["pts"][..., :2])
-        self.touch_idx, self.touch_ok = idx, ok & valid
-        self.contact |= torch.zeros_like(self.contact, dtype=torch.long).scatter_add_(1, idx, self.touch_ok.long()) > 0
         hand_z = pads[..., 2].mean(1)
         pinch = valid[:, 0] & valid[:, 1:].any(1)  # thumb pad and another pad
-        self.grasp_z = torch.where(pinch & ~self.pinch & ~self.carried, hand_z, self.grasp_z)
+        start = pinch & ~self.pinch & ~self.carried
+        self.grasp_z = torch.where(start, hand_z, self.grasp_z)
         carried = (pinch & (hand_z - self.grasp_z > self.cfg.lift_rise)) | (self.carried & valid.any(1))
-        self.rejected |= here & (self.carried & ~carried)[:, None]
+        ended = self.carried & ~carried
+        idx, ok = self.cell_of(obs["pts"][..., :2])
+        self.touch_idx, self.touch_ok = idx, ok & valid & (~carried[:, None] if self.clean else True)
+        touched = torch.zeros_like(self.touched_steps).scatter_add_(1, idx, self.touch_ok.long())  # (N, G^2)
+        self.contact |= touched > 0
+        if self.clean:  # a finished carry is judged where it began: its best confidence and `rejected` go there
+            self.grasp_cell = torch.where(start, hand_idx, self.grasp_cell)
+            self.grasp_ok = torch.where(start, hand_ok, self.grasp_ok)
+            end = ended & self.grasp_ok
+            self.conf = self.conf.scatter_reduce(1, self.grasp_cell[:, None], (self.carry_conf * end)[:, None], "amax")
+            self.rejected |= F.one_hot(self.grasp_cell, g2).bool() & end[:, None]
+            self.carry_conf = self.carry_conf * ~ended
+        else:
+            self.rejected |= here & ended[:, None]
+        if self.dwell:  # a pad on a cell still inside its window and not rejected
+            fresh = (touched > 0) & (self.touched_steps < self.window) & ~self.rejected
+            self.dwelling = fresh.any(1)
+            self.touched_steps += (touched > 0).long()
         self.pinch, self.carried = pinch, carried
 
     def feel(self, idx: torch.Tensor, conf: torch.Tensor) -> None:
         """Raise conf_max of the cells the pads of worlds `idx` (B,) touch now to the confidence (B,) in [0, 1]."""
         src = conf.float()[:, None] * self.touch_ok[idx]  # no contact: 0, which never raises a max
         self.conf[idx] = self.conf[idx].scatter_reduce(1, self.touch_idx[idx], src, "amax")
+        if self.clean:  # during a carry: kept aside until it ends (`observe`)
+            self.carry_conf[idx] = torch.maximum(self.carry_conf[idx], conf.float() * self.carried[idx])
 
     def best(self, idx) -> tuple[torch.Tensor, torch.Tensor]:
         """Highest conf_max (B,) and its flat cell (B,) of worlds `idx`."""
@@ -124,6 +155,29 @@ class SpatialMemory:
         pay = torch.minimum(self.cfg.w_cell * self.new_cells.float(), room) * ~(self.held | done)
         self.paid += pay
         return pay
+
+    def dwell_bonus(self, hold_target: torch.Tensor, done: torch.Tensor) -> torch.Tensor:
+        """Contact-dwell bonus of the step just taken (after `observe`): `w_dwell` when a pad touches a cell that is
+        not rejected and still inside its `dwell_window` (never while carrying: those touches mark no cell under
+        `clean_map`), at most `dwell_cap` per episode, none once the target has been held or when the episode ended.
+        Bound: the cap (1.0 in `configs/experiment/find_dwell.yaml`) is below |wrong pick| 5 and the success's 10.
+
+        Args:
+            hold_target: (N,) bool, the target was carried in this step (reward-side flag). done: (N,) bool.
+        Returns:
+            (N,) float.
+        """
+        self.held |= hold_target & ~done
+        room = (self.cfg.dwell_cap - self.paid).clamp(min=0)
+        pay = torch.minimum(self.cfg.w_dwell * self.dwelling.float() * ~self.carried, room) * ~(self.held | done)
+        self.paid += pay
+        return pay
+
+    def reward(self, hold_target: torch.Tensor, done: torch.Tensor) -> dict[str, torch.Tensor]:
+        """The memory's reward term of the step: {"r/mem_dwell": ...} with `dwell`, else {"r/mem_cell": ...}."""
+        if self.dwell:
+            return {"r/mem_dwell": self.dwell_bonus(hold_target, done)}
+        return {"r/mem_cell": self.bonus(hold_target, done)}
 
     def add_sums(self, s: dict, info: dict, done: torch.Tensor) -> None:
         """Add the finished episodes' memory statistics and the lifts at the best cell to the rollout sums `s` (before

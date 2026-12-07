@@ -1,0 +1,16 @@
+# @package _global_
+# v23 = v22 (find_dwell: v20 with the clean memory map and the dwell bonus) trained under realistic object physics
+# (configs/physics/realistic.yaml, as v21). Both changes at once.
+# Start weights: as v20 - v12's actor and touch encoder with v14's perception, new input columns zero. Budget
+# unchanged: 1145 iterations x 4096 worlds x 2 GPUs = 300 M env steps. The frozen perception (touch encoder v12,
+# matcher v14) was trained under the legacy physics; in the stress test its confidence did not change under exact
+# physics.
+# What it can show: whether the two changes add up (compare with v21 and v22). What it cannot show on its own: which
+# change caused a difference - read it next to v21 and v22.
+defaults:
+  - find_dwell
+  - /physics: realistic
+  - _self_
+name: find_dwell_physics
+version: v23
+description: v23 target finding - v22's memory fixes and v21's realistic object physics together.

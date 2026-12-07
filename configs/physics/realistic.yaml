@@ -1,0 +1,19 @@
+# @package env
+# Object physics closer to real objects than the trained default (physics-gap study, runs/dev/physics_gap; README).
+# Add it to a run with `+physics=realistic` or in an experiment's defaults (`- /physics: realistic`). The default
+# config is unchanged, so every earlier run reproduces.
+# - Inertia "exact": the uniform solid of each scan. MuJoCo's default ("legacy") puts the centre of mass of 17 of the
+#   56 objects more than 4 mm off (spatula 47 mm, hammer 39 mm).
+# - Mass fix: four catalogue masses that contradict their scans replaced by estimates (`ycb.MASS_FIX`).
+# - Wider random ranges, drawn per object at every reset: friction x0.5-1.2 (trained policies lose 4-8 points of
+#   success at x0.5), mass x0.7-2.0 (they drop the target twice as often at x2), and the centre of mass moved along
+#   the object's longest axis by -25 % to +25 % of its length (at 30 % v18 loses 7.5 points on zero-shot objects),
+#   plus the usual +-4 mm per axis.
+objects:
+  inertia: exact
+  mass_fix: true
+randomize:
+  mass_scale: [0.7, 2.0]
+  friction_scale: [0.5, 1.2]
+  com_offset: 0.004
+  com_axis_shift: [-0.25, 0.25]

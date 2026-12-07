@@ -357,11 +357,12 @@ class Trainer:
             if self.memory is not None:  # the finished episodes' grids, before their worlds' next observation
                 self.memory.add_sums(s, info, done)
             self._store_obs(t + H, self.obs, info)
-            if self.memory is not None:  # exploration bonus: newly searched cells of this observation
-                info["r/mem_cell"] = self.memory.bonus(info["f/hold_target"], done)
-                reward = reward + info["r/mem_cell"]
+            if self.memory is not None:  # its bonus of this observation: new cells, or contact dwell (`memory.dwell`)
+                terms = self.memory.reward(info["f/hold_target"], done)
+                info |= terms
+                reward = reward + sum(terms.values())
                 if env.last:
-                    env.last |= {"r/mem_cell": info["r/mem_cell"], "reward": reward}
+                    env.last |= terms | {"reward": reward}
             bad = info.get("bad", torch.zeros_like(done))  # broken physics: the world restarted, the step is dropped
             carried = {"carried": info["m/lifted_frac"] > 0} if self.structured else {}  # grasp-confidence labels
             self.buf.add_step(t, reward=reward, done=done, trunc=info["trunc"], bad=bad, **out, **carried)

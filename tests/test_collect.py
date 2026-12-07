@@ -216,6 +216,20 @@ def test_target_gate_counts_released_distractors_and_timeouts():
     assert out["r/target_success"].sum() == 0 and out["r/wrong_pick"].sum() == 0
 
 
+def test_target_gate_contact_before_lift():
+    """World 0 touches its target (slot 0) on the table for 3 steps (0.15 s), then the time runs out: 0.15 s over one
+    episode. World 1 never touches its target: not counted."""
+    task = make(gated_env())
+    a = torch.zeros(N, 28)
+    info = {"height": torch.zeros(N, K), "timeout": torch.zeros(N, dtype=torch.bool)}
+    for _ in range(3):
+        task(reading({(0, 0): [1]}), info, a, a)
+    info["timeout"] = torch.tensor([True, True])
+    out = task(reading({}), info, a, a)[2]
+    assert torch.allclose(out["c/target_dwell_s"], torch.tensor([0.15, 0.0])) and out["c/target_dwell_n"].tolist() == [
+        1.0, 0.0]
+
+
 def test_target_gate_without_the_target_on_the_table():
     """Target absent in world 0 (`env.target_absent`): its slot 0 is no target, so holding it is a wrong pick and the
     grab shaping never pays; world 1 (target present) is unchanged."""

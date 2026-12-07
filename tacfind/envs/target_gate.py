@@ -23,11 +23,13 @@ class TargetGate:
         self.env, self.c = env, cfg
         z = lambda: torch.zeros(env.n, env.k, dtype=torch.bool, device=env.device)  # noqa: E731
         self.touched, self.lifted, self.up_prev = z(), z(), z()
+        self.dwell = torch.zeros(env.n, dtype=torch.long, device=env.device)  # steps on the target before its lift
 
     def reset(self, mask: torch.Tensor) -> None:
         """Clear the memory of the worlds in `mask` (N,) at their episode start."""
         keep = ~mask[:, None]
         self.touched, self.lifted, self.up_prev = self.touched & keep, self.lifted & keep, self.up_prev & keep
+        self.dwell = self.dwell * ~mask
 
     def is_target(self) -> torch.Tensor:
         """(N, K) bool: the target's slot (filled slots only; none when the target is not on the table)."""
@@ -49,13 +51,15 @@ class TargetGate:
         Returns:
             reward terms "r/target_success", "r/wrong_pick", "r/carry_distractor" (N,) each; logged fields: "ep/..."
             per finished episode ("distractors_released": distractors touched but never lifted in the episode),
-            "c/..." event counts, "m/carry_distractor_frac" per step, "f/..." (N,) bool per-step flags for the
-            confidence and scene metrics (trainer), "slot_up" (N, K) the carried objects (evaluation,
+            "c/..." event counts (with "target_dwell_s": s of pad contact on the target before its first lift, of
+            finished episodes that touched it), "m/carry_distractor_frac" per step, "f/..." (N,) bool per-step flags
+            for the confidence and scene metrics (trainer), "slot_up" (N, K) the carried objects (evaluation,
             `train/find_eval.py`).
         """
         env, tgt = self.env, self.is_target()
         valid = env.slot_valid
         on = touch.any(1) & valid  # (N, K) a pad on this object
+        self.dwell += ((on & tgt) & ~((self.lifted | up) & tgt)).any(1).long()  # until the target's first lift
         self.touched |= on
         self.lifted |= up
         start = up & ~self.up_prev  # (N, K) a carry begins
@@ -66,7 +70,10 @@ class TargetGate:
         episode = {"ep/target_touched": (self.touched & tgt).any(1).float() * done,
                    "ep/distractors_released": (self.touched & ~self.lifted & ~tgt & valid).sum(1).float() * done,
                    "ep/chance": done / n_obj}
+        dt = env.cfg.timestep * env.cfg.substeps
+        on_target = (self.touched & tgt).any(1) & done
         counts = {"c/timeout_end": timeout_end.float(), "c/success_s": t * success,
+                  "c/target_dwell_s": self.dwell * dt * on_target, "c/target_dwell_n": on_target.float(),
                   "c/lift_start": start.any(1).float(), "c/lift_start_target": (start & tgt).any(1).float(),
                   "m/carry_distractor_frac": carry_d.float()}
         flags = {"f/touch_target": (on & tgt).any(1), "f/touch_distractor": (on & ~tgt).any(1),

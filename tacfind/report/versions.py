@@ -85,8 +85,14 @@ def physics(cfg: dict) -> list[list[str]]:
     detail = f" (rigid {stiff.get('rigid')} s, pad {stiff.get('pad')} s)" if contact == "stiff" else \
         " (MJCF time constants: pads 0.06 s, rest 0.02 s)"
     limit = env.get("arm_force_limit")
-    return [["contacts", contact + detail], ["arm force limit", f"{limit} N" if limit else "none"],
+    rows = [["contacts", contact + detail], ["arm force limit", f"{limit} N" if limit else "none"],
             ["staggered starts", "yes" if env.get("stagger_start") else "no"]]
+    obj, rnd = env.get("objects") or {}, env.get("randomize") or {}
+    if obj.get("inertia", "legacy") != "legacy" or obj.get("mass_fix"):  # configs/physics/realistic.yaml
+        rows.append(["object physics", f"{obj.get('inertia', 'legacy')} inertia; mass fix "
+                     f"{'yes' if obj.get('mass_fix') else 'no'}; mass x{rnd.get('mass_scale')}, friction "
+                     f"x{rnd.get('friction_scale')}, centre of mass shift {rnd.get('com_axis_shift')} of the length"])
+    return rows
 
 
 def read_run(run: Path) -> dict | None:

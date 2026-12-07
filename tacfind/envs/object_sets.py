@@ -58,7 +58,7 @@ def object_rows(root: Path, objects: list[LibObject], base: mujoco.MjModel,
             compile's (the base model's mesh vertices are centred in its frames); a render model painted with other
             rows draws the visual mesh in their inertial frame, a few mm off the collision hulls.
     """
-    key = (str(root), tuple(o.family for o in objects), inertia)
+    key = (str(root), tuple((o.family, o.mass) for o in objects), inertia)  # masses: `objects.mass_fix`
     if key not in _ROWS:
         _ROWS[key] = _compile_rows(root, objects, base, inertia)
     return _ROWS[key]

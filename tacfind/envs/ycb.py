@@ -98,6 +98,13 @@ OBJECTS = {
     "a_marbles": (0.001, "glass", "train"),               # one glass marble, mass estimate (E)
 }
 MASS_NOTE = {n: "E" for n in OBJECTS if "lego" in n or "toy_airplane" in n or "marbles" in n}  # per bag / set / 1 g
+# Opt-in corrections (`env.objects.mass_fix`, off by default so earlier runs reproduce) of four catalogue masses that
+# contradict their scans (physics-gap audit, runs/dev/physics_gap/audit): the marbles scan is a pile of marbles, not
+# one; a toy airplane part is not the whole set; a Duplo brick is not the bag. Rough estimates from the scan's volume x
+# the material's density (kg), to be replaced by weighed values. c_lego_duplo is the same brick as a_lego_duplo
+# (64 x 32 x 24 mm). b_toy_airplane (141 x 140 x 57 mm) keeps the listed 0.114 kg.
+MASS_FIX = {"a_marbles": 0.18, "c_toy_airplane": 0.02, "d_toy_airplane": 0.019, "a_lego_duplo": 0.017,
+            "c_lego_duplo": 0.017}
 
 # Every object of the mesh repository: name: (material class, kind). kind: rigid | soft (foam) | deformable (chain) |
 # articulated (parts move freely when handled: blades, shackle) | set (a part whose listed mass is the whole set's, a
