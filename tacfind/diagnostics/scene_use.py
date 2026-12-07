@@ -1,6 +1,7 @@
-"""Paired comparison of a scene-set run (v18) with its base run (v15) on the failure records of the same find
-evaluation (numpy, CPU): outcome shifts per episode on identical scenes, failure classes side by side, whether the
-actor's decisions follow the scene statistics it reads (p_target, margin), scenes with a look-alike, target-absent
+"""Paired comparison of a find run (v18 scene set, v17 direct) with its base run (v15) on the failure records of the
+same find evaluation (numpy, CPU): outcome shifts per episode on identical scenes, failure classes side by side,
+keep / release against the matcher's logged confidence (read by v15, not by v17), whether a scene-set actor's
+decisions follow the scene statistics it reads (p_target, margin), scenes with a look-alike, target-absent
 behaviour. Writes the tables as an extra section of the version's Evaluation block (`tacfind/report/evaluation.py`
 shows any `eval/*.json` with "tables") and the raw numbers for the README:
 
@@ -105,6 +106,30 @@ def carry_use(rec: dict) -> dict:
     return out
 
 
+def decision(rec: dict) -> dict:
+    """Keep / release of resolved carries against the matcher's highest confidence in the carry (logged for every
+    actor, read only by some), and the search behind them (target on the table)."""
+    c = {k: np.concatenate([rec[cnd]["carry"][k][~rec[cnd]["carry"]["unresolved"]] for cnd in ("present", "absent")])
+         for k in ("is_target", "accepted", "conf_max", "conf1")}
+    t, acc, conf = c["is_target"].astype(bool), c["accepted"].astype(bool), c["conf_max"]
+    ep = rec["present"]["ep"]
+    med = lambda x: float(np.median(x)) if len(x) else None  # noqa: E731
+    tgt = (ep["scene"] == ep["target"][:, None]) & (ep["scene"] >= 0)  # (E, K)
+    touched, lifted = (ep["scene"] >= 0) & (ep["t_touch"] >= 0), ep["n_lift"] > 0  # t_touch -1: never
+    first = np.where(lifted, ep["t_lift"], np.inf).argmin(1)
+    return {"lift_touched_target": float(lifted[touched & tgt].mean()),
+            "lift_touched_other": float(lifted[touched & ~tgt].mean()),
+            "first_lift_target": float(tgt[np.arange(len(first)), first][lifted.any(1)].mean()),
+            "n_other": int((~t).sum()), "n_target": int(t.sum()),
+            "release_other": float((~acc[~t]).mean()) if (~t).any() else None,
+            "release_target": float((~acc[t]).mean()) if t.any() else None,
+            "auroc_keep_other": auroc(conf[~t], acc[~t]), "auroc_keep_target": auroc(conf[t], acc[t]),
+            "auroc_keep_other_1s": auroc(c["conf1"][~t], acc[~t]), "auroc_target_vs_other": auroc(conf, t),
+            "carries": float(ep["carries"].mean()), "touched": float(ep["touched"].mean()),
+            "target_touched": float(ep["target_touched"].mean()),
+            "t_success": med(ep["t_end"][ep["outcome"] == 0]), "t_wrong": med(ep["t_end"][ep["outcome"] == 1])}
+
+
 def analyse(new: dict, base: dict, felt_mm: np.ndarray) -> dict:
     """Per split: paired transitions, class counts, look-alike scenes and the use of the scene statistics."""
     out = {}
@@ -126,6 +151,7 @@ def analyse(new: dict, base: dict, felt_mm: np.ndarray) -> dict:
                 r["absent_false_pick_p_median"] = float(np.median(en["rel_end"][f, 0])) if f.any() else None
                 r["absent_false_pick_argmax"] = float((en["rel_end"][f, 1] > 0).mean()) if f.any() else None
         s["use"] = carry_use(new[split]) | r
+        s["decision"] = [decision(base[split]), decision(new[split])]
         out[split] = s
     return out
 
@@ -177,8 +203,31 @@ def tables(an: dict, names: tuple[str, str]) -> list[dict]:
                      f"shape is within {DELTA_MM:g} mm of the target's (aligned hull Chamfer, as in v15's "
                      f"confusability analysis). {nv} bold, {bv} small.", ["Success", "Precision / false pick"],
                      rows))
+    out.append(decision_table(an, names))
     out += use_tables(an, nv)
     return out
+
+
+def decision_table(an: dict, names: tuple[str, str]) -> dict:
+    """Lift selection, keep / release against the matcher's confidence and the search, new (bold) vs base (small)."""
+    nv, bv = names
+    cols = {"lift_touched_target": "lift touched target", "lift_touched_other": "lift touched other",
+            "first_lift_target": "first lift target", "release_other": "release other",
+            "release_target": "release target", "auroc_keep_other": "AUROC keep other",
+            "auroc_keep_other_1s": "AUROC keep other 1 s", "auroc_keep_target": "AUROC keep target",
+            "auroc_target_vs_other": "AUROC target", "carries": "carries", "touched": "touched",
+            "target_touched": "target touched", "t_success": "t success", "t_wrong": "t wrong pick"}
+    rows = [(SHORT[split], [cell(num(s["decision"][1][k]), True, f"vs {num(s['decision'][0][k])}") for k in cols])
+            for split, s in an.items()]
+    return table("Lift, keep / release and the matcher's confidence",
+                 f"Mean action; {nv} bold, {bv} small. Lift (target on the table): share of touched targets / of "
+                 "touched other objects that were lifted, share of episodes whose first lift was the target. Resolved "
+                 "carries of both conditions (kept = held to the end, released = let go): release = share let go; "
+                 "AUROC keep = the highest confidence in the carry (or at 1 s) separating kept from released carries "
+                 "of other objects / of the target; AUROC target = the confidence separating target from other "
+                 "carries. The matcher's confidence is logged for every actor, whether or not it reads it. Search "
+                 "(target on the table): carries and objects touched per episode, share of episodes that touched the "
+                 "target, median episode length of successes and wrong picks (s).", list(cols.values()), rows)
 
 
 def use_tables(an: dict, nv: str) -> list[dict]:
@@ -231,7 +280,7 @@ def main(args: list[str]) -> None:
     an = analyse({s: load(new_dir / f"failures_{s}.npz") for s in splits},
                  {s: load(base_dir / f"failures_{s}.npz") for s in splits}, felt)
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(json.dumps({"title": f"{names[0]} against {names[1]}: paired episodes and the scene statistics",
+    out.write_text(json.dumps({"title": f"{names[0]} against {names[1]}: paired episodes and the decisions",
                                "intro": [f"Same evaluation, seed and worlds as {names[1]}; mean action. Measured "
                                          "numbers only; the interpretation is in the README and the notes."],
                                "tables": tables(an, names)}, indent=1))
