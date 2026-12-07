@@ -125,6 +125,15 @@ def markdown(res: dict) -> str:
                 ref = by_cond["nominal"]["metrics"][key]
                 out.append(f"| {key} | " + " | ".join(
                     fmt(by_cond[c]["metrics"][key]) + mark(by_cond[c]["metrics"][key], ref) for c in conds) + " |\n")
+            out.append("\nPer object (touched -> lifted / success as target / carries released in the air, n as "
+                       "target):\n\n| object | " + " | ".join(conds) + " |\n" + "|---" * (len(conds) + 1) + "|\n")
+            r2 = lambda v: "n/a" if v["rate"] is None else f"{v['rate']:.2f}"  # noqa: E731
+            for name, ref in by_cond["nominal"]["objects"].items():
+                cells = [by_cond[c]["objects"].get(name) for c in conds]
+                out.append(f"| {name} | " + " | ".join(
+                    f"{r2(v['touched_lifted'])}{mark(v['touched_lifted'], ref['touched_lifted'])} / "
+                    f"{r2(v['success_as_target'])} / {r2(v['released_in_air'])} ({v['success_as_target']['n']})"
+                    if v else "n/a" for v in cells) + " |\n")
     return "".join(out)
 
 
