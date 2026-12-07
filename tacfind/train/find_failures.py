@@ -6,7 +6,9 @@ touch, the first lift, the number of carries, the steps under the pads, the high
 the closest tcp approach; the start positions of the tcp and the objects with their sizes; per carry its world,
 episode, slot, start, highest confidence and the object's height and pad contacts at the release. For a scene-set
 actor (v18) also the scene statistics it acted on (`networks/scene_set.STATS`): per carry at the lift, 1 s into it and
-at its last carried step, per scene object the highest p_target while touching it, per episode at its end. Written as
+at its last carried step, per scene object the highest p_target while touching it, per episode at its end. For any
+actor also the search and grid-memory trace `m_*` (`diagnostics/memory_trace.py`: v19's grid driven by the actor's own
+inputs, so a memoryless actor gets the same coverage numbers). Written as
 `<dir>/failures_<split>.npz`; classified by `tacfind/report/failures.py`. `find_eval(..., failures=<dir>)` records
 them in the evaluation's own mean-action rollouts instead (the same episodes, without the replay).
 """
@@ -17,6 +19,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
+from tacfind.diagnostics.memory_trace import MemoryTrace
 from tacfind.train.find_eval import FindRecorder, play
 from tacfind.train.find_metrics import condition_tables
 
@@ -33,6 +36,7 @@ class FailureRecorder(FindRecorder):
                   "radius": full(0.0, k), "c_start": full(0.0, k), "c_max": full(0.0, k)}
         self.conf = full(0.0)
         self.full = full
+        self.trace = MemoryTrace(tr)
 
     def _scene_stats(self, on: torch.Tensor, up: torch.Tensor, start: torch.Tensor, n_now: torch.Tensor) -> None:
         """Track the scene statistics (N, 4) the actor acted on (scene-set actor only) per carry and touch."""
@@ -57,8 +61,10 @@ class FailureRecorder(FindRecorder):
         x["pos0"] = torch.where(first[..., None], pos, x["pos0"])
         x["radius"] = torch.where(first, env.clouds[env.lib_of(env.active), :, :3].norm(dim=-1).amax(-1), x["radius"])
         x["dmin"] = torch.minimum(x["dmin"], (pos - tcp[:, None]).norm(dim=-1))
+        self.trace.before(self.tr.obs, torch.sigmoid(self.out["conf_logit"].float()))
         out = super().__call__(action)
         done = out[2]
+        self.trace.after(out[3], done)
         for key, v in x.items():  # a new episode starts from its defaults
             fresh = {"t_touch": -1.0, "t_lift": -1.0, "dmin": 9.0, "conf_on_max": -1.0, "p_on_max": -1.0}.get(key, 0.0)
             x[key] = torch.where(done.view(-1, *[1] * (v.dim() - 1)), fresh, v)
@@ -97,7 +103,7 @@ class FailureRecorder(FindRecorder):
     def _episodes(self, d, info, scene, present, tlib, z_t, conf, picked) -> None:
         super()._episodes(d, info, scene, present, tlib, z_t, conf, picked)
         skip = ("c_start", "c_max", "rel0", "rel1", "rel_last")
-        self.episode_rows[-1] |= {k: v[d].cpu() for k, v in self.x.items() if k not in skip}
+        self.episode_rows[-1] |= {k: v[d].cpu() for k, v in self.x.items() if k not in skip} | self.trace.rows(d)
         if "rel" in self.out:
             self.episode_rows[-1]["rel_end"] = self.out["rel"].float()[d].cpu()
 

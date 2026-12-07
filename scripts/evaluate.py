@@ -27,6 +27,9 @@ episodes listed in <dir>/clip_select_<split>.json instead (`tacfind/viz/failure_
 --confusability <dir> writes the shape, shape-code and touch data of the confusability analysis of a find run
 (`tacfind/diagnostics/confusability.py`; mean actions; --samples, --probe-stride, --cap, --confuse-iters); the
 analysis itself runs on those files: python -m tacfind.diagnostics.confuse_report <dir> <failures dir>
+--memory-probe <dir> plays --find-episodes mean-action episodes per world with the target on the table and the
+failure records with the search / grid-memory trace (`tacfind/diagnostics/memory_trace.py`), the memory actor's input
+block optionally ablated (--ablate zero | reset | time_left | cells), into <dir>/<ablation>/failures_<split>.npz.
 --pick-gate <dir> replays --find-episodes mean-action episodes per world for every --gate-taus value with a pick gate on
 the confidence (`tacfind/diagnostics/pick_gate.py`; tau 0 = ungated, with the per-carry confidence statistics).
 """
@@ -88,6 +91,8 @@ def main() -> None:
     ap.add_argument("--gate-stat", choices=["now", "mean", "margin"], default="now", help="pick gate: statistic")
     ap.add_argument("--gate-scene", action="store_true", help="pick gate: record the matcher's confidence for every "
                     "split object per carry (needed by --gate-stat margin)")
+    ap.add_argument("--memory-probe", type=Path, help="output directory of the search / memory trace (needs --run)")
+    ap.add_argument("--ablate", default="none", help="memory probe: none | zero | reset | time_left | cells")
     ap.add_argument("--confuse-iters", type=int, default=150, help="confusability: most rollouts of T steps")
     ap.add_argument("--samples", type=int, default=300_000, help="probe / confusability: contact steps to collect")
     ap.add_argument("--probe-stride", type=int, default=4, help="probe / confusability: steps between collected steps")
@@ -95,7 +100,7 @@ def main() -> None:
     ap.add_argument("overrides", nargs="*", help="config overrides key=value, e.g. n_envs=256 viz_steps=300")
     args = ap.parse_args()
     if args.run is None and (args.actor == "policy" or args.showcase or args.trace or args.probe or args.find_eval
-                             or args.failures or args.confusability or args.pick_gate):
+                             or args.failures or args.confusability or args.pick_gate or args.memory_probe):
         ap.error("--actor policy needs --run")
     if args.run:
         cfg = OmegaConf.merge(OmegaConf.load(args.run / "config.yaml"), OmegaConf.from_dotlist(args.overrides))
@@ -135,6 +140,12 @@ def main() -> None:
             failure_clips(cfg, args.failures, "heldout" if args.split == "test" else "train", f"{source} {args.ckpt}")
             return
         failure_records(cfg, args.failures, "heldout" if args.split == "test" else "train", args.find_episodes)
+        return
+    if args.memory_probe:
+        from tacfind.diagnostics.memory_trace import memory_probe
+        set_title(f"memprobe_{source}")
+        memory_probe(cfg, args.memory_probe, "heldout" if args.split == "test" else "train", args.find_episodes,
+                     args.ablate)
         return
     if args.pick_gate:
         from tacfind.diagnostics.pick_gate import gate_eval
