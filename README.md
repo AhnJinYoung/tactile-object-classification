@@ -69,12 +69,25 @@ _Updated after every change or finished experiment. Last update: 2026-12-07._
 
 ### Ongoing
 
-- **What:** none of this task's jobs run. Observed on the H100 server (not started by this task): v19 `find_memory`
-  training on GPUs 2 and 3 (run `20261206-211910_v19_find_memory`, status running), and a launcher waiting for idle
-  GPUs.
-- **Why:** v19 tests whether an explicit memory of where the hand searched and what it felt (a table grid) fixes the
-  search failures (classes A and B) that remain after v15 / v18.
-- **Predicted outcomes (predictions):** fewer never-reached targets (A) than v15; pick precision near v15's.
+- **What:** v19 `find_memory` runs since 2026-12-06 21:19 UTC on GPUs 2 and 3 of the H100 server (authorised for
+  the night by the user; like v15: 2 GPUs x 4096 worlds, 1145 iterations = 300 M env steps; run
+  `20261206-211910_v19_find_memory`). v19 = v15 plus a spatial memory (`policy=memory`,
+  `tacfind/envs/spatial_memory.py`): an 8 x 8 grid fixed to the table with, per cell, searched / felt an object /
+  the matcher's highest confidence / a lifted object set down there / time since the visit, plus the hand's xy, the
+  best confidence and the offset to its cell, the searched fraction and the time left (327 inputs, zero-initialised
+  columns), built only from the robot's own pad positions, pad contacts and the matcher's output; a new-cell bonus of
+  0.03, at most 0.6 per episode, none once the target was held. v20 `find_memory_scene` (v19 + v18's scene-set
+  inputs) is prepared; a launcher on the server starts it if two of GPUs 0-3 become idle. v17 finished and
+  was evaluated (Previous work done).
+- **Why:** v15's failures are mostly search and memory failures: 12 % / 10 % of episodes never reach the target, and
+  in 312 of 362 wrong picks the target was never touched (the 1.5 s window forgets what was checked); v18's scene
+  inputs raised pick precision but not coverage.
+- **Measured so far:** the first 5 iterations follow v15's (success 0.29, wrong pick 0.59 at iteration 4; v15 0.29,
+  0.61); rollout throughput 18.5 k env steps/s (v15 18.6 k); searched fraction of the grid at episode end 0.16.
+- **Predicted outcomes (predictions):** timeouts and never-reached-target episodes fall below v15's (0.22 / 12 %),
+  the searched fraction rises, and lifts at the best-confidence cell become frequent; success rises a few points
+  above v15 (0.69 at training time), pick precision stays near v15's 0.90 (the memory does not change what one touch
+  can tell).
 
 ### Future works
 
