@@ -211,10 +211,12 @@
   name: "find, no matcher"
   date: 2026-12-05
   run: "*_v17_find_direct"
-  status: planned
+  hf: napalna/tactile-v17-find-direct
+  compare_with: v15
+  status: done
   model: "hulls and rendering fixed; stiff contacts"
-  changes: "Ablation of v15's matcher: identical to v15 except that the actor and critic read the frozen v14 target encoder's shape code z_target (128 values, detached, own LayerNorm; first-layer columns start at zero, so it starts as v12) instead of the matcher's z_diff and confidence. The matcher still runs, for the confidence metrics only. Prepared, not started."
-  outcome: ""
+  changes: "Ablation of v15's matcher: identical to v15 except that the actor and critic read the frozen v14 target encoder's shape code z_target (128 values, detached, own LayerNorm; first-layer columns start at zero, so it starts as v12) instead of the matcher's z_diff and confidence. The matcher still runs, for the confidence metrics only. Trained 2026-12-06 on 2 H100."
+  outcome: "Finished 300 M env steps (2 H100), still rising slowly. Evaluation as v15 (4,096 + 4,096 episodes per split, mean action): success 0.53 (v15 0.67), pick precision 0.64 (0.88), correct rejection 0.37 (0.72), F1 0.49 (0.69). Zero-shot: success 0.48 (0.54), pick precision 0.59 (0.77), correct rejection 0.38 (0.67), F1 0.46 (0.58). It lifts a touched target 0.88 of the time and a touched distractor 0.42 (v15 0.92 / 0.45), but keeps 79 % of its distractor carries (v15 18 %)."
 
 - version: v18
   name: "find, scene set"
