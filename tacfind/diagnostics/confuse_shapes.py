@@ -94,28 +94,28 @@ def rotations(n_random: int = 96, seed: int = 0) -> Tensor:
     return torch.cat([torch.tensor(np.array(mats)), rnd]).float()
 
 
-def icp(src: Tensor, dst: Tensor, rot: Tensor, iters: int = 20) -> Tensor:
-    """Rigid ICP from initial rotations; symmetric correspondences (both directions' nearest neighbours).
+def icp(src: Tensor, dst: Tensor, rot: Tensor, iters: int = 20) -> tuple[Tensor, Tensor]:
+    """Rigid ICP from initial rotations; symmetric correspondences (both directions' nearest neighbours). Runs on
+    the clouds' device.
 
     Args:
         src, dst: (B, P, 3) centred clouds. rot: (B, 3, 3) initial rotation of src.
     Returns:
-        (B,) Chamfer distance of the aligned src to dst.
+        rotation (B, 3, 3) and translation (B, 1, 3) moving src onto dst: `src @ r.transpose(1, 2) + t`.
     """
-    r, t = rot, torch.zeros(len(src), 1, 3)
+    r, t = rot.to(src), torch.zeros(len(src), 1, 3, device=src.device)
+    b = torch.arange(len(src), device=src.device)[:, None]
     for _ in range(iters):
-        moved = src @ r.transpose(1, 2) + t
-        d = torch.cdist(moved, dst)
-        b = torch.arange(len(src))[:, None]
+        d = torch.cdist(src @ r.transpose(1, 2) + t, dst)
         a_src = torch.cat([src, src[b, d.argmin(1)]], 1)  # src points matched to dst, and dst's nearest src points
         a_dst = torch.cat([dst[b, d.argmin(2)], dst], 1)
         ca, cb = a_src.mean(1, keepdim=True), a_dst.mean(1, keepdim=True)
         u, _, vt = torch.linalg.svd((a_src - ca).transpose(1, 2) @ (a_dst - cb))
-        fix = torch.ones(len(src), 3)
+        fix = torch.ones(len(src), 3, device=src.device)
         fix[:, 2] = torch.sign(torch.linalg.det(vt.transpose(1, 2) @ u.transpose(1, 2)))
         r = vt.transpose(1, 2) @ torch.diag_embed(fix) @ u.transpose(1, 2)
         t = cb - ca @ r.transpose(1, 2)
-    return chamfer(src @ r.transpose(1, 2) + t, dst)
+    return r, t
 
 
 def aligned_chamfer(clouds: Tensor, sub: int = 128, top: int = 3, chunk: int = 16) -> Tensor:
@@ -133,7 +133,9 @@ def aligned_chamfer(clouds: Tensor, sub: int = 128, top: int = 3, chunk: int = 1
         rotated = torch.einsum("rkl,bpl->brpk", rots, a[:, :sub])  # (B, R, sub, 3)
         coarse = chamfer(rotated, b[:, None, :sub].expand_as(rotated))  # (B, R)
         best = coarse.topk(top, 1, largest=False).indices  # (B, top)
-        fine = icp(a.repeat_interleave(top, 0), b.repeat_interleave(top, 0), rots[best.flatten()])
+        src, dst = a.repeat_interleave(top, 0), b.repeat_interleave(top, 0)
+        r, t = icp(src, dst, rots[best.flatten()])
+        fine = chamfer(src @ r.transpose(1, 2) + t, dst)
         out[i[s:s + chunk], j[s:s + chunk]] = fine.view(-1, top).amin(1)
     return out + out.T
 
