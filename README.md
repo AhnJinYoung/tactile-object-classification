@@ -18,28 +18,28 @@ _Updated after every change or finished experiment. Last update: 2026-12-08._
 
 ### Previous work done
 
-- **What:** hand corrections of the GSO object types on the report page (Objects tab, "GSO objects by type and
-  shape"). Every object in a type card and in the new "Taken out, not placed yet" tray has big plain controls: a
-  check box "In this type" (untick = take out), "Move to..." (a type chooser with search, "New type..." with a name
-  and a family, "Take out (no type yet)"), "Use this one" (the dataset pick of the type), and "Changed by you" with
-  "Undo" / "Put back". Every type card has "No object from this type in the dataset". "Select several" (or
-  shift-click) moves many objects at once from a bar at the bottom of the screen. The bar at the top counts the
-  changes and has "Show my changes" (each with Undo), "Copy my changes", "Download my changes", "Load changes"
-  and "Reset all my changes"; counts, the type table and the one-object-per-type list follow the edits live. The
-  edits are an overlay (`docs/report/src/gso_edits.js`, controls `gso_edit_ui.js`): the owner's edits are saved in
-  the artifact's database document `gso_edits/current` (rules: only the owner reads or writes it; everyone else
-  keeps edits in their own browser), and always in the browser too. `tacfind/report/gso_type_edits.py` writes an
-  edits JSON into `docs/report/gso_types.yaml` (moves, new types, and new optional `picks` / `dropped` sections that
-  `gso_types.py` now reads). Tests: `tests/js/gso_edits.test.js`, `tests/js/gso_edit_ui.test.js` (DOM stub),
-  `tests/test_gso_types.py`.
-- **Why:** the AI-made type labels have mistakes (e.g. plant saucers labelled plate); the user wants to fix the
-  groups by hand and choose the dataset objects.
-- **Results** (measured). All 53 JS tests and the GSO / report Python tests pass. On the published page's own data
-  and code, driven through a DOM stub (no real browser): moving 3 plant saucers into plant pot changed the type
-  table from 36 / 24 to 39 / 21 objects (plant pot / plate), "Use this one" made a saucer the plant pot pick in the
-  list, and the exported JSON loaded into a fresh page restored all 4 changes. The database rules were checked with
-  test calls: the owner writes and reads `gso_edits/`, an Editor-level call cannot read it, a Contributor-level
-  call cannot write it. The GSO table above the section still shows the generated types, not the edited ones.
+- **What:** the GSO dataset is fixed at **67 objects** (the user's decision: "just make 67 objects as dataset"; types
+  no longer choose anything). Definition: `tacfind/envs/gso67.yaml` (next to the YCB list in `ycb.py`; not wired into
+  the environment yet): the 49 one-per-type picks as the page showed them after the user's edits, plus the 18 objects
+  the user took out of their types; per object a plain label, its origin, a short note and flags (soft, several
+  pieces, retail pack, scan not what the name says, cord, moving parts) read from its three pictures by an AI model.
+  The 49 picks are also written into `docs/report/gso_types.yaml` (`apply_edits`), whose header now says the final
+  list was chosen by the user. New Objects-tab section "GSO dataset: 67 objects" right after the YCB objects
+  (`docs/report/src/gso_set.js`, data from `tacfind/report/gso_dataset.py`): a plain summary, a sortable table with
+  big pictures (click: three views), size, volume, closed mesh, collision pieces, mass / friction / material (n/a),
+  soft, fits by size, what needs attention, note; a "needs attention" filter; a jump link, and a pointer from the
+  types section. Tests: `tests/test_gso_dataset.py`, `tests/js/gso_set.test.js`.
+- **Why:** the user fused the 18 taken-out objects with the 49 type picks into one dataset.
+- **Results** (measured). None of the 18 was a type's pick and no type lost all its objects, so the 49 picks are the
+  rule's proposals unchanged. Of the 67: 16 fit our hand by size (YCB set: 29 of 56); 51 are longer than 110 mm and
+  5 thinner than 20 mm; longest side 72 / 192 / 442 mm (min / median / max; YCB 18 / 102 / 336), over 150 mm: 40,
+  over 200 mm: 32, over 300 mm: 12. Soft in reality: 9. Open mesh: 1 (the helmet). Several loose pieces scanned
+  together: 7; a retail box or pack: 3; scan not what the name says: 5 (e.g. "Great Dinos Triceratops" is an Android
+  figure, "Avengers Thor" an empty cardboard tray). Look-alike pairs (surface distance under 4 mm, sides within
+  12 mm): game cartridge / sponge, game cartridge / hard drive, plant pot / mug, coffee can / supplement tub. All JS
+  tests and the GSO / report Python tests pass. On the published page's own data, driven through a DOM stub (no real
+  browser), the section lists exactly the 67 and three pictures (Android figure, laptop, four figures) match their
+  sprite cells. The mass and material estimates of the same 67 are separate work (`configs/objects/gso67_parts.yaml`).
 
 ### Ongoing
 
@@ -90,8 +90,8 @@ _Updated after every change or finished experiment. Last update: 2026-12-08._
 | Object-centred slots | Memory as per-object slots (position of a felt object, best confidence, lifted / rejected) instead of cells; larger change, after v22 | a decision |
 | Catalogue variant | v18 with candidates = the whole object library instead of the scene's objects | a decision |
 | Physics speed-up | Sweep-and-prune broadphase, larger timestep | a decision |
-| GSO object choice | Review the proposed one object per type (49 types, 14 picks fit our hand by size); masses must be weighed or estimated, since GSO gives none | the user's review |
-| Write back type edits | Read the user's page edits (`db_get gso_edits/current`, or their copied JSON) and apply them with `python -m tacfind.report.gso_type_edits edits.json`; rebuild the page | the user's edits |
+| GSO dataset review | Decide on the 67 objects that need attention (51 too long for the hand, loose-piece scans, packs, mislabelled scans, look-alike pairs) | the user's review |
+| GSO dataset in the simulation | Wire `tacfind/envs/gso67.yaml` into `env.objects.set` (loader, masses from `configs/objects/gso67_parts.yaml`) | a decision |
 
 ## Runs
 
