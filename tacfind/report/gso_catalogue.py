@@ -13,6 +13,7 @@ object `metadata.pbtxt` and `model.sdf`), fetched by `fetch`; and the MuJoCo por
 import json
 import re
 import sys
+import urllib.error
 import urllib.request
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from itertools import repeat
@@ -35,15 +36,21 @@ def get(url: str) -> bytes:
         try:
             with urllib.request.urlopen(url, timeout=60) as r:
                 return r.read()
-        except OSError:
-            if attempt == 2:
+        except OSError as e:
+            if attempt == 2 or getattr(e, "code", None) == 404:
                 raise
 
 
 def fetch(data: Path, workers: int = 8) -> None:
     """Write the Fuel listing (`fuel/listing.json`) and each model's metadata.pbtxt and model.sdf into `data`/fuel/."""
     out, listing, page = data / "fuel", [], 1
-    while batch := json.loads(get(f"{FUEL}?per_page=100&page={page}")):
+    while True:
+        try:
+            batch = json.loads(get(f"{FUEL}?per_page=100&page={page}"))
+        except urllib.error.HTTPError as e:  # Fuel answers 404 past the last page
+            if e.code != 404:
+                raise
+            break
         listing, page = listing + batch, page + 1
     out.mkdir(parents=True, exist_ok=True)
     (out / "listing.json").write_text(json.dumps(listing, indent=1))
