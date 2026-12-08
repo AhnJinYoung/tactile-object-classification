@@ -14,6 +14,7 @@ import json
 import re
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from itertools import repeat
@@ -55,15 +56,19 @@ def fetch(data: Path, workers: int = 8) -> None:
     out.mkdir(parents=True, exist_ok=True)
     (out / "listing.json").write_text(json.dumps(listing, indent=1))
 
-    def one(job: tuple[str, str]) -> None:
+    def one(job: tuple[str, str]) -> str | None:  # the job's error, if any
         name, file = job
         if not (path := out / name / file).is_file():
             path.parent.mkdir(exist_ok=True)
-            path.write_bytes(get(f"{FUEL}/{name}/tip/files/{file}"))
+            try:
+                path.write_bytes(get(f"{FUEL}/{urllib.parse.quote(name)}/tip/files/{file}"))
+            except OSError as e:
+                return f"{name}/{file}: {e}"
+        return None
 
     with ThreadPoolExecutor(workers) as pool:
-        list(pool.map(one, [(m["name"], f) for m in listing for f in FILES]))
-    print(f"fetched {len(listing)} models into {out}")
+        errors = [e for e in pool.map(one, [(m["name"], f) for m in listing for f in FILES]) if e]
+    print(f"fetched {len(listing)} models into {out}; {len(errors)} files failed", *errors, sep="\n")
 
 
 def parse_metadata(text: str) -> dict:
