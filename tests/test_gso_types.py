@@ -1,5 +1,6 @@
 """GSO object types (tacfind.report.gso_types): the committed types file gives every catalogue object exactly one type
-and every type one family; the dataset pick of a type follows its rule. Light: no meshes, no rendering."""
+and every type one family; the dataset pick of a type follows its rule (or the user's choice); the page's edits are
+written back into the file (tacfind.report.gso_type_edits). Light: no meshes, no rendering."""
 
 import json
 import re
@@ -8,6 +9,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from tacfind.report import gso_type_edits as gte
 from tacfind.report import gso_types as gt
 
 CATALOGUE = Path(__file__).resolve().parents[1] / "runs" / "dev" / "gso" / "gso.json"
@@ -60,3 +62,40 @@ def test_pick_prefers_fit_then_rigid_then_closed_then_typical(tmp_path):
     assert objects[5]["soft_real"] == "plush toy" and objects[4]["fits_size"] and objects[0]["family"] == "toys"
     big = [dict(o, size_mm=[200, 90, 50]) for o in objects]
     assert gt.type_section(big, LIMITS, shapes, path)["picks"]["toy"] == 0  # none fits: the most typical (medoid)
+
+
+SMALL = ("# header comment\n\nfamilies:\n  containers:\n    plant pot: {soft: false}\n  tableware:\n    plate: {soft: false}\n"
+         "\nobjects:\n  \"1_Saucer\": plate\n  Saucer_B: plate\n  Pot_A: plant pot\n  Pot_B: plant pot\n")
+
+
+def test_apply_page_edits_rewrites_the_types_file(tmp_path):
+    path = tmp_path / "t.yaml"
+    path.write_text(SMALL)
+    edits = {"kind": gte.KIND, "version": 1, "moves": {"1_Saucer": "plant saucer", "Saucer_B": "plant pot", "Pot_B": None},
+             "new_types": {"plant saucer": "containers"}, "picks": {"plant pot": "Saucer_B"}, "dropped": ["plate"]}
+    out = gte.apply_edits(edits, path)
+    assert out["moved"] == 2 and out["unplaced"] == ["Pot_B"] and out["new_types"] == ["plant saucer"]
+    labels, types = gt.load_types(path)
+    assert labels == {"1_Saucer": "plant saucer", "Saucer_B": "plant pot", "Pot_A": "plant pot", "Pot_B": "plant pot"}
+    assert types["plant saucer"] == {"family": "containers", "soft": False}
+    assert gt.load_choices(path) == ({"plant pot": "Saucer_B"}, ["plate"])
+    text = path.read_text()
+    assert text.startswith("# header comment\n") and '  "1_Saucer": plant saucer\n' in text
+    gte.apply_edits({"kind": gte.KIND, "moves": {"Saucer_B": "plate"}}, path)  # the chosen pick moved out: pick gone
+    assert gt.load_choices(path) == ({}, ["plate"])
+    objects = [{"name": n, "size_mm": [100, 60, 40], "soft": None} for n in labels]
+    section = gt.type_section(objects, LIMITS, tmp_path / "none.npz", path)
+    assert section["dropped"] == ["plate"] and section["chosen"] == []
+
+
+def test_apply_page_edits_refuses_bad_edits(tmp_path):
+    path = tmp_path / "t.yaml"
+    path.write_text(SMALL)
+    for bad in ({"moves": {}}, {"kind": gte.KIND, "moves": {"Nope": "plate"}}, {"kind": gte.KIND, "moves": {"Pot_A": "kite"}},
+                {"kind": gte.KIND, "new_types": {"kite": "toys"}, "moves": {"Pot_A": "kite"}},
+                {"kind": gte.KIND, "picks": {"plate": "Pot_A"}}):
+        with pytest.raises(ValueError):
+            gte.apply_edits(bad, path)
+    assert path.read_text() == SMALL
+    gte.apply_edits({"kind": gte.KIND, "moves": {}}, path)
+    assert path.read_text() == SMALL  # no edits: the file is unchanged byte for byte

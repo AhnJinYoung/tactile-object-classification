@@ -37,3 +37,51 @@
 .gsg-card h4, .gsg-type h4 { margin: 0 0 0.4rem; font-size: 0.95rem; }
 .gsg-card { margin-top: 0.6rem; }
 .gsg-mixed { margin: 0 0 0.4rem; font-size: 0.85rem; font-weight: 600; color: var(--warn); }
+/* Hand corrections of the types (gso_edit_ui.js): large touch targets, nothing behind hover only. */
+.gse-bar { background: var(--panel); border: 2px solid var(--accent); border-radius: 8px;
+  padding: 0.6rem 0.8rem; margin: 0.8rem 0; }
+.gse-help { margin: 0 0 0.4rem; }
+.gse-row { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin: 0.3rem 0; }
+.gse-where { color: var(--muted); }
+.gse-btn { min-height: 44px; padding: 0.4rem 0.9rem; font-size: 1rem; border: 1px solid var(--line); border-radius: 6px;
+  background: var(--panel); color: var(--fg); cursor: pointer; }
+.gse-btn.main { background: var(--accent); border-color: var(--accent); color: var(--bg); font-weight: 600; }
+.gse-btn.warn { border-color: var(--bad); color: var(--bad); }
+.gse-btn[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); font-weight: 600; }
+.gse-btn:focus-visible, .gse-check input:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.gse-msg { margin: 0.3rem 0; font-weight: 600; }
+.gse-msg:empty { display: none; }
+.gse-panel { border-top: 1px solid var(--line); padding-top: 0.5rem; margin-top: 0.4rem; max-height: 50vh; overflow: auto; }
+.gse-list li { margin: 0.2rem 0; }
+.gse-paste { width: 100%; font: 0.85rem var(--mono); }
+.gse-file { display: block; margin: 0.4rem 0; }
+.gse-ctl { display: flex; flex-wrap: wrap; gap: 0.3rem; margin-top: 0.3rem; font-size: 0.9rem; }
+.gse-ctl .gse-btn { min-height: 44px; font-size: 0.9rem; padding: 0.3rem 0.6rem; }
+.gse-check { display: inline-flex; align-items: center; gap: 0.3rem; min-height: 44px; padding: 0 0.4rem; border: 1px solid var(--line);
+  border-radius: 6px; background: var(--panel); cursor: pointer; }
+.gse-check input { width: 22px; height: 22px; }
+.gse-sel { border-color: var(--accent); }
+.gse-tag { display: inline-flex; align-items: center; padding: 0.15rem 0.5rem; border-radius: 999px; font-size: 0.8rem;
+  border: 1px solid var(--line); }
+.gse-tag.mine { background: var(--gold); border-color: var(--gold); color: var(--bg); font-weight: 600; }
+.gse-tag.pick { background: var(--accent-soft); border-color: var(--accent); font-weight: 600; }
+.gsg figure.gse-changed { outline: 3px solid var(--gold); outline-offset: 2px; border-radius: 4px; }
+.gsg figure.gse-selected { outline: 3px solid var(--accent); outline-offset: 2px; background: var(--accent-soft); border-radius: 4px; }
+.gse-typectl { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; margin-top: 0.3rem; }
+.gse-tray { border: 2px dashed var(--gold); border-radius: 8px; padding: 0.6rem 0.8rem; margin: 0.8rem 0; }
+.gse-tray h3 { margin: 0 0 0.2rem; }
+.gse-selbar { position: fixed; left: 50%; transform: translateX(-50%); bottom: max(12px, env(safe-area-inset-bottom));
+  z-index: 20; display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; justify-content: center;
+  background: var(--panel); border: 2px solid var(--accent); border-radius: 10px; padding: 0.5rem 0.8rem;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.25); width: max-content; max-width: calc(100vw - 24px); }
+.gse-overlay { position: fixed; inset: 0; z-index: 30; background: rgba(0, 0, 0, 0.45); display: flex; align-items: flex-start;
+  justify-content: center; padding: 4vh 12px; overflow: auto; }
+.gse-overlay[hidden], .gse-selbar[hidden], .gse-tray[hidden], .gse-panel[hidden] { display: none; }
+.gse-dialog { background: var(--bg); color: var(--fg); border-radius: 10px; padding: 1rem; width: min(640px, 100%); }
+.gse-dialog h3 { margin: 0 0 0.5rem; }
+.gse-dialog input[type="search"], .gse-dialog input[type="text"], .gse-dialog select { font-size: 16px; min-height: 44px; padding: 0 0.5rem; }
+.gse-dialog input[type="search"] { width: 100%; }
+.gse-types { max-height: 50vh; overflow: auto; margin: 0.5rem 0; }
+.gse-types h4 { margin: 0.6rem 0 0.3rem; text-transform: capitalize; }
+.gse-types .gse-btn { margin: 0 0.3rem 0.3rem 0; }
+.gse-new > summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; font-weight: 600; }
