@@ -18,59 +18,25 @@ _Updated after every change or finished experiment. Last update: 2026-12-08._
 
 ### Previous work done
 
-- **What:** a physics-gap study: how far the simulated objects are from real ones, and how much that matters to the
-  trained v15 and v18. Part 1, an audit (`tacfind/diagnostics/physics_audit.py`, `runs/dev/physics_gap/audit/`):
-  for each of the 56 objects, its mass, centre of mass, inertia, stiffness and friction compared with what its scan
-  and material imply. Part 2, a stress test (`tacfind/diagnostics/physics_gap.py`, results in
-  `runs/dev/physics_gap/physics_gap.md` and `.json`): v15 and v18 evaluated under 10 changed physics conditions
-  plus the nominal one. New env options for it (all off by default): `env.objects.inertia` (legacy / exact /
-  shell), `env.randomize.com_axis_shift` and `friction_per_part`. Commits 3305499, 3bef6ca, e4ac835, 6691303.
-- **Why:** before training further, find out whether the failures (objects dropped, targets touched but never
-  lifted) come from wrong object physics, and which physics the next runs should train with.
-- **Results** (measured). Audit: the simulation uses MuJoCo's `legacy` mesh inertia, which puts the centre of mass of
-  non-convex scans in the wrong place: 17 of the 56 objects are off by more than 4 mm (spatula 47 mm, hammer
-  39 mm, spoon 36 mm). Four catalogue masses contradict their scans: a_marbles 0.001 kg (the scan is a pile of
-  marbles; proposed 0.18 kg), c_toy_airplane and d_toy_airplane 0.114 kg (the whole set's mass; proposed 0.02 and
-  0.019 kg), a_lego_duplo 0.0372 kg (the bag's; proposed 0.017 kg; c_lego_duplo is the same brick).
-
-  Stress test: mean action, seed 0, CPU MuJoCo, 128 worlds x 8 episodes = 1,024 episodes with the target on the
-  table (and 1,024 without) per model, split and condition. Success rate (training / zero-shot objects); * and **
-  = different from nominal with p < 0.05 / p < 0.001 (two-proportion z-test; with this many comparisons read * as a
-  hint, ** as a finding). A centre-of-mass move is along the object's longest axis, with a random
-  sign:
-
-  | condition | v15 | v18 |
-  |---|---|---|
-  | nominal (as trained) | 0.66 / 0.52 | 0.67 / 0.61 |
-  | exact inertia (the correct solid) | 0.67 / 0.54 | 0.71 / 0.58 |
-  | thin-shell inertia (hollow) | 0.67 / 0.55 | 0.69 / 0.61 |
-  | friction x0.5 | 0.59** / 0.47* | 0.62* / 0.52** |
-  | friction per hull, x0.5-1.5 | 0.67 / 0.52 | 0.67 / 0.60 |
-  | mass x0.5 | 0.66 / 0.53 | 0.65 / 0.58 |
-  | mass x2 | 0.61* / 0.53 | 0.67 / 0.60 |
-  | centre of mass moved 10 % of the length | 0.68 / 0.54 | 0.66 / 0.61 |
-  | centre of mass moved 20 % | 0.65 / 0.52 | 0.64 / 0.57 |
-  | centre of mass moved 30 % | 0.63 / 0.49 | 0.61* / 0.53** |
-  | mix (CoM 15 %, mass x0.7-1.4, friction per hull x0.6-1.4) | 0.67 / 0.56 | 0.66 / 0.60 |
-
-  What fails under each condition: with friction x0.5 the hand touches the target but does not lift it more often
-  (class B, training objects: v15 0.06 -> 0.11**); with mass x2 the target is lifted and then let go about twice as
-  often (class C, v15 0.05 -> 0.11**, v18 0.05 -> 0.09**; target carries released in the air v15 0.065 -> 0.122**,
-  v18 0.058 -> 0.110**). The exact inertia costs nothing measurable: no success difference beyond the noise, and per
-  object (the 17 objects with the largest centre-of-mass error, both models pooled) only two single counts move at
-  p < 0.05 (e_cups touched -> lifted 436/542 -> 388/521; spatula carries released in the air 32/110 -> 57/137).
-  The thin-shell inertia and a 10 % centre-of-mass move change nothing either (one hint for the shell: zero-shot
-  target carries released in the air, v15 0.21 -> 0.16*). Perception hardly changes: the matcher's
-  target-vs-distractor AUROC 1 s into a carry stays at 0.87-0.91 on training objects and 0.82-0.86 on zero-shot
-  objects (both models, every condition), and its mean confidence 1 s into a target carry leaves the nominal 95 %
-  interval only once (v15, mass x2, training objects: 0.47 -> 0.42).
-  Limits: a reduced protocol (1,024 episodes per condition and split, scenes not paired across conditions, so
-  differences under about 4 points are within the noise); contact stiffness was not tested; the stress-test clips
-  were not watched.
-
-  Interpretation (not measured): the policies are sensitive to slippery and heavy objects and to an off-centre
-  centre of mass, not to the inertia model. Training under wider friction, mass and centre-of-mass ranges should help
-  more than switching the inertia, but the exact inertia is the correct solid and is free, so the next runs use it.
+- **What:** a Google Scanned Objects (GSO) section in the report's Objects tab: every GSO model in one table with
+  its picture (three-quarter view; click for side view and the view next to the hand, in the YCB gallery's style)
+  and its physical facts, with search, category filter, a "fits our hand" toggle and sortable columns. Code:
+  `tacfind/report/gso_catalogue.py` (fetches the official metadata from Gazebo Fuel, owner GoogleResearch, and
+  measures the meshes of the MuJoCo port kevinzakka/mujoco_scanned_objects), `gso_render.py` (pictures),
+  `gso_section.py` (sprite sheets for the page), `docs/report/src/gso.js` / `gso.css`. The dataset, metadata and
+  renders stay on the server; `runs/dev/gso/` holds the catalogue JSON and pictures for the page. The physics-gap
+  study before this is recorded in the README of commit 8b6ec41.
+- **Why:** the user wants to judge GSO as a replacement for our 56 YCB objects before choosing objects.
+- **Results** (measured). 1,033 models in the official release, 1,030 in the MuJoCo port (all rendered, none
+  failed). What the dataset gives: description (all), brand (1,023), product codes (sku 1,019, gtin 826,
+  mpn 566), category (817; 216 have none): Shoe 254, Consumer Goods 248, Toys 150, Bottles and Cans and Cups 53,
+  Bag 28, Media Cases 21, Action Figures 17, Board Games 17, Legos 10, a few others. Not given for any object:
+  mass, centre of mass, inertia (no `model.sdf` has an inertial block; the MuJoCo port sets none either),
+  friction, material. Measured by us: size (bounding box, file frame), volume, faces; 950 of 1,030 meshes are
+  closed; 1,027 have 32 V-HACD collision pieces, 3 have 1. Sizes: longest side 31-501 mm (median 239 mm).
+  Against our hand's size and mass guide (`ycb.LIMITS`): 85 fit by size (mass unknown), 945 do not (942 too long,
+  29 too thin, 287 soft in reality by our reading of the category: shoes, bags, plush toys, hats). Odd entries:
+  `Granimals_20_Wooden_ABC_Blocks_Wagon` is a single 31 mm block, not a wagon.
 
 ### Ongoing
 
@@ -121,6 +87,7 @@ _Updated after every change or finished experiment. Last update: 2026-12-08._
 | Object-centred slots | Memory as per-object slots (position of a felt object, best confidence, lifted / rejected) instead of cells; larger change, after v22 | a decision |
 | Catalogue variant | v18 with candidates = the whole object library instead of the scene's objects | a decision |
 | Physics speed-up | Sweep-and-prune broadphase, larger timestep | a decision |
+| GSO object choice | Pick candidates from the GSO table (85 fit by size); masses must be weighed or estimated, since GSO gives none | the user's choice |
 
 ## Runs
 
