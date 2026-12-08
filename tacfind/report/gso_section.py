@@ -1,0 +1,54 @@
+"""Google Scanned Objects section of the Objects tab: reads the catalogue (`tacfind.report.gso_catalogue`) and the
+renders (`tacfind.report.gso_render`) brought back into `runs/dev/gso/`, and packs the pictures into a few sprite
+sheets per view (`CHUNK` objects each: the published artifact holds at most 512 files). `tacfind.report.page`
+inlines the result; `docs/report/src/gso.js` draws the table.
+"""
+
+import json
+from pathlib import Path
+
+from tacfind.report.sprites import sheet
+
+FOLDER = "gso"                     # runs/dev/gso/ (cache) and the published folder of the sprites
+VIEWS = ("threequarter", "side", "hand")
+CHUNK, COLS = 200, 10              # objects per sprite sheet, cells per sheet row
+QUALITY = {"threequarter": 55, "side": 50, "hand": 50}  # WebP quality per view (size budget of the page)
+KEEP = ("name", "description", "category", "brand", "mass_g", "in_port", "size_mm", "volume_cm3", "faces",
+        "watertight", "collision_pieces", "density_g_cm3", "soft", "fits", "fit_reasons", "sdf_inertial")
+
+
+def gso_section(cache: Path) -> dict | None:
+    """The page data of the GSO section; None when `cache`/gso.json is missing.
+
+    Returns:
+        {sources, limits, soft_categories, annotation_keys: {key: objects with it}, chunk, views,
+        sprites: {view: [{src, cols, rows, w, h}, ...] one per `CHUNK` objects}, objects: [catalogue row (`KEEP`
+        fields) + image (index into every view's sprite cells, sheet = image // chunk) or null]}.
+    """
+    if not (cache / "gso.json").is_file():
+        return None
+    cat = json.loads((cache / "gso.json").read_text())
+    rendered = [o["name"] for o in cat["objects"]
+                if all((cache / f"{o['name']}_{v}.webp").is_file() for v in VIEWS)]
+    index = {n: i for i, n in enumerate(rendered)}
+    keys: dict[str, int] = {}
+    for o in cat["objects"]:
+        for k in o.get("annotation_keys", []):
+            keys[k] = keys.get(k, 0) + 1
+    sprites = {}
+    for v in VIEWS:
+        sprites[v] = []
+        for k in range(0, len(rendered), CHUNK):
+            files = [cache / f"{n}_{v}.webp" for n in rendered[k:k + CHUNK]]
+            name = f"{v}_{k // CHUNK}.webp"
+            grid = sheet(files, cache / "sprites" / name, QUALITY[v], COLS)
+            sprites[v].append({"src": f"{FOLDER}/{name}", **grid})
+    objects = [{**{k: o.get(k) for k in KEEP}, "image": index.get(o["name"])} for o in cat["objects"]]
+    return {**{k: cat[k] for k in ("sources", "limits", "soft_categories")}, "annotation_keys": keys,
+            "chunk": CHUNK, "views": list(VIEWS), "sprites": sprites, "objects": objects}
+
+
+def gso_files(section: dict | None, cache: Path) -> dict[str, Path]:
+    """{published path: sprite file} of the section."""
+    return {sp["src"]: cache / "sprites" / Path(sp["src"]).name
+            for sheets in (section or {}).get("sprites", {}).values() for sp in sheets}

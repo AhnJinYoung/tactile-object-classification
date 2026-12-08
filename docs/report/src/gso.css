@@ -1,0 +1,32 @@
+/* Google Scanned Objects table of the Objects tab (gso.js): sticky header inside its own scroll box, big pictures,
+   n/a greyed, the larger views in a dialog. */
+.gso-jump { margin: 0 0 0.6rem; }
+.linkish { border: 0; background: none; padding: 0; color: var(--accent); text-decoration: underline; cursor: pointer; }
+.gso-bar input[type="search"] { min-width: 16rem; padding: 0.25rem 0.5rem; }
+.gso-bar label { display: inline-flex; gap: 0.3rem; align-items: center; }
+.gso-scroll { max-height: 85vh; overflow: auto; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); }
+.gso-table { width: max-content; min-width: 100%; }
+.gso-table thead th { position: sticky; top: 0; z-index: 1; background: var(--panel); box-shadow: 0 1px 0 var(--line);
+  vertical-align: bottom; }
+.gso-table td { font-size: 0.85rem; max-width: 16rem; }
+.gso-table td small { display: block; color: var(--muted); font-size: 0.75rem; }
+.gso-table td.na { color: var(--muted); opacity: 0.6; }
+.gso-table td.c-name { font-weight: 600; min-width: 11rem; }
+.gso-table td.c-size, .gso-table td.c-volume, .gso-table td.c-faces, .gso-table td.c-pieces { white-space: nowrap; }
+.gso-table td.fit-yes { color: var(--good); font-weight: 600; }
+.gso-table td.fit-size-only { color: var(--warn); }
+.gso-sort { border: 0; background: none; padding: 0; text-align: left; font: inherit; color: inherit; text-transform: inherit;
+  letter-spacing: inherit; }
+.gso-sort small { display: block; text-transform: none; letter-spacing: 0; font-weight: 400; }
+th[aria-sort="ascending"] .gso-sort::after { content: " ▲"; }
+th[aria-sort="descending"] .gso-sort::after { content: " ▼"; }
+.gso-pic { width: 200px; }
+.gso-img { display: block; width: 200px; aspect-ratio: 4 / 3; padding: 0; border: 1px solid var(--line); border-radius: 4px;
+  background-color: var(--bg); cursor: zoom-in; }
+.gso-img:disabled { cursor: default; color: var(--muted); font-size: 0.75rem; }
+.gso-dialog { max-width: min(1100px, 96vw); border: 1px solid var(--line); border-radius: 8px; background: var(--panel);
+  color: var(--fg); padding: 1rem; }
+.gso-dialog::backdrop { background: rgb(0 0 0 / 0.5); }
+.gso-views { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 0.8rem; }
+.gso-views figure { margin: 0; }
+.gso-big { display: block; width: 100%; border-radius: 4px; border: 1px solid var(--line); }

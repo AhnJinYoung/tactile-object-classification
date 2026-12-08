@@ -9,6 +9,7 @@ from datetime import date
 from pathlib import Path
 
 from tacfind.report.configs import CONFIGS, REPO, config_sources
+from tacfind.report.gso_section import FOLDER as GSO, gso_files, gso_section
 from tacfind.report.runs import collect_runs, load_notes, planned
 from tacfind.report.specs import load_specs
 from tacfind.report.sprites import sheet
@@ -16,9 +17,9 @@ from tacfind.report.versions import VERSIONS, collect_versions
 
 SRC = REPO / "docs" / "report" / "src"
 SCRIPTS = ("symbols.js", "compose.js", "charts.js", "diagram.js", "scene.js", "results.js", "arch.js", "selection.js",
-           "gallery.js", "showcase.js", "evaluation.js", "failures.js", "perception.js", "tracedraw.js", "trace.js",
-           "probe.js", "confuse.js", "reports.js", "app.js")  # load order
-STYLES = ("style.css", "failures.css")
+           "gallery.js", "gso.js", "showcase.js", "evaluation.js", "failures.js", "perception.js", "tracedraw.js",
+           "trace.js", "probe.js", "confuse.js", "reports.js", "app.js")  # load order
+STYLES = ("style.css", "failures.css", "gso.css")
 ROBOT_FRAME = "table_sanity_150.png"  # a rendered frame of our scene: arm, hand and objects on the table
 ENV_VIDEO = "table_sanity.mp4"  # scripted explorer, no learning (environment check)
 YCB_FILE = REPO / "tacfind" / "envs" / "ycb.py"
@@ -37,7 +38,7 @@ def page_data(runs_dir: Path, notes_path: Path, configs: Path = CONFIGS) -> dict
         "generated": date.today().isoformat(),
         "runs": runs, "planned": planned(sources, runs, notes), "config": sources, "specs": load_specs(),
         "envCheck": {"video": f"videos/dev/{ENV_VIDEO}"} if (dev / ENV_VIDEO).is_file() else None,
-        "ycb": ycb_objects(), "gallery": object_gallery(dev / GALLERY),
+        "ycb": ycb_objects(), "gallery": object_gallery(dev / GALLERY), "gso": gso_section(dev / GSO),
         "robotImage": f"images/{frame.name}" if frame else None,
     }
 
@@ -95,7 +96,7 @@ def side_files(data: dict, runs_dir: Path) -> dict[str, Path]:
         out[data["robotImage"]] = dev / Path(data["robotImage"]).name
     for view, sp in (data["gallery"] or {}).get("sprites", {}).items():
         out[sp["src"]] = dev / GALLERY / "sprites" / f"{view}.webp"
-    return out
+    return out | gso_files(data.get("gso"), dev / GSO)
 
 
 def render_html(data: dict, src: Path = SRC) -> str:
@@ -125,7 +126,7 @@ def build(runs_dir: Path, out_dir: Path, notes_path: Path, configs: Path = CONFI
         raise SystemExit(f"report build refused: {len(side) + 1} files (page + side files) is more than {max_files}; "
                          "the published artifact holds at most 512. Use fewer side files (e.g. sprites, fewer clips).")
     out_dir.mkdir(parents=True, exist_ok=True)
-    for folder in ("videos", "images", GALLERY, "reports"):
+    for folder in ("videos", "images", GALLERY, GSO, "reports"):
         if (out_dir / folder).is_dir():
             shutil.rmtree(out_dir / folder)
     copied = {}
