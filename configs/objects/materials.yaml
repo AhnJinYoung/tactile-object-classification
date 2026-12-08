@@ -1,0 +1,51 @@
+# Material table of the GSO object assets (tacfind/assets/). NOMINAL ENGINEERING VALUES, NOT MEASUREMENTS of our
+# objects: every object's physical values are estimated from the material we assign to it from its pictures and
+# name (configs/objects/gso67_parts.yaml). Each number has a randomisation range [low, high] for training.
+#
+# Columns per material:
+#   density   kg/m^3 of the material itself (a hollow part keeps its mass in a wall of `wall` m, see tacfind/assets/mass.py)
+#   friction  sliding coefficient against a rubber-like (silicone elastomer) fingertip, dry
+#   stiffness Young's modulus, Pa, order of magnitude (for structures - box face, fabric layer, plush - the stiffness
+#             a fingertip feels, marked "effective")
+#   wall      m, wall thickness used when a part of this material is hollow / thin-walled
+#   rigidity  NOT listed: computed from stiffness by `rigidity` below, so it cannot disagree with it
+#
+# Sources (typical values; elastomer friction depends strongly on load, roughness, cleanliness and humidity):
+#   [D] densities: Engineering ToolBox "Densities of solids" / "Wood species densities"; MatWeb typical values
+#   [E] Young's moduli: Engineering ToolBox "Young's modulus of common materials"; Ashby, Materials Selection in
+#       Mechanical Design (property charts); foams: Gibson & Ashby, Cellular Solids
+#   [F] friction: Engineering ToolBox "Friction and friction coefficients" (rubber on dry surfaces about 0.5-1.0);
+#       fingertip tribology review: Derler & Gerhardt 2012, Tribology of skin (finger on materials 0.2-1.5 dry)
+#   [G] our engineering guess for a structure or a soft layer (no table value exists); widest ranges
+
+rigidity:                      # r = clip((log10 E - log10 soft) / (log10 rigid - log10 soft), 0, 1): monotone in E
+  soft: 1.0e+3                 # Pa: r = 0 (as soft as a loose plush toy)
+  rigid: 2.0e+11               # Pa: r = 1 (steel)
+
+softness:                      # PROPOSED map rigidity -> MuJoCo contact softness, to be validated by a squeeze test
+  # Geometric interpolation in r between a rigid and a soft end: x(r) = x_soft^(1-r) * x_rigid^r.
+  # solref = (timeconst, 1); solimp = (0.9, 0.95, width, 0.5, 2). MuJoCo's contact stiffness also scales with the
+  # bodies' mass, so one timeconst is not one N/m: the map orders objects by softness, it does not set their stiffness.
+  timeconst: {rigid: 0.004, soft: 0.04}   # s; rigid end = the scene's `contact_stiff.rigid` (2 x the 2 ms step)
+  width: {rigid: 0.001, soft: 0.01}       # m; solimp width: how far a contact can sink before full stiffness
+  patch: {rigid: 0.002, soft: 0.010}      # m; contact patch radius: torsional = mu * patch, rolling = mu * patch / 10
+
+materials:
+  steel:          {density: [7850, 7750, 8050], friction: [0.6, 0.4, 0.8], stiffness: [2.0e+11, 1.9e+11, 2.1e+11], wall: 0.001, source: "D E F"}
+  aluminium:      {density: [2700, 2650, 2800], friction: [0.6, 0.4, 0.8], stiffness: [6.9e+10, 6.8e+10, 7.2e+10], wall: 0.0015, source: "D E F"}
+  brass:          {density: [8500, 8400, 8730], friction: [0.6, 0.4, 0.8], stiffness: [1.0e+11, 9.7e+10, 1.25e+11], wall: 0.002, source: "D E F"}
+  hard plastic:   {density: [1050, 900, 1400], friction: [0.5, 0.3, 0.7], stiffness: [2.0e+9, 1.0e+9, 3.0e+9], wall: 0.002, source: "D E F; ABS, PP, PS, rigid PVC"}
+  fibreglass:     {density: [1900, 1700, 2000], friction: [0.5, 0.3, 0.7], stiffness: [2.5e+10, 1.5e+10, 4.0e+10], wall: 0.003, source: "D E F; glass-fibre composite"}
+  soft plastic / rubber: {density: [1150, 900, 1500], friction: [0.9, 0.6, 1.2], stiffness: [5.0e+6, 1.0e+6, 5.0e+7], wall: 0.002, source: "D E F; natural / synthetic rubber, soft PVC"}
+  silicone:       {density: [1150, 1100, 1250], friction: [0.9, 0.6, 1.2], stiffness: [2.0e+6, 5.0e+5, 5.0e+6], wall: 0.002, source: "D E F"}
+  wood:           {density: [650, 450, 800], friction: [0.5, 0.3, 0.7], stiffness: [1.0e+10, 6.0e+9, 1.4e+10], wall: 0.005, source: "D E F; along the grain"}
+  wicker:         {density: [500, 300, 700], friction: [0.6, 0.4, 0.8], stiffness: [1.0e+8, 2.0e+7, 5.0e+8], wall: 0.006, source: "G; woven fibre wall, effective"}
+  glass:          {density: [2500, 2400, 2600], friction: [0.6, 0.4, 0.9], stiffness: [7.0e+10, 5.0e+10, 9.0e+10], wall: 0.004, source: "D E F"}
+  ceramic:        {density: [2300, 2000, 2500], friction: [0.5, 0.3, 0.7], stiffness: [7.0e+10, 5.0e+10, 1.0e+11], wall: 0.005, source: "D E F; glazed porcelain / stoneware"}
+  cardboard box: {density: [700, 600, 800], friction: [0.5, 0.4, 0.7], stiffness: [2.0e+7, 5.0e+6, 1.0e+8], wall: 0.002, source: "D F G; effective stiffness of a box face under a fingertip (the board itself is ~3 GPa in plane)"}
+  paper:          {density: [800, 600, 1000], friction: [0.5, 0.4, 0.7], stiffness: [3.0e+8, 5.0e+7, 3.0e+9], wall: 0.001, source: "D F G; a stack pressed through its thickness, effective"}
+  fabric / textile: {density: [300, 150, 600], friction: [0.7, 0.5, 1.0], stiffness: [1.0e+5, 2.0e+4, 5.0e+5], wall: 0.002, source: "F G; bulk density and stiffness of a folded / padded layer, effective"}
+  foam / sponge:  {density: [40, 20, 100], friction: [0.8, 0.6, 1.1], stiffness: [2.0e+4, 1.0e+4, 3.0e+5], wall: 0.01, source: "D E F; polyurethane / cellulose foam (Gibson & Ashby)"}
+  leather:        {density: [860, 800, 950], friction: [0.6, 0.4, 0.8], stiffness: [5.0e+7, 1.0e+7, 2.0e+8], wall: 0.002, source: "D E F"}
+  plush:          {density: [50, 20, 100], friction: [0.8, 0.6, 1.0], stiffness: [5.0e+3, 1.0e+3, 3.0e+4], wall: 0.02, source: "G; stuffed toy, effective"}
+  food (wrapped bar): {density: [1100, 900, 1300], friction: [0.5, 0.3, 0.7], stiffness: [5.0e+7, 1.0e+7, 2.0e+8], wall: 0.005, source: "G; candy bar in a plastic wrapper, effective"}

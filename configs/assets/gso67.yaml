@@ -1,0 +1,23 @@
+# Asset build of the 67 GSO dataset objects (tacfind/assets/build.py): point clouds with per-point physical values,
+# mass properties and a MuJoCo model per object. Not a training config.
+#   python -m tacfind.assets.build <data dir> <out dir> [key=value ...]
+labels: configs/objects/gso67_parts.yaml      # parts, materials, split rules and mass estimates per object
+materials: configs/objects/materials.yaml
+points: 4096                  # surface points per cloud
+subset: 512                   # farthest-point subset (indices stored with the cloud)
+seed: 0
+voxels: 200000                # grid cells over the bounding box for mass / CoM / inertia (edge >= 0.5 mm)
+model_mass_spread: 0.25       # +- added to the density range of a material-model mass (wall and volume uncertainty)
+coacd:
+  thresholds: [0.05, 0.03, 0.02]   # concavity bounds tried in order until the felt surface is within target_mm
+  max_hulls: 64               # cap of pieces per object (MuJoCo collision cost grows with the piece count)
+  target_mm: 2.0              # mean felt-vs-scan Chamfer distance aimed at
+felt_points: 20000            # samples of the pieces' union surface for that distance
+rest:
+  seconds: 2.0
+  drop: 0.002                 # m, lowest collision vertex above the plane at the start
+  max_speed: 0.01             # m/s at the end
+  max_spin: 0.2               # rad/s at the end
+  max_penetration_mm: 2.0     # rigid contacts; with the material softness the limit adds the softest solimp width
+  max_sink_mm: 2.0            # final lowest collision vertex below the plane (rigid; material: + softest width)
+workers: 8                    # processes (2 threads each)

@@ -1,0 +1,258 @@
+# Parts, materials, split rules and mass estimates of the 67 GSO dataset objects (tacfind/assets/build.py).
+# PROVENANCE: parts and materials assigned by an AI model (Claude) from each object's pictures (three rendered views)
+# and its name / brand / description on 2026-12-08, reviewed only by rendering the part-coloured point clouds. NOT
+# dataset metadata: Google Scanned Objects gives no mass, material, friction or stiffness. Values come from the
+# material table (configs/objects/materials.yaml).
+#
+# Per object:
+#   parts: {name: {material, hollow}}  first part = default; hollow: mass in a thin wall (material `wall`), not solid
+#   rule:  regions, first match wins (tacfind/assets/parts.py): x / y / z: [lo, hi] fractions of the object's extent
+#          along that mesh axis (z up, scan pose), rgb + tol (0-255), luma [lo, hi]
+#   mass:  {g, range: [lo, hi], how} when known or estimable from the product; else material x volume
+#   soft:  true when the object is soft or deformable in reality (the simulation keeps every object rigid)
+#   note / doubt: what the picture showed; why a split or a value is uncertain
+
+objects:
+  Black_Decker_CM2035B_12Cup_Thermal_Coffeemaker:
+    parts: {housing: {material: hard plastic, hollow: true}, carafe: {material: steel, hollow: true}}
+    rule: [{part: carafe, luma: [120, 255], z: [0.0, 0.75]}]
+    mass: {g: 2300, range: [1800, 2800], how: "product class: 12-cup coffeemaker with steel thermal carafe, ~2-2.7 kg"}
+    doubt: "carafe found by its brighter colour; dark carafe parts stay housing"
+  PINEAPPLE_MARACA_6_PCSSET:
+    parts: {shell: {material: hard plastic, hollow: true}}
+    mass: {g: 35, range: [20, 60], how: "one hollow plastic maraca with beads (product class)"}
+  Digital_Camo_Double_Decker_Lunch_Bag:
+    parts: {bag: {material: fabric / textile, hollow: true}}
+    mass: {g: 350, range: [200, 500], how: "insulated lunch bag, empty (product class)"}
+    soft: true
+  Threshold_Basket_Natural_Finish_Fabric_Liner_Small:
+    parts: {weave: {material: wicker, hollow: true}, liner: {material: fabric / textile, hollow: true}}
+    rule: [{part: liner, luma: [175, 255]}]
+    mass: {g: 450, range: [300, 700], how: "small woven storage basket with liner (product class)"}
+    doubt: "liner found by its white colour; light weave strands may join it"
+  Canon_Pixma_Ink_Cartridge_8_Green:
+    parts: {pack: {material: cardboard box, hollow: true}}
+    mass: {g: 40, range: [25, 60], how: "ink cartridge in a blister card (product class)"}
+    note: "blister card with a plastic bubble; modelled as one card part"
+  Eat_to_Live_The_Amazing_NutrientRich_Program_for_Fast_and_Sustained_Weight_Loss_Revised_Edition_Book:
+    parts: {book: {material: paper}}
+    mass: {g: 450, range: [350, 600], how: "paperback of about 400 pages (product class)"}
+  Hyaluronic_Acid:
+    parts: {bottle: {material: hard plastic, hollow: false}}
+    mass: {g: 75, range: [55, 100], how: "HDPE supplement bottle with 60 capsules (product class)"}
+    note: "contents spread through the volume (not hollow)"
+  45oz_RAMEKIN_ASST_DEEP_COLORS:
+    parts: {ramekin: {material: ceramic, hollow: true}}
+  Philips_EcoVantage_43_W_Light_Bulbs_Natural_Light_2_pack:
+    parts: {box: {material: cardboard box, hollow: true}}
+    mass: {g: 120, range: [90, 160], how: "box with two halogen bulbs (product class)"}
+  Android_Lego:
+    parts: {bricks: {material: hard plastic, hollow: true}}
+    note: "built of hollow ABS bricks"
+  GoPro_HERO3_Composite_Cable:
+    parts: {cable: {material: soft plastic / rubber}}
+    mass: {g: 30, range: [20, 45], how: "short AV cable with plugs (product class)"}
+  Don_Franciscos_Gourmet_Coffee_Medium_Decaf_100_Colombian_12_oz_340_g:
+    parts: {can: {material: steel, hollow: false}, lid: {material: hard plastic, hollow: true}}
+    rule: [{part: lid, z: [0.93, 1.0]}]
+    mass: {g: 430, range: [400, 470], how: "name: 340 g of coffee + ~90 g steel can and lid"}
+    note: "can filled with coffee: mass spread through the volume"
+  Tag_Dishtowel_Green:
+    parts: {towel: {material: fabric / textile}}
+    mass: {g: 70, range: [40, 110], how: "folded cotton dish towel (product class)"}
+    soft: true
+  Razer_Taipan_Black_Ambidextrous_Gaming_Mouse:
+    parts: {mouse: {material: hard plastic, hollow: true}}
+    mass: {g: 125, range: [100, 150], how: "product: 95 g mouse + ~30 g cable"}
+    doubt: "cable not split (same black colour as the mouse)"
+  Snack_Catcher_Snack_Dispenser:
+    parts: {cup: {material: hard plastic, hollow: true}, flaps: {material: silicone, hollow: true}}
+    rule: [{part: flaps, z: [0.80, 1.0], rgb: [40, 110, 200], tol: 90}]
+    mass: {g: 90, range: [70, 120], how: "PP cup with silicone lid (product class)"}
+  Nikon_1_AW1_w11275mm_Lens_Silver:
+    parts: {barrel: {material: aluminium, hollow: true}, cap: {material: hard plastic, hollow: true}}
+    rule: [{part: cap, z: [0.86, 1.0]}]
+    mass: {g: 182, range: [160, 210], how: "product: 1 Nikkor AW 11-27.5 mm lens 182 g"}
+  Cole_Hardware_Butter_Dish_Square_Red:
+    parts: {dish: {material: ceramic, hollow: true}}
+  Beetle_Adventure_Racing_Nintendo_64:
+    parts: {cartridge: {material: hard plastic, hollow: true}}
+    mass: {g: 55, range: [45, 70], how: "N64 game cartridge (product class)"}
+  DPC_Thinsulate_Isolate_Gloves_Brown:
+    parts: {gloves: {material: fabric / textile}}
+    mass: {g: 110, range: [70, 160], how: "pair of knit gloves (product class)"}
+    soft: true
+  Remington_1_12_inch_Hair_Straightener:
+    parts: {body: {material: hard plastic, hollow: true}}
+    mass: {g: 330, range: [250, 420], how: "hair straightener with cord (product class)"}
+    doubt: "cord not split from the body"
+  Retail_Leadership_Summit_tQFCizMt6g0:
+    parts: {hat: {material: fabric / textile, hollow: true}}
+    mass: {g: 120, range: [80, 180], how: "felt fedora (product class)"}
+    soft: true
+    note: "a fedora hat (the name does not say so)"
+  Razer_Kraken_Pro_headset_Full_size_Black:
+    parts: {headset: {material: hard plastic, hollow: true}}
+    mass: {g: 300, range: [250, 350], how: "product class: full-size wired headset ~0.3 kg"}
+    doubt: "ear cushions (foam and leatherette) not split: same black colour"
+  Poppin_File_Sorter_Blue:
+    parts: {sorter: {material: steel, hollow: true}}
+    mass: {g: 900, range: [600, 1300], how: "powder-coated steel desk sorter (product class)"}
+  Xyli_Pure_Xylitol:
+    parts: {jar: {material: hard plastic, hollow: false}}
+    mass: {g: 500, range: [440, 560], how: "product: 1 lb (454 g) of xylitol + plastic jar"}
+    note: "jar filled with powder: mass spread through the volume"
+  Threshold_Porcelain_Pitcher_White:
+    parts: {pitcher: {material: ceramic, hollow: true}}
+  Kanex_MultiSync_Wireless_Keyboard:
+    parts: {keyboard: {material: hard plastic, hollow: true}}
+    mass: {g: 420, range: [330, 520], how: "full-size wireless keyboard with batteries (product class)"}
+  Mario_Party_9_Wii_Game:
+    parts: {case: {material: hard plastic, hollow: true}}
+    mass: {g: 105, range: [90, 130], how: "DVD-style game case with disc and booklet (product class)"}
+  Room_Essentials_Mug_White_Yellow:
+    parts: {mug: {material: ceramic, hollow: true}}
+  Neat_Solutions_Character_Bib_2_pack:
+    parts: {bib: {material: soft plastic / rubber, hollow: true}}
+    mass: {g: 110, range: [60, 160], how: "two plastic bibs with crumb pockets (product class)"}
+    doubt: "material unsure from the picture (looks like a rigid plastic tray); soft PVC assumed"
+  Kong_Puppy_Teething_Rubber_Small_Pink:
+    parts: {toy: {material: soft plastic / rubber, hollow: true}}
+    mass: {g: 60, range: [40, 80], how: "small Kong puppy toy (product class)"}
+  Nestle_Candy_19_oz_Butterfinger_Singles_116567:
+    parts: {bar: {material: food (wrapped bar)}}
+    mass: {g: 55, range: [53, 57], how: "name: 1.9 oz (54 g) bar + wrapper"}
+  Chefmate_8_Frypan:
+    parts: {pan: {material: aluminium, hollow: true}, handle: {material: hard plastic, hollow: false}}
+    rule: [{part: handle, x: [0.60, 1.0]}]
+    mass: {g: 550, range: [400, 700], how: "8 inch aluminium frypan (product class)"}
+  Horse_Dreams_Pencil_Case:
+    parts: {case: {material: fabric / textile, hollow: true}}
+    mass: {g: 70, range: [40, 110], how: "fabric pencil case, empty (product class)"}
+    soft: true
+  Pennington_Electric_Pot_Cabana_4:
+    parts: {pot: {material: hard plastic, hollow: true}}
+  Ecoforms_Quadra_Saucer_SQ1_Avocado:
+    parts: {saucer: {material: hard plastic, hollow: true}}
+    note: "plant-fibre composite; modelled as hard plastic"
+  Fisher_price_Classic_Toys_Buzzy_Bee:
+    parts: {body: {material: wood}, wheels: {material: hard plastic, hollow: true}}
+    rule: [{part: wheels, rgb: [40, 90, 170], tol: 80}]
+    mass: {g: 250, range: [180, 330], how: "wooden pull toy (product class)"}
+  Melissa_Doug_Chunky_Puzzle_Vehicles:
+    parts: {puzzle: {material: wood}}
+  Reebok_SMOOTHFLEX_CUSHRUN_20:
+    parts: {upper: {material: fabric / textile, hollow: true}, sole: {material: soft plastic / rubber}}
+    rule: [{part: sole, z: [0.0, 0.22]}]
+    mass: {g: 280, range: [230, 340], how: "one running shoe (product class)"}
+    soft: true
+  Big_O_Sponges_Assorted_Cellulose_12_pack:
+    parts: {sponge: {material: foam / sponge}}
+    mass: {g: 15, range: [8, 25], how: "one dry cellulose sponge (product class)"}
+    soft: true
+  Ortho_Forward_Facing:
+    parts: {plush: {material: plush}}
+    mass: {g: 250, range: [150, 400], how: "sitting plush giraffe (product class)"}
+    soft: true
+  Shurtape_Tape_Purple_CP28:
+    parts: {tape: {material: paper}}
+    note: "roll of paper masking tape on a card core (solid annulus)"
+  Craftsman_Grip_Screwdriver_Phillips_Cushion:
+    parts: {shaft: {material: steel}, handle: {material: soft plastic / rubber}}
+    rule: [{part: handle, x: [0.58, 1.0]}]
+    mass: {g: 110, range: [80, 150], how: "8 inch screwdriver (product class)"}
+    note: "cushion grip handle over a hard core; rubber assumed for the touched surface"
+  Schleich_Bald_Eagle:
+    parts: {figure: {material: hard plastic}}
+    mass: {g: 60, range: [40, 90], how: "Schleich PVC figure (product class)"}
+  3D_Dollhouse_Swing:
+    parts: {chair: {material: wood}}
+  RESCUE_CREW:
+    parts: {figures: {material: wood}}
+    note: "four separate figures, simulated as one rigid body"
+  BABY_CAR:
+    parts: {body: {material: soft plastic / rubber, hollow: true}, wheels: {material: hard plastic, hollow: true}}
+    rule: [{part: wheels, luma: [170, 255], rgb: [215, 215, 215], tol: 70}]
+    mass: {g: 110, range: [70, 160], how: "baby toy car with a flexible body (product description)"}
+  Avengers_Thor_PLlrpYniaeB:
+    parts: {box: {material: cardboard box, hollow: true}}
+    note: "an open cardboard tray (the name is the print)"
+  Marc_Anthony_Skip_Professional_Oil_of_Morocco_Conditioner_with_Argan_Oil:
+    parts: {tube: {material: soft plastic / rubber, hollow: false}}
+    mass: {g: 280, range: [250, 310], how: "product: 8.4 fl oz (250 ml) conditioner in a squeeze tube"}
+    note: "filled tube: mass spread through the volume"
+  Cole_Hardware_Mini_Honey_Dipper:
+    parts: {dipper: {material: wood}}
+  BlackBlack_Nintendo_3DSXL:
+    parts: {console: {material: hard plastic, hollow: true}}
+    mass: {g: 336, range: [325, 345], how: "product: Nintendo 3DS XL 336 g"}
+  Cole_Hardware_Hammer_Black:
+    parts: {handle: {material: fibreglass}, head: {material: soft plastic / rubber}}
+    rule: [{part: head, x: [0.77, 1.0]}]
+    mass: {g: 600, range: [450, 750], how: "rubber mallet, 16 oz head + fibreglass handle (product class)"}
+    note: "a rubber mallet (picture), not a claw hammer"
+  Cole_Hardware_School_Bell_Solid_Brass_38:
+    parts: {bell: {material: brass, hollow: true}, handle: {material: wood}}
+    rule: [{part: handle, z: [0.47, 1.0]}]
+  Diamond_Visions_Scissors_Red:
+    parts: {blades: {material: steel}, grips: {material: hard plastic}}
+    rule: [{part: grips, rgb: [190, 40, 40], tol: 110}]
+    mass: {g: 75, range: [55, 100], how: "8 inch office scissors (product class)"}
+  GEARS_PUZZLES_STANDARD_gcYxhNHhKlI:
+    parts: {gears: {material: hard plastic, hollow: true}}
+    mass: {g: 350, range: [200, 500], how: "plastic gear puzzle set on its base plates (product class)"}
+  Great_Dinos_Triceratops_Toy:
+    parts: {figure: {material: hard plastic, hollow: true}}
+    mass: {g: 50, range: [30, 80], how: "vinyl figure (product class)"}
+    note: "an Android figure (picture), not a triceratops"
+  HeavyDuty_Flashlight:
+    parts: {body: {material: hard plastic, hollow: false}, grip: {material: soft plastic / rubber, hollow: true},
+            lens: {material: glass, hollow: true}}
+    rule: [{part: lens, z: [0.93, 1.0], luma: [120, 255]}, {part: grip, rgb: [150, 40, 50], tol: 90}]
+    mass: {g: 600, range: [450, 750], how: "rubber-armoured flashlight with batteries (product class)"}
+    note: "batteries fill the body: mass spread through it"
+    doubt: "grip found by its red colour"
+  Lenovo_Yoga_2_11:
+    parts: {laptop: {material: hard plastic, hollow: true}}
+    mass: {g: 1360, range: [1300, 1420], how: "product: Lenovo Yoga 2 11 1.36 kg"}
+  Nintendo_Mario_Action_Figure:
+    parts: {figure: {material: hard plastic, hollow: true}}
+    mass: {g: 70, range: [45, 100], how: "4 inch action figure (product class)"}
+  Ocedar_Snap_On_Dust_Pan_And_Brush_1_ct:
+    parts: {pan: {material: hard plastic, hollow: true}, brush: {material: hard plastic, hollow: true},
+            bristles: {material: soft plastic / rubber}}
+    rule: [{part: bristles, x: [0.38, 0.66], y: [0.20, 0.60], z: [0.10, 1.0], luma: [0, 120]},
+           {part: brush, x: [0.38, 0.66], z: [0.30, 1.0]}]
+    mass: {g: 300, range: [220, 400], how: "PP dust pan with snap-on brush (product class)"}
+    doubt: "brush and bristles placed by a box around the brush and dark colour"
+  Ortho_Forward_Facing_CkAW6rL25xH:
+    parts: {shell: {material: hard plastic, hollow: true}}
+    mass: {g: 1000, range: [800, 1300], how: "open-face motorcycle helmet (product class)"}
+    note: "a motorcycle helmet (picture)"
+    doubt: "padded liner inside not split (dark like the shell)"
+  Pony_C_Clamp_1440:
+    parts: {clamp: {material: steel}}
+    note: "cast iron frame and steel screw; mass from the solid scan volume"
+  Remington_TStudio_Hair_Dryer:
+    parts: {body: {material: hard plastic, hollow: true}, cord: {material: soft plastic / rubber}}
+    rule: [{part: cord, luma: [0, 70], z: [0.0, 0.45]}]
+    mass: {g: 600, range: [480, 750], how: "hair dryer with cord (product class)"}
+    doubt: "cord found as dark points low on the table; dark grille parts may join it"
+  Seagate_1TB_Backup_Plus_portable_drive_for_Mac:
+    parts: {drive: {material: aluminium, hollow: false}}
+    mass: {g: 170, range: [150, 190], how: "product class: 1 TB 2.5 inch portable drive ~0.17 kg"}
+    note: "the disk inside fills the case: mass spread through the volume"
+  Thomas_Friends_Wooden_Railway_Ascending_Track_Riser_Pack:
+    parts: {track: {material: wood}}
+  Thomas_Friends_Wooden_Railway_Deluxe_Track_Accessory_Pack:
+    parts: {track: {material: wood}}
+    note: "small plastic signs not split"
+  Ubisoft_RockSmith_Real_Tone_Cable_Xbox_360:
+    parts: {cable: {material: soft plastic / rubber}}
+    mass: {g: 180, range: [130, 240], how: "coiled 3 m instrument cable with plugs (product class)"}
+    soft: true
+  Weston_No_22_Cajun_Jerky_Tonic_12_fl_oz_nLj64ZnGwDh:
+    parts: {bottle: {material: glass, hollow: false}, cap: {material: steel, hollow: true}}
+    rule: [{part: cap, z: [0.92, 1.0]}]
+    mass: {g: 640, range: [560, 720], how: "name: 12 fl oz (355 ml) of sauce + ~250 g glass bottle"}
+    note: "full bottle: mass spread through the volume"
