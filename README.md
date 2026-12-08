@@ -18,27 +18,28 @@ _Updated after every change or finished experiment. Last update: 2026-12-08._
 
 ### Previous work done
 
-- **What:** GSO objects by type and shape. Every one of the 1,033 Google Scanned Objects got an object type (what it
-  is: shoe, box, bottle, plant pot, ...; 49 types in 9 families) in `docs/report/gso_types.yaml`, labelled by an AI
-  model from name, brand, description, dataset category, size and the rendered picture of every object (our labels,
-  not dataset metadata). The Objects tab's shape-group section became "GSO objects by type and shape": totals
-  (objects -> types -> shape groups, all and those that fit our hand by size), a proposed **one object per type** for
-  the training set (`tacfind/report/gso_types.py`: among members that fit our hand by size, then not soft, then with
-  a closed mesh, the most typical shape by the stored surface distance), a sortable table of types, and one card per
-  type with its shape groups, a flag on shape groups that mix types, and filters. The GSO table got type and family
-  columns and filters. Tests: `tests/test_gso_types.py`, `tests/js/gso_groups.test.js`.
-- **Why:** shape groups alone left many redundant objects (every shoe, every plant pot); the user wants objects
-  grouped by what they are and only one object per type in the dataset.
-- **Results** (measured). 1,033 objects -> 49 types -> 659 shape groups at 4 mm (846 at 2 mm, 410 at 8 mm); the 85
-  that fit our hand by size: 85 -> 14 types -> 43 shape groups. Biggest types: shoe 255 (107 different shapes at
-  4 mm), box 224 (131), toy set 56, bottle 40 (9 shapes), toy figure 39, plant pot 36 (23). Shape groups that mix
-  types: 1 / 6 / 17 / 49 / 82 at 2 / 3 / 4 / 6 / 8 mm (at 4 mm mostly a box among round supplement bottles, a 2DS
-  among game cases, N64 cartridges with a sponge pack). Proposed picks: 49, of which 14 fit our hand by size, 9 are
-  soft in reality; in 35 types no object fits our hand. Pictures that contradict the name: `Avengers_Thor` is an
-  open tray, `ProSport_Harness_to_Booster_Seat` a plate of salad, `Ortho_Forward_Facing` plush animals and a helmet,
-  `Retail_Leadership_Summit` hats, `Great_Dinos_Triceratops_Toy` an Android figure, a `Granimals` blocks wagon a
-  single block. The whole-directory JS test run (`node --test tests/js/`) failed only because Node 22 runs a
-  directory argument as a module; `node --test tests/js/*.test.js` (or `node --test`) passes all 42 tests.
+- **What:** hand corrections of the GSO object types on the report page (Objects tab, "GSO objects by type and
+  shape"). Every object in a type card and in the new "Taken out, not placed yet" tray has big plain controls: a
+  check box "In this type" (untick = take out), "Move to..." (a type chooser with search, "New type..." with a name
+  and a family, "Take out (no type yet)"), "Use this one" (the dataset pick of the type), and "Changed by you" with
+  "Undo" / "Put back". Every type card has "No object from this type in the dataset". "Select several" (or
+  shift-click) moves many objects at once from a bar at the bottom of the screen. The bar at the top counts the
+  changes and has "Show my changes" (each with Undo), "Copy my changes", "Download my changes", "Load changes"
+  and "Reset all my changes"; counts, the type table and the one-object-per-type list follow the edits live. The
+  edits are an overlay (`docs/report/src/gso_edits.js`, controls `gso_edit_ui.js`): the owner's edits are saved in
+  the artifact's database document `gso_edits/current` (rules: only the owner reads or writes it; everyone else
+  keeps edits in their own browser), and always in the browser too. `tacfind/report/gso_type_edits.py` writes an
+  edits JSON into `docs/report/gso_types.yaml` (moves, new types, and new optional `picks` / `dropped` sections that
+  `gso_types.py` now reads). Tests: `tests/js/gso_edits.test.js`, `tests/js/gso_edit_ui.test.js` (DOM stub),
+  `tests/test_gso_types.py`.
+- **Why:** the AI-made type labels have mistakes (e.g. plant saucers labelled plate); the user wants to fix the
+  groups by hand and choose the dataset objects.
+- **Results** (measured). All 53 JS tests and the GSO / report Python tests pass. On the published page's own data
+  and code, driven through a DOM stub (no real browser): moving 3 plant saucers into plant pot changed the type
+  table from 36 / 24 to 39 / 21 objects (plant pot / plate), "Use this one" made a saucer the plant pot pick in the
+  list, and the exported JSON loaded into a fresh page restored all 4 changes. The database rules were checked with
+  test calls: the owner writes and reads `gso_edits/`, an Editor-level call cannot read it, a Contributor-level
+  call cannot write it. The GSO table above the section still shows the generated types, not the edited ones.
 
 ### Ongoing
 
@@ -90,6 +91,7 @@ _Updated after every change or finished experiment. Last update: 2026-12-08._
 | Catalogue variant | v18 with candidates = the whole object library instead of the scene's objects | a decision |
 | Physics speed-up | Sweep-and-prune broadphase, larger timestep | a decision |
 | GSO object choice | Review the proposed one object per type (49 types, 14 picks fit our hand by size); masses must be weighed or estimated, since GSO gives none | the user's review |
+| Write back type edits | Read the user's page edits (`db_get gso_edits/current`, or their copied JSON) and apply them with `python -m tacfind.report.gso_type_edits edits.json`; rebuild the page | the user's edits |
 
 ## Runs
 
