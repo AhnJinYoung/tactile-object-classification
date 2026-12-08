@@ -1,0 +1,20 @@
+/* GSO shape groups of the Objects tab (gso_groups.js): one card per group, the representative large, the other
+   members small with their names; objects alone in a compact grid. */
+.gsg { margin-top: 2rem; }
+.gsg-level select { font-size: 1rem; padding: 0.2rem 0.4rem; }
+.gsg-cards { display: grid; gap: 1rem; margin-top: 0.8rem; }
+.gsg-card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 0.8rem 1rem; }
+.gsg-card h3 { margin: 0 0 0.2rem; font-size: 1.05rem; }
+.gsg-facts { margin: 0 0 0.6rem; color: var(--muted); font-size: 0.9rem; }
+.gsg-facts b { color: var(--fg); }
+.gsg-body { display: flex; gap: 1rem; align-items: flex-start; flex-wrap: wrap; }
+.gsg figure { margin: 0; }
+.gsg figcaption { font-size: 0.75rem; line-height: 1.2; overflow-wrap: anywhere; margin-top: 0.15rem; }
+.gsg-pic { display: block; width: 100%; aspect-ratio: 4 / 3; border: 1px solid var(--line); border-radius: 4px;
+  background-color: var(--bg); }
+.gsg-rep { width: min(100%, 360px); flex: none; }
+.gsg-rep figcaption { font-size: 0.85rem; font-weight: 600; }
+.gsg-members { flex: 1; min-width: 240px; display: grid; gap: 0.6rem; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+.gsg-alone-box { margin-top: 1rem; }
+.gsg-alone-box > summary { cursor: pointer; font-weight: 600; padding: 0.4rem 0; }
+.gsg-alone { display: grid; gap: 0.6rem; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); }

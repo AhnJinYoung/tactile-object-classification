@@ -1,12 +1,14 @@
 """Google Scanned Objects section of the Objects tab: reads the catalogue (`tacfind.report.gso_catalogue`) and the
 renders (`tacfind.report.gso_render`) brought back into `runs/dev/gso/`, and packs the pictures into a few sprite
-sheets per view (`CHUNK` objects each: the published artifact holds at most 512 files). `tacfind.report.page`
-inlines the result; `docs/report/src/gso.js` draws the table.
+sheets per view (`CHUNK` objects each: the published artifact holds at most 512 files), and adds the shape groups
+(`gso_groups.py`, from `shapes.npz` of `gso_shapes.py`). `tacfind.report.page` inlines the result;
+`docs/report/src/gso.js` draws the table, `gso_groups.js` the shape groups.
 """
 
 import json
 from pathlib import Path
 
+from tacfind.report.gso_groups import shape_groups
 from tacfind.report.sprites import sheet
 
 FOLDER = "gso"                     # runs/dev/gso/ (cache) and the published folder of the sprites
@@ -24,7 +26,8 @@ def gso_section(cache: Path) -> dict | None:
     Returns:
         {sources, limits, soft_categories, annotation_keys: {key: objects with it}, chunk, views,
         sprites: {view: [{src, cols, rows, w, h}, ...] one per `CHUNK` objects}, objects: [catalogue row (`KEEP`
-        fields) + image (index into every view's sprite cells, sheet = image // chunk) or null]}.
+        fields) + image (index into every view's sprite cells, sheet = image // chunk) or null], groups (see
+        `gso_groups.shape_groups`; null without shapes.npz)}.
     """
     if not (cache / "gso.json").is_file():
         return None
@@ -46,7 +49,8 @@ def gso_section(cache: Path) -> dict | None:
             sprites[v].append({"src": f"{FOLDER}/{name}", **grid})
     objects = [{**{k: o.get(k) for k in KEEP}, "image": index.get(o["name"])} for o in cat["objects"]]
     return {**{k: cat[k] for k in ("sources", "limits", "soft_categories")}, "annotation_keys": keys,
-            "chunk": CHUNK, "views": list(VIEWS), "sprites": sprites, "objects": objects}
+            "chunk": CHUNK, "views": list(VIEWS), "sprites": sprites, "objects": objects,
+            "groups": shape_groups(cache / "shapes.npz", [o["name"] for o in objects])}
 
 
 def gso_files(section: dict | None, cache: Path) -> dict[str, Path]:
