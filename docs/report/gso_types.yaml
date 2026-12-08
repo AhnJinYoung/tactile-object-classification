@@ -3,6 +3,9 @@
 # size and its rendered picture (the picture decided when the name misleads). One type per object; each type
 # belongs to one family. "soft": the type is soft or deformable in reality (the simulation keeps it rigid).
 # Read by tacfind/report/gso_types.py; checked by tests/test_gso_types.py.
+# The picks below: on 2026-12-08 the user accepted the rule's 49 proposals (one per type) as part of the dataset and
+# added 18 objects they had taken out of their types; that final list of 67 is tacfind/envs/gso67.yaml, chosen by the
+# user. The types are no longer used to choose objects. The 18 still carry their old type here.
 
 families:
   footwear:
@@ -63,6 +66,60 @@ families:
     tape roll: {soft: false}
   other:
     other: {soft: false}
+
+# picks: the dataset object the user chose for a type (overrules the rule of gso_types.py);
+# dropped: types with no object in the dataset. Written by tacfind/report/gso_type_edits.py.
+picks:
+  appliance: Black_Decker_CM2035B_12Cup_Thermal_Coffeemaker
+  baby toy: PINEAPPLE_MARACA_6_PCSSET
+  bag: Digital_Camo_Double_Decker_Lunch_Bag
+  basket: Threshold_Basket_Natural_Finish_Fabric_Liner_Small
+  blister pack: Canon_Pixma_Ink_Cartridge_8_Green
+  book: Eat_to_Live_The_Amazing_NutrientRich_Program_for_Fast_and_Sustained_Weight_Loss_Revised_Edition_Book
+  bottle: Hyaluronic_Acid
+  bowl: 45oz_RAMEKIN_ASST_DEEP_COLORS
+  box: Philips_EcoVantage_43_W_Light_Bulbs_Natural_Light_2_pack
+  building blocks: Android_Lego
+  cable: GoPro_HERO3_Composite_Cable
+  can: Don_Franciscos_Gourmet_Coffee_Medium_Decaf_100_Colombian_12_oz_340_g
+  cloth: Tag_Dishtowel_Green
+  computer mouse: Razer_Taipan_Black_Ambidextrous_Gaming_Mouse
+  cup: Snack_Catcher_Snack_Dispenser
+  electronic device: Nikon_1_AW1_w11275mm_Lens_Silver
+  food container: Cole_Hardware_Butter_Dish_Square_Red
+  game cartridge: Beetle_Adventure_Racing_Nintendo_64
+  glove: DPC_Thinsulate_Isolate_Gloves_Brown
+  hair tool: Remington_1_12_inch_Hair_Straightener
+  hat: Retail_Leadership_Summit_tQFCizMt6g0
+  headphones: Razer_Kraken_Pro_headset_Full_size_Black
+  holder: Poppin_File_Sorter_Blue
+  jar: Xyli_Pure_Xylitol
+  jug: Threshold_Porcelain_Pitcher_White
+  keyboard: Kanex_MultiSync_Wireless_Keyboard
+  media case: Mario_Party_9_Wii_Game
+  mug: Room_Essentials_Mug_White_Yellow
+  other: Neat_Solutions_Character_Bib_2_pack
+  other toy: Kong_Puppy_Teething_Rubber_Small_Pink
+  packet: Nestle_Candy_19_oz_Butterfinger_Singles_116567
+  pan: Chefmate_8_Frypan
+  pencil case: Horse_Dreams_Pencil_Case
+  plant pot: Pennington_Electric_Pot_Cabana_4
+  plate: Ecoforms_Quadra_Saucer_SQ1_Avocado
+  pull toy: Fisher_price_Classic_Toys_Buzzy_Bee
+  puzzle: Melissa_Doug_Chunky_Puzzle_Vehicles
+  shoe: Reebok_SMOOTHFLEX_CUSHRUN_20
+  sponge: Big_O_Sponges_Assorted_Cellulose_12_pack
+  stuffed toy: Ortho_Forward_Facing
+  tape roll: Shurtape_Tape_Purple_CP28
+  tool: Craftsman_Grip_Screwdriver_Phillips_Cushion
+  toy figure: Schleich_Bald_Eagle
+  toy furniture: 3D_Dollhouse_Swing
+  toy set: RESCUE_CREW
+  toy vehicle: BABY_CAR
+  tray: Avengers_Thor_PLlrpYniaeB
+  tube: Marc_Anthony_Skip_Professional_Oil_of_Morocco_Conditioner_with_Argan_Oil
+  utensil: Cole_Hardware_Mini_Honey_Dipper
+dropped: []
 
 objects:
   "11pro_SL_TRX_FG": shoe

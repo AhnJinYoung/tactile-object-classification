@@ -1,0 +1,134 @@
+# TacSeek GSO dataset: 67 Google Scanned Objects (meshes: github.com/kevinzakka/mujoco_scanned_objects; metadata:
+# Gazebo Fuel, GoogleResearch). Not wired into the environment yet (`env.objects.set` knows only ycb | procedural).
+#
+# Which objects: chosen by the user on the report page (Objects tab) on 2026-12-08: the 49 one-per-type picks of
+# docs/report/gso_types.yaml as the page showed them after the user's edits (all 49 are the rule's proposals; the
+# user's edits changed none of them), plus 18 objects the user took out of their types and added by hand.
+#   origin: "type pick: <type>" (the type of docs/report/gso_types.yaml, AI-labelled) | "added by hand"
+# label, note and flags: read from each object's three rendered pictures by an AI model (Claude), 2026-12-08; not
+# dataset metadata. The dataset gives no mass, friction or material for any of these objects.
+#   flags: soft (soft in reality; the simulation keeps every object rigid) | pieces (several loose pieces scanned
+#   together, one rigid body in simulation) | package (a retail box or pack rather than the item) | mismatch (the scan
+#   is not what the name says) | cord (has a cable, cord or string that bends in reality) | moving (has parts that
+#   move in reality: hinge, blades, screw, wheels)
+# Read by tacfind/report/gso_dataset.py; checked by tests/test_gso_dataset.py.
+
+objects:
+  - {name: Black_Decker_CM2035B_12Cup_Thermal_Coffeemaker, origin: "type pick: appliance", label: Coffee maker,
+     flags: [cord], note: "Large kitchen appliance (337 mm) with its power cord."}
+  - {name: PINEAPPLE_MARACA_6_PCSSET, origin: "type pick: baby toy", label: Pineapple maraca, flags: [],
+     note: "One maraca (the name says a set of 6)."}
+  - {name: Digital_Camo_Double_Decker_Lunch_Bag, origin: "type pick: bag", label: Lunch bag, flags: [soft],
+     note: "Fabric bag, 261 mm."}
+  - {name: Threshold_Basket_Natural_Finish_Fabric_Liner_Small, origin: "type pick: basket", label: Woven basket,
+     flags: [], note: "Open basket with a cloth liner, 239 mm."}
+  - {name: Canon_Pixma_Ink_Cartridge_8_Green, origin: "type pick: blister pack", label: Ink cartridge in its pack,
+     flags: [package], note: "The hanging retail card, not the cartridge alone."}
+  - {name: Eat_to_Live_The_Amazing_NutrientRich_Program_for_Fast_and_Sustained_Weight_Loss_Revised_Edition_Book,
+     origin: "type pick: book", label: Paperback book, flags: [], note: ""}
+  - {name: Hyaluronic_Acid, origin: "type pick: bottle", label: Pill bottle, flags: [], note: ""}
+  - {name: 45oz_RAMEKIN_ASST_DEEP_COLORS, origin: "type pick: bowl", label: Small bowl (ramekin), flags: [], note: ""}
+  - {name: Philips_EcoVantage_43_W_Light_Bulbs_Natural_Light_2_pack, origin: "type pick: box", label: Light bulb box,
+     flags: [package], note: "A retail box, not the bulbs."}
+  - {name: Android_Lego, origin: "type pick: building blocks", label: Lego Android figure, flags: [],
+     note: "Flat figure, 22 mm thick."}
+  - {name: GoPro_HERO3_Composite_Cable, origin: "type pick: cable", label: Video cable, flags: [cord],
+     note: "A thin loose cable."}
+  - {name: Don_Franciscos_Gourmet_Coffee_Medium_Decaf_100_Colombian_12_oz_340_g, origin: "type pick: can",
+     label: Coffee can, flags: [], note: ""}
+  - {name: Tag_Dishtowel_Green, origin: "type pick: cloth", label: Folded dish towel, flags: [soft], note: ""}
+  - {name: Razer_Taipan_Black_Ambidextrous_Gaming_Mouse, origin: "type pick: computer mouse",
+     label: Computer mouse with cable, flags: [cord], note: "The cable makes it 174 mm long; the mouse alone is small."}
+  - {name: Snack_Catcher_Snack_Dispenser, origin: "type pick: cup", label: Toddler snack cup, flags: [],
+     note: "Two handles."}
+  - {name: Nikon_1_AW1_w11275mm_Lens_Silver, origin: "type pick: electronic device", label: Camera lens, flags: [],
+     note: "Looks like the lens alone, not the camera."}
+  - {name: Cole_Hardware_Butter_Dish_Square_Red, origin: "type pick: food container", label: Butter dish with lid,
+     flags: [], note: "Lid and dish scanned as one piece; the lid lifts off in reality."}
+  - {name: Beetle_Adventure_Racing_Nintendo_64, origin: "type pick: game cartridge", label: Game cartridge, flags: [],
+     note: ""}
+  - {name: DPC_Thinsulate_Isolate_Gloves_Brown, origin: "type pick: glove", label: Pair of gloves,
+     flags: [soft, pieces], note: "Two loose gloves scanned together."}
+  - {name: Remington_1_12_inch_Hair_Straightener, origin: "type pick: hair tool", label: Hair straightener,
+     flags: [cord, moving], note: "365 mm with its cord; the arms open."}
+  - {name: Retail_Leadership_Summit_tQFCizMt6g0, origin: "type pick: hat", label: Felt hat, flags: [soft], note: ""}
+  - {name: Razer_Kraken_Pro_headset_Full_size_Black, origin: "type pick: headphones", label: Headset with cable,
+     flags: [cord], note: "290 mm; the headband flexes."}
+  - {name: Poppin_File_Sorter_Blue, origin: "type pick: holder", label: File sorter, flags: [],
+     note: "Thin wire rack, 250 mm."}
+  - {name: Xyli_Pure_Xylitol, origin: "type pick: jar", label: Supplement tub, flags: [], note: ""}
+  - {name: Threshold_Porcelain_Pitcher_White, origin: "type pick: jug", label: Porcelain pitcher, flags: [],
+     note: "Large (278 mm)."}
+  - {name: Kanex_MultiSync_Wireless_Keyboard, origin: "type pick: keyboard", label: Keyboard, flags: [],
+     note: "442 mm long and flat."}
+  - {name: Mario_Party_9_Wii_Game, origin: "type pick: media case", label: Game case, flags: [],
+     note: "Flat: 17 mm."}
+  - {name: Room_Essentials_Mug_White_Yellow, origin: "type pick: mug", label: Mug, flags: [], note: ""}
+  - {name: Neat_Solutions_Character_Bib_2_pack, origin: "type pick: other", label: Square dish, flags: [mismatch],
+     note: "Named two baby bibs; the scan is a square dish."}
+  - {name: Kong_Puppy_Teething_Rubber_Small_Pink, origin: "type pick: other toy", label: Rubber dog toy, flags: [],
+     note: "Firm rubber: gives a little in reality."}
+  - {name: Nestle_Candy_19_oz_Butterfinger_Singles_116567, origin: "type pick: packet", label: Candy bar,
+     flags: [soft], note: "In its wrapper, 168 mm, thin."}
+  - {name: Chefmate_8_Frypan, origin: "type pick: pan", label: Frying pan, flags: [], note: "356 mm with the handle."}
+  - {name: Horse_Dreams_Pencil_Case, origin: "type pick: pencil case", label: Pencil case, flags: [soft], note: ""}
+  - {name: Pennington_Electric_Pot_Cabana_4, origin: "type pick: plant pot", label: Plant pot, flags: [], note: ""}
+  - {name: Ecoforms_Quadra_Saucer_SQ1_Avocado, origin: "type pick: plate", label: Square plant saucer, flags: [],
+     note: "Shallow, 21 mm tall."}
+  - {name: Fisher_price_Classic_Toys_Buzzy_Bee, origin: "type pick: pull toy", label: Bee pull toy,
+     flags: [cord, moving], note: "Loose pull string; wheels and wings turn."}
+  - {name: Melissa_Doug_Chunky_Puzzle_Vehicles, origin: "type pick: puzzle", label: Wooden puzzle board,
+     flags: [pieces], note: "Board with loose pieces in it, 305 mm, flat."}
+  - {name: Reebok_SMOOTHFLEX_CUSHRUN_20, origin: "type pick: shoe", label: Running shoe, flags: [soft], note: ""}
+  - {name: Big_O_Sponges_Assorted_Cellulose_12_pack, origin: "type pick: sponge", label: Sponge, flags: [soft],
+     note: "One sponge (the name says a 12-pack)."}
+  - {name: Ortho_Forward_Facing, origin: "type pick: stuffed toy", label: Plush giraffe, flags: [soft, mismatch],
+     note: "Named like a child car seat; the scan is a plush giraffe."}
+  - {name: Shurtape_Tape_Purple_CP28, origin: "type pick: tape roll", label: Roll of tape, flags: [], note: ""}
+  - {name: Craftsman_Grip_Screwdriver_Phillips_Cushion, origin: "type pick: tool", label: Screwdriver, flags: [],
+     note: "260 mm, thin shaft."}
+  - {name: Schleich_Bald_Eagle, origin: "type pick: toy figure", label: Toy eagle, flags: [],
+     note: "Thin spread wings."}
+  - {name: 3D_Dollhouse_Swing, origin: "type pick: toy furniture", label: Dollhouse seat, flags: [],
+     note: "Named a swing; the scan is the seat only."}
+  - {name: RESCUE_CREW, origin: "type pick: toy set", label: Four toy figures, flags: [pieces],
+     note: "Four loose figures scanned together."}
+  - {name: BABY_CAR, origin: "type pick: toy vehicle", label: Baby toy car, flags: [], note: ""}
+  - {name: Avengers_Thor_PLlrpYniaeB, origin: "type pick: tray", label: Cardboard tray, flags: [mismatch, package],
+     note: "Named a Thor toy; the scan is an empty open cardboard tray, 283 mm."}
+  - {name: Marc_Anthony_Skip_Professional_Oil_of_Morocco_Conditioner_with_Argan_Oil, origin: "type pick: tube",
+     label: Tube of conditioner, flags: [], note: "Squeezable plastic tube."}
+  - {name: Cole_Hardware_Mini_Honey_Dipper, origin: "type pick: utensil", label: Honey dipper, flags: [],
+     note: "Thin stick, 21 mm wide."}
+  - {name: BlackBlack_Nintendo_3DSXL, origin: added by hand, label: Handheld game console, flags: [moving],
+     note: "Scanned open; the lid is hinged."}
+  - {name: Cole_Hardware_Hammer_Black, origin: added by hand, label: Rubber mallet, flags: [], note: "292 mm long."}
+  - {name: Cole_Hardware_School_Bell_Solid_Brass_38, origin: added by hand, label: Brass hand bell, flags: [moving],
+     note: "Solid brass: heavy in reality; the clapper swings."}
+  - {name: Diamond_Visions_Scissors_Red, origin: added by hand, label: Scissors, flags: [moving],
+     note: "Flat (15 mm); the blades open."}
+  - {name: GEARS_PUZZLES_STANDARD_gcYxhNHhKlI, origin: added by hand, label: Gear puzzle pieces, flags: [pieces],
+     note: "Several loose gears laid out, 311 mm across."}
+  - {name: Great_Dinos_Triceratops_Toy, origin: added by hand, label: Android figure, flags: [mismatch],
+     note: "Named a triceratops; the scan is a green Android robot figure."}
+  - {name: HeavyDuty_Flashlight, origin: added by hand, label: Flashlight, flags: [], note: "229 mm."}
+  - {name: Lenovo_Yoga_2_11, origin: added by hand, label: Laptop, flags: [moving],
+     note: "Scanned open, 320 x 300 mm."}
+  - {name: Nintendo_Mario_Action_Figure, origin: added by hand, label: Mario figure, flags: [], note: ""}
+  - {name: Ocedar_Snap_On_Dust_Pan_And_Brush_1_ct, origin: added by hand, label: Dustpan and brush, flags: [pieces],
+     note: "Brush clipped onto the pan, scanned as one; 331 mm."}
+  - {name: Ortho_Forward_Facing_CkAW6rL25xH, origin: added by hand, label: Motorcycle helmet, flags: [mismatch],
+     note: "Named like a child car seat; the scan is a hard helmet (its old type, hat, counted it as soft)."}
+  - {name: Pony_C_Clamp_1440, origin: added by hand, label: C-clamp, flags: [moving], note: "The screw turns."}
+  - {name: Remington_TStudio_Hair_Dryer, origin: added by hand, label: Hair dryer, flags: [cord],
+     note: "330 mm with its cord."}
+  - {name: Seagate_1TB_Backup_Plus_portable_drive_for_Mac, origin: added by hand, label: Portable hard drive,
+     flags: [], note: "Flat: 16 mm."}
+  - {name: Thomas_Friends_Wooden_Railway_Ascending_Track_Riser_Pack, origin: added by hand,
+     label: Wooden track ramp, flags: [pieces], note: "Track pieces and risers built into a ramp, 425 mm."}
+  - {name: Thomas_Friends_Wooden_Railway_Deluxe_Track_Accessory_Pack, origin: added by hand,
+     label: Wooden track pieces, flags: [pieces], note: "Several track pieces and small parts laid out, 357 mm."}
+  - {name: Ubisoft_RockSmith_Real_Tone_Cable_Xbox_360, origin: added by hand, label: Coiled guitar cable,
+     flags: [cord], note: "Coiled: bends and uncoils in reality."}
+  - {name: Weston_No_22_Cajun_Jerky_Tonic_12_fl_oz_nLj64ZnGwDh, origin: added by hand, label: Sauce bottle,
+     flags: [], note: "199 mm tall."}

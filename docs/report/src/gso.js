@@ -1,6 +1,7 @@
-// Objects tab, second section: every Google Scanned Objects (GSO) model in one sortable, filterable table with its
-// picture and physical facts, from data.gso (tacfind/report/gso_section.py: the catalogue of gso_catalogue.py and
-// the renders of gso_render.py). Nothing here is typed by hand; a value the dataset does not give shows as n/a.
+// Objects tab, after the YCB objects and the GSO dataset (gso_set.js): every Google Scanned Objects (GSO) model in one
+// sortable, filterable table with its picture and physical facts, from data.gso (tacfind/report/gso_section.py: the
+// catalogue of gso_catalogue.py and the renders of gso_render.py). Nothing here is typed by hand; a value the dataset
+// does not give shows as n/a.
 (function (root) {
   'use strict';
   const NA = null;
@@ -86,6 +87,21 @@
     return root.TF.showcase.thumbStyle(sp, i % gso.chunk);
   }
 
+  // Contents of the larger-views dialog of an object: title with the close button, facts, the three views, grid note.
+  function bigViews(gso, o, h, close) {
+    const views = { threequarter: 'Three-quarter view', side: 'Side view', hand: 'Next to our hand, from above' };
+    const figs = Object.entries(views).map(([v, label]) => {
+      const s = h('span', 'gso-big');
+      s.style.cssText = spriteStyle(gso, v, o.image);
+      s.setAttribute('role', 'img');
+      s.setAttribute('aria-label', `${title(o.name)}: ${label}`);
+      return h('figure', '', s, h('figcaption', '', label));
+    });
+    return [h('div', 'objhead', h('h3', '', title(o.name)), close),
+      h('p', 'muted', [o.description, o.category, o.size_mm && `${o.size_mm.map((x) => fmt(x)).join(' × ')} mm`].filter(Boolean).join(' · ')),
+      h('div', 'gso-views', ...figs), h('p', 'muted', 'Grid lines 10 mm apart (bold every 50 mm); ruler segments 10 mm.')];
+  }
+
   // Sets a picture's background (which loads its sprite sheet) once it nears the viewport.
   const lazy = root.IntersectionObserver ? new root.IntersectionObserver((seen, obs) => {
     for (const e of seen) if (e.isIntersecting) { e.target.style.cssText = e.target.dataset.bg; obs.unobserve(e.target); }
@@ -103,7 +119,9 @@
     }
     const jump = h('p', 'gso-jump', 'On this tab: ');
     const link = (label, el) => { const b = h('button', 'linkish', label); b.type = 'button'; b.onclick = () => el.scrollIntoView({ behavior: 'smooth' }); return b; };
-    jump.append(link('YCB objects (above)', container), ' · ', link(`Google Scanned Objects (${fmt(gso.objects.length)})`, sec));
+    const set = gso.dataset && container.querySelector('section.gss');
+    jump.append(link('YCB objects (above)', container), ...(set ? [' · ', link(`GSO dataset (${fmt(gso.dataset.rows.length)})`, set)] : []),
+      ' · ', link(`Google Scanned Objects (${fmt(gso.objects.length)})`, sec));
     container.prepend(jump);
 
     const notes = h('dl', 'kv');
@@ -164,20 +182,10 @@
     }
     const dialog = h('dialog', 'gso-dialog');
     function open(o) {
-      const views = { threequarter: 'Three-quarter view', side: 'Side view', hand: 'Next to our hand, from above' };
-      const figs = Object.entries(views).map(([v, label]) => {
-        const s = h('span', 'gso-big');
-        s.style.cssText = spriteStyle(gso, v, o.image);
-        s.setAttribute('role', 'img');
-        s.setAttribute('aria-label', `${title(o.name)}: ${label}`);
-        return h('figure', '', s, h('figcaption', '', label));
-      });
       const close = h('button', '', 'Close');
       close.type = 'button';
       close.onclick = () => dialog.close();
-      dialog.replaceChildren(h('div', 'objhead', h('h3', '', title(o.name)), close),
-        h('p', 'muted', [o.description, o.category, o.size_mm && `${o.size_mm.map((x) => fmt(x)).join(' × ')} mm`].filter(Boolean).join(' · ')),
-        h('div', 'gso-views', ...figs), h('p', 'muted', 'Grid lines 10 mm apart (bold every 50 mm); ruler segments 10 mm.'));
+      dialog.replaceChildren(...bigViews(gso, o, h, close));
       dialog.showModal();
     }
     dialog.addEventListener('click', (e) => { if (e.target === dialog) dialog.close(); });
@@ -200,7 +208,7 @@
     paint();
   }
 
-  const api = { COLUMNS, visible, summary, render };
+  const api = { COLUMNS, visible, summary, render, spriteStyle, bigViews, lazy };
   root.TF = root.TF || {};
   root.TF.gso = api;
   if (typeof module === 'object' && module.exports) module.exports = api;

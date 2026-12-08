@@ -242,7 +242,10 @@
     search.oninput = () => { state.text = search.value; paint(); };
     famSel.onchange = () => { state.family = famSel.value; paint(); };
     typeSel.onchange = () => { state.type = typeSel.value; paint(); };
-    sec.append(h('h2', '', 'GSO objects by type and shape'),
+    const set = base.dataset && container.querySelector('section.gss');
+    const pointer = set ? h('p', 'gsg-pointer', h('button', 'linkish', `The dataset chosen from this: ${fmt(base.dataset.rows.length)} objects`)) : '';
+    if (set) pointer.firstChild.onclick = () => set.scrollIntoView({ behavior: 'smooth' });
+    sec.append(h('h2', '', 'GSO objects by type and shape'), pointer,
       h('p', 'objsummary', 'The Google Scanned Objects above, sorted by what they are (the type: shoe, bottle, plant pot, ...) and, inside a type, by shape group (objects of almost the same shape and size). The types are our labels, not the dataset\'s. Hover a picture for its name and size.'),
       ui.bar, ui.tray,
       h('div', 'objfilters gso-bar gsg-level', h('label', '', 'Strictness of a shape group ', levelSel)),
