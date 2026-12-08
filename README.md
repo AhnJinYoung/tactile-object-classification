@@ -18,29 +18,27 @@ _Updated after every change or finished experiment. Last update: 2026-12-08._
 
 ### Previous work done
 
-- **What:** GSO shape groups: the 1,030 meshed Google Scanned Objects grouped by almost the same shape and size, in
-  a new section of the report's Objects tab (after the GSO table): a strictness selector (2, 3, 4, 6, 8 mm; 4 mm
-  first), counts for all objects and for those that fit our hand by size, one card per group (the most typical
-  object large, the others small) and filters. Code: `tacfind/report/gso_shapes.py` (distances, one GPU on the
-  server, 5 min), `gso_groups.py` (grouping), `docs/report/src/gso_groups.js` / `.css`. Distance: symmetric Chamfer
-  (mm) between surface clouds of the visual meshes at true scale after the best rigid alignment (principal frames,
-  the 24 axis flips / swaps and 96 random turns, ICP from the best three; the same definition as the YCB study's
-  `felt_aligned`), 2,048 points of one object against 65,536 of the other (sampling floor: median 0.6 mm). Pairs
-  whose principal sides differ by more than 50 mm were not compared (71,127 of 529,935 pairs were). Grouping:
-  complete linkage, so every two members of a group are within the level; two objects are alike at level X when
-  their Chamfer is below X and no side differs by more than 3X mm (Chamfer alone put a pill bottle 25 mm shorter
-  than a toy figure 2.4 mm from it).
-- **Why:** the user saw many near-duplicates in the GSO list (e.g. the Asus boxes) and wants to handle them as one.
-- **Results** (measured). Groups / groups with more than one object / objects alone, all 1,030 objects: 2 mm
-  843 / 95 / 748; 3 mm 748 / 133 / 615; **4 mm 656 / 159 / 497**; 6 mm 517 / 178 / 339; 8 mm 407 / 180 / 227.
-  The 85 that fit our hand by size: 2 mm 56 / 12 / 44; 4 mm 43 / 17 / 26; 8 mm 24 / 19 / 5. Biggest at 4 mm:
-  Office Depot ink boxes 20, boat shoes 16, supplement bottles 14 and 11, ballet flats 11, small supplement bottles
-  9. The 9 Asus boxes are not one group at any level: they differ in real size (mini-ITX 232 mm long, ATX 332-350
-  mm, a router); at 4 mm the ATX boxes form two groups by length (334 mm with two Gigabyte boxes, 350 mm with a
-  Netgear router box), joined at 8 mm. By eye (contact sheets of about 60 groups): wrong merges at 4 mm are box vs
-  round bottle of the same size (3.1-3.9 mm), an N64 cartridge group with a sponge, the flat Android Lego with a
-  saucer; size splits of one design (ballet flats, pencil cases, DVD cases) where the sides differ by 12+ mm.
-  `Great_Dinos_Triceratops_Toy` is an Android figure mesh.
+- **What:** GSO objects by type and shape. Every one of the 1,033 Google Scanned Objects got an object type (what it
+  is: shoe, box, bottle, plant pot, ...; 49 types in 9 families) in `docs/report/gso_types.yaml`, labelled by an AI
+  model from name, brand, description, dataset category, size and the rendered picture of every object (our labels,
+  not dataset metadata). The Objects tab's shape-group section became "GSO objects by type and shape": totals
+  (objects -> types -> shape groups, all and those that fit our hand by size), a proposed **one object per type** for
+  the training set (`tacfind/report/gso_types.py`: among members that fit our hand by size, then not soft, then with
+  a closed mesh, the most typical shape by the stored surface distance), a sortable table of types, and one card per
+  type with its shape groups, a flag on shape groups that mix types, and filters. The GSO table got type and family
+  columns and filters. Tests: `tests/test_gso_types.py`, `tests/js/gso_groups.test.js`.
+- **Why:** shape groups alone left many redundant objects (every shoe, every plant pot); the user wants objects
+  grouped by what they are and only one object per type in the dataset.
+- **Results** (measured). 1,033 objects -> 49 types -> 659 shape groups at 4 mm (846 at 2 mm, 410 at 8 mm); the 85
+  that fit our hand by size: 85 -> 14 types -> 43 shape groups. Biggest types: shoe 255 (107 different shapes at
+  4 mm), box 224 (131), toy set 56, bottle 40 (9 shapes), toy figure 39, plant pot 36 (23). Shape groups that mix
+  types: 1 / 6 / 17 / 49 / 82 at 2 / 3 / 4 / 6 / 8 mm (at 4 mm mostly a box among round supplement bottles, a 2DS
+  among game cases, N64 cartridges with a sponge pack). Proposed picks: 49, of which 14 fit our hand by size, 9 are
+  soft in reality; in 35 types no object fits our hand. Pictures that contradict the name: `Avengers_Thor` is an
+  open tray, `ProSport_Harness_to_Booster_Seat` a plate of salad, `Ortho_Forward_Facing` plush animals and a helmet,
+  `Retail_Leadership_Summit` hats, `Great_Dinos_Triceratops_Toy` an Android figure, a `Granimals` blocks wagon a
+  single block. The whole-directory JS test run (`node --test tests/js/`) failed only because Node 22 runs a
+  directory argument as a module; `node --test tests/js/*.test.js` (or `node --test`) passes all 42 tests.
 
 ### Ongoing
 
@@ -91,7 +89,7 @@ _Updated after every change or finished experiment. Last update: 2026-12-08._
 | Object-centred slots | Memory as per-object slots (position of a felt object, best confidence, lifted / rejected) instead of cells; larger change, after v22 | a decision |
 | Catalogue variant | v18 with candidates = the whole object library instead of the scene's objects | a decision |
 | Physics speed-up | Sweep-and-prune broadphase, larger timestep | a decision |
-| GSO object choice | Pick candidates from the GSO table (85 fit by size; 43 shape groups at 4 mm); masses must be weighed or estimated, since GSO gives none | the user's choice |
+| GSO object choice | Review the proposed one object per type (49 types, 14 picks fit our hand by size); masses must be weighed or estimated, since GSO gives none | the user's review |
 
 ## Runs
 

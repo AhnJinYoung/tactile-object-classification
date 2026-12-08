@@ -77,7 +77,10 @@ def test_section_packs_sprites_in_chunks(tmp_path, monkeypatch):
     for i, n in enumerate("abd"):  # c has no pictures
         for v in gso_section.VIEWS:
             Image.new("RGB", (40, 30), (80 * i, 0, 0)).save(tmp_path / f"{n}_{v}.webp", lossless=True)
-    sec = gso_section.gso_section(tmp_path)
+    (tmp_path / "types.yaml").write_text("families:\n  toys:\n    toy: {soft: false}\nobjects:\n"
+                                         + "".join(f"  {n}: toy\n" for n in "abcd"))
+    sec = gso_section.gso_section(tmp_path, tmp_path / "types.yaml")
+    assert sec["types"]["picks"] == {"toy": 0} and sec["objects"][2]["family"] == "toys"
     assert [o["image"] for o in sec["objects"]] == [0, 1, None, 2] and sec["annotation_keys"] == {"brand": 4}
     assert [s["src"] for s in sec["sprites"]["side"]] == ["gso/side_0.webp", "gso/side_1.webp"]
     assert sec["sprites"]["side"][1] | {"src": None} == {"src": None, "cols": 1, "rows": 1, "w": 240, "h": 180}

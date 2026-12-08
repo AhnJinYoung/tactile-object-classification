@@ -11,6 +11,8 @@
   // [key, header, source line, cell(o) -> {text, sort} or NA]
   const COLUMNS = [
     ['name', 'Name', 'dataset', (o) => ({ text: title(o.name), sort: o.name.toLowerCase() })],
+    ['type', 'Type', 'ours (AI label)', (o) => (o.type ? { text: o.type, sort: o.type } : NA)],
+    ['family', 'Family', 'ours (AI label)', (o) => (o.family ? { text: o.family, sort: o.family } : NA)],
     ['category', 'Category', 'dataset', (o) => (o.category ? { text: o.category, sort: o.category } : NA)],
     ['brand', 'Brand', 'dataset', (o) => (o.brand ? { text: o.brand, sort: o.brand.toLowerCase() } : NA)],
     ['size', 'Size (mm)', 'ours, from the mesh', (o) => (o.size_mm ? { text: o.size_mm.map((x) => fmt(x)).join(' × '), sort: o.size_mm[0] } : NA)],
@@ -41,10 +43,12 @@
   const fits = (o) => o.fits === 'yes' || o.fits === 'size only';
   const count = (xs, f) => xs.filter(f).length;
 
-  // Rows shown for a filter state {text, category ('' = all; '(none)' = without one), fitOnly}, sorted by {key, dir}.
+  // Rows shown for a filter state {text, category ('' = all; '(none)' = without one), family, type, fitOnly}, sorted
+  // by {key, dir}.
   function visible(gso, state, sort) {
     const q = (state.text || '').trim().toLowerCase();
     const rows = gso.objects.filter((o) => (!state.category || (o.category || '(none)') === state.category)
+      && (!state.family || o.family === state.family) && (!state.type || o.type === state.type)
       && (!state.fitOnly || fits(o))
       && (!q || [o.name, title(o.name), o.description, o.brand].some((s) => s && s.toLowerCase().includes(q))));
     if (!sort) return rows;
@@ -104,7 +108,7 @@
 
     const notes = h('dl', 'kv');
     for (const [k, v] of summary(gso)) notes.append(h('dt', '', k), h('dd', '', v));
-    const state = { text: '', category: '', fitOnly: false };
+    const state = { text: '', category: '', family: '', type: '', fitOnly: false };
     let sort = { key: 'name', dir: 1 };
     const search = h('input');
     Object.assign(search, { type: 'search', placeholder: 'Search name or brand', ariaLabel: 'Search objects' });
@@ -114,10 +118,18 @@
     for (const o of gso.objects) catCount[o.category || '(none)'] = (catCount[o.category || '(none)'] || 0) + 1;
     cats.append(new root.Option(`All categories (${fmt(gso.objects.length)})`, ''),
       ...Object.entries(catCount).sort((a, b) => b[1] - a[1]).map(([k, v]) => new root.Option(`${k} (${v})`, k)));
+    const tally = (f) => { const c = {}; for (const o of gso.objects) if (f(o)) c[f(o)] = (c[f(o)] || 0) + 1; return Object.entries(c).sort((a, b) => b[1] - a[1]); };
+    const pick = (label, field) => {
+      const s = h('select');
+      s.setAttribute('aria-label', label);
+      s.append(new root.Option(`All ${label.toLowerCase()} (ours)`, ''), ...tally((o) => o[field]).map(([k, v]) => new root.Option(`${k} (${v})`, k)));
+      s.onchange = () => { state[field] = s.value; paint(); };
+      return s;
+    };
     const fitBox = h('input');
     fitBox.type = 'checkbox';
     const shown = h('span', 'objcount');
-    const bar = h('div', 'objfilters gso-bar', search, cats, h('label', '', fitBox, ' only objects that fit our hand'), shown);
+    const bar = h('div', 'objfilters gso-bar', search, cats, pick('Families', 'family'), pick('Types', 'type'), h('label', '', fitBox, ' only objects that fit our hand'), shown);
 
     const head = h('tr', '', h('th', 'gso-pic', 'Picture'));
     for (const [key, label, src] of COLUMNS) {
@@ -183,7 +195,7 @@
     fitBox.onchange = () => { state.fitOnly = fitBox.checked; paint(); };
     const table = h('table', 'gso-table', h('thead', '', head), body);
     sec.append(h('h2', '', 'Google Scanned Objects'),
-      h('p', 'objsummary', 'Candidates to replace our YCB objects. n/a: the dataset does not give the value. Column sources are under each header. Click a picture for three larger views; click a header to sort.'),
+      h('p', 'objsummary', 'Candidates to replace our YCB objects. n/a: the dataset does not give the value. Column sources are under each header. Type and family are our labels, not the dataset\'s (see the section below). Click a picture for three larger views; click a header to sort.'),
       h('div', 'panel', notes), bar, h('div', 'gso-scroll', table), dialog);
     paint();
   }

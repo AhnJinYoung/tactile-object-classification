@@ -1,4 +1,4 @@
-/* GSO shape groups of the Objects tab (gso_groups.js): one card per group, the representative large, the other
+/* GSO types and shape groups of the Objects tab (gso_groups.js): shape-group cards, the representative large, the other
    members small with their names; objects alone in a compact grid. */
 .gsg { margin-top: 2rem; }
 .gsg-level select { font-size: 1rem; padding: 0.2rem 0.4rem; }
@@ -18,3 +18,22 @@
 .gsg-alone-box { margin-top: 1rem; }
 .gsg-alone-box > summary { cursor: pointer; font-weight: 600; padding: 0.4rem 0; }
 .gsg-alone { display: grid; gap: 0.6rem; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); }
+/* Types (gso_groups.js): the proposed one object per type, the overview table, one collapsible card per type. */
+.gsg-picks { display: grid; gap: 0.8rem; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); margin: 0.6rem 0 1.4rem; }
+.gsg-pick { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 0.4rem; }
+.gsg-pick.nofit { border-style: dashed; }
+.gsg-pick b { font-size: 1rem; }
+.gsg-table-box { max-height: 70vh; margin-bottom: 1rem; }
+.gsg-table td.num { text-align: right; }
+.gsg-table .gsg-pic { width: 96px; }
+.gsg-row { cursor: pointer; }
+.gsg-row:hover { background: var(--panel); }
+.gsg-family > h3 { margin: 1.4rem 0 0.4rem; text-transform: capitalize; }
+.gsg-type { border: 1px solid var(--line); border-radius: 8px; margin: 0.5rem 0; padding: 0.2rem 0.8rem; }
+.gsg-type > summary { cursor: pointer; padding: 0.5rem 0; font-size: 1.05rem; }
+.gsg-type[open] { padding-bottom: 0.8rem; }
+.gsg-chosen { display: flex; gap: 1rem; align-items: flex-end; flex-wrap: wrap; margin-bottom: 0.8rem; }
+.gsg-chosen figcaption { color: var(--accent); font-weight: 600; }
+.gsg-card h4, .gsg-type h4 { margin: 0 0 0.4rem; font-size: 0.95rem; }
+.gsg-card { margin-top: 0.6rem; }
+.gsg-mixed { margin: 0 0 0.4rem; font-size: 0.85rem; font-weight: 600; color: var(--warn); }

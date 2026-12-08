@@ -11,8 +11,8 @@ const obj = (name, extra = {}) => ({ name, description: null, category: 'Toys', 
 const GSO = {
   limits: { longest_m: 0.11, mass_kg: 0.2, shortest_m: 0.02 }, soft_categories: { Shoe: 'shoe' }, chunk: 200,
   objects: [
-    obj('Ring_Stack', { brand: 'Vtech', description: 'Vtech Stack & Sing Rings' }),
-    obj('Big_Shoe', { category: 'Shoe', size_mm: [300, 110, 90], soft: 'shoe', fits: 'no', fit_reasons: ['soft (shoe)', 'too long'], watertight: false }),
+    obj('Ring_Stack', { brand: 'Vtech', description: 'Vtech Stack & Sing Rings', type: 'baby toy', family: 'toys' }),
+    obj('Big_Shoe', { category: 'Shoe', size_mm: [300, 110, 90], soft: 'shoe', fits: 'no', fit_reasons: ['soft (shoe)', 'too long'], watertight: false, type: 'shoe', family: 'footwear' }),
     obj('Mystery', { category: null, size_mm: null, volume_cm3: null, fits: null, in_port: false, image: null }),
   ],
 };
@@ -29,6 +29,8 @@ test('cells: dataset values, n/a where missing, our measures marked', () => {
   assert.equal(cell('fits', shoe).text, 'no: soft (shoe), too long');
   assert.equal(cell('fits', ring).text, 'by size (mass n/a)');
   assert.equal(cell('size', mystery), null);
+  assert.equal(cell('type', shoe).text, 'shoe');
+  assert.equal(cell('family', mystery), null);
   assert.equal(cell('mass', obj('x', { mass_g: 120 })).text, '120.0');
 });
 
@@ -37,6 +39,9 @@ test('filters and sorting keep n/a last', () => {
   assert.deepEqual(names(visible(GSO, { text: 'vtech' })), ['Ring_Stack']);
   assert.deepEqual(names(visible(GSO, { category: '(none)' })), ['Mystery']);
   assert.deepEqual(names(visible(GSO, { fitOnly: true })), ['Ring_Stack']);
+  assert.deepEqual(names(visible(GSO, { family: 'footwear' })), ['Big_Shoe']);
+  assert.deepEqual(names(visible(GSO, { type: 'baby toy' })), ['Ring_Stack']);
+  assert.deepEqual(names(visible(GSO, {}, { key: 'type', dir: 1 })), ['Ring_Stack', 'Big_Shoe', 'Mystery']);
   assert.deepEqual(names(visible(GSO, {}, { key: 'size', dir: 1 })), ['Ring_Stack', 'Big_Shoe', 'Mystery']);
   assert.deepEqual(names(visible(GSO, {}, { key: 'size', dir: -1 })), ['Big_Shoe', 'Ring_Stack', 'Mystery']);
 });

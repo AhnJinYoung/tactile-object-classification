@@ -1,4 +1,5 @@
 // Shared by the Node tests: Python's reference data (Hydra compositions, symbol values) and the page scripts.
+// Run them with: node --test tests/js/*.test.js (Node 22 treats a bare directory argument as a module to run).
 const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
