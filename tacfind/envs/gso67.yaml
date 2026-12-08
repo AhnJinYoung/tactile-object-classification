@@ -38,7 +38,7 @@ objects:
      label: Coffee can, flags: [], note: ""}
   - {name: Tag_Dishtowel_Green, origin: "type pick: cloth", label: Folded dish towel, flags: [soft], note: ""}
   - {name: Razer_Taipan_Black_Ambidextrous_Gaming_Mouse, origin: "type pick: computer mouse",
-     label: Computer mouse with cable, flags: [cord], note: "The cable makes it 174 mm long; the mouse alone is small."}
+     label: Computer mouse with cable, flags: [cord], note: "The cable makes it long; the mouse alone is small."}
   - {name: Snack_Catcher_Snack_Dispenser, origin: "type pick: cup", label: Toddler snack cup, flags: [],
      note: "Two handles."}
   - {name: Nikon_1_AW1_w11275mm_Lens_Silver, origin: "type pick: electronic device", label: Camera lens, flags: [],
