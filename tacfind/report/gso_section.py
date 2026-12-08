@@ -12,7 +12,8 @@ from tacfind.report.sprites import sheet
 FOLDER = "gso"                     # runs/dev/gso/ (cache) and the published folder of the sprites
 VIEWS = ("threequarter", "side", "hand")
 CHUNK, COLS = 200, 10              # objects per sprite sheet, cells per sheet row
-QUALITY = {"threequarter": 55, "side": 50, "hand": 50}  # WebP quality per view (size budget of the page)
+# per view: (cell w, h px; WebP quality), downsized from the 320 x 240 renders to keep the page near 13 MB of sprites
+CELL = {"threequarter": ((280, 210), 50), "side": ((240, 180), 45), "hand": ((280, 210), 45)}
 KEEP = ("name", "description", "category", "brand", "mass_g", "in_port", "size_mm", "volume_cm3", "faces",
         "watertight", "collision_pieces", "density_g_cm3", "soft", "fits", "fit_reasons", "sdf_inertial")
 
@@ -41,7 +42,7 @@ def gso_section(cache: Path) -> dict | None:
         for k in range(0, len(rendered), CHUNK):
             files = [cache / f"{n}_{v}.webp" for n in rendered[k:k + CHUNK]]
             name = f"{v}_{k // CHUNK}.webp"
-            grid = sheet(files, cache / "sprites" / name, QUALITY[v], COLS)
+            grid = sheet(files, cache / "sprites" / name, CELL[v][1], COLS, CELL[v][0])
             sprites[v].append({"src": f"{FOLDER}/{name}", **grid})
     objects = [{**{k: o.get(k) for k in KEEP}, "image": index.get(o["name"])} for o in cat["objects"]]
     return {**{k: cat[k] for k in ("sources", "limits", "soft_categories")}, "annotation_keys": keys,

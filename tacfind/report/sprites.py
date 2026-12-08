@@ -12,8 +12,9 @@ from PIL import Image
 COLS = 8  # cells per sprite row
 
 
-def sheet(images: list[Path], out: Path, quality: int, cols: int = COLS) -> dict:
-    """One WebP grid of `images`, row-major, every cell the size of the first image (others are resized to it).
+def sheet(images: list[Path], out: Path, quality: int, cols: int = COLS, cell: tuple[int, int] | None = None) -> dict:
+    """One WebP grid of `images`, row-major, every cell of size `cell` (w, h px; default: the first image's size;
+    other sizes are resized to it).
     Kept while newer than every image and made from the same image list (`out`.json).
 
     Args:
@@ -21,6 +22,7 @@ def sheet(images: list[Path], out: Path, quality: int, cols: int = COLS) -> dict
         out: The sprite file to write.
         quality: WebP quality of the sprite.
         cols: Cells per row (fewer when there are fewer images).
+        cell: Cell size (w, h) in px, or None for the first image's size.
 
     Returns:
         {"cols", "rows", "w", "h"} of the grid (cell size in px); the sheet is exactly cols * w by rows * h px.
@@ -28,10 +30,11 @@ def sheet(images: list[Path], out: Path, quality: int, cols: int = COLS) -> dict
     meta, names = out.with_suffix(".json"), [p.name for p in images]
     if out.is_file() and meta.is_file() and out.stat().st_mtime >= max(p.stat().st_mtime for p in images):
         grid = json.loads(meta.read_text())
-        if grid.pop("images") == names and grid.pop("quality") == quality and grid["cols"] == min(cols, len(images)):
+        same = grid.pop("images") == names and grid.pop("quality") == quality and grid["cols"] == min(cols, len(images))
+        if same and (cell is None or (grid["w"], grid["h"]) == tuple(cell)):
             return grid
-    first = Image.open(images[0])
-    grid = {"cols": min(cols, len(images)), "rows": -(-len(images) // cols), "w": first.width, "h": first.height}
+    w, h = cell or Image.open(images[0]).size
+    grid = {"cols": min(cols, len(images)), "rows": -(-len(images) // cols), "w": w, "h": h}
     canvas = Image.new("RGB", (grid["cols"] * grid["w"], grid["rows"] * grid["h"]))
     for i, path in enumerate(images):
         img = Image.open(path).convert("RGB")

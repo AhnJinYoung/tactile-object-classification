@@ -27,6 +27,6 @@ th[aria-sort="descending"] .gso-sort::after { content: " ▼"; }
 .gso-dialog { max-width: min(1100px, 96vw); border: 1px solid var(--line); border-radius: 8px; background: var(--panel);
   color: var(--fg); padding: 1rem; }
 .gso-dialog::backdrop { background: rgb(0 0 0 / 0.5); }
-.gso-views { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 0.8rem; }
+.gso-views { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 0.8rem; }
 .gso-views figure { margin: 0; }
 .gso-big { display: block; width: 100%; border-radius: 4px; border: 1px solid var(--line); }
