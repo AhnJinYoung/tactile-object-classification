@@ -21,6 +21,7 @@ from pathlib import Path
 import numpy as np
 
 from tacfind.envs.ycb import LIMITS
+from tacfind.proc import set_title
 
 FUEL = "https://fuel.gazebosim.org/1.0/GoogleResearch/models"
 FILES = ("metadata.pbtxt", "model.sdf")
@@ -164,6 +165,7 @@ def build(data: Path, out: Path, workers: int = 8) -> dict:
 
 
 if __name__ == "__main__":
+    set_title(f"gso_{sys.argv[1]}")
     if sys.argv[1] == "fetch":
         fetch(Path(sys.argv[2]))
     else:
