@@ -38,5 +38,6 @@ test('summary in plain words', () => {
   assert.equal(s['All objects'], '6 objects form 3 shape groups: 2 groups hold more than one object (5 objects in all), 1 object has no look-alike.');
   assert.equal(s['Biggest groups'], 'Asus X99Deluxe and 2 more · Cup and 1 more');
   assert.match(s['Fit our hand by size'], /^3 objects form 2 shape groups: 1 group holds/);
+  assert.equal(s['Biggest groups that fit'], 'Cup and 1 more');
   assert.match(s['How it is measured'], /more than 3 times the level .* more than 50 mm .* about 0.8 mm/);
 });

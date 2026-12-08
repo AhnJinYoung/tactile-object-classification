@@ -7,6 +7,7 @@
   const title = (name) => name.replace(/_/g, ' ');
   const fits = (o) => o.fits === 'yes' || o.fits === 'size only';
   const key = (level) => String(level);
+  const lead = (g) => (g.shown.includes(g.rep) ? g.rep : g.shown[0]);  // the representative, or a shown member
   const n = (x, one, many) => `${fmt(x)} ${x === 1 ? one : many}`;
 
   // Groups at a level, each restricted to the objects a filter keeps; fitOnly drops the others first.
@@ -28,7 +29,7 @@
   function summary(gso, level) {
     const G = gso.groups;
     const line = (c) => `${n(c.objects, 'object', 'objects')} form ${n(c.groups, 'shape group', 'shape groups')}: ${n(c.multi, 'group holds', 'groups hold')} more than one object (${fmt(c.inMulti)} objects in all), ${n(c.alone, 'object has', 'objects have')} no look-alike.`;
-    const big = (c) => c.biggest.map((g) => `${title(gso.objects[g.rep].name)} and ${g.shown.length - 1} more`).join(' · ') || 'none';
+    const big = (c) => c.biggest.map((g) => `${title(gso.objects[lead(g)].name)} and ${g.shown.length - 1} more`).join(' · ') || 'none';
     const all = counts(gso, level), fit = counts(gso, level, true);
     return [
       ['All objects', line(all)],
@@ -122,9 +123,9 @@
       const others = g.shown.filter((k) => k !== g.rep);
       const facts = h('p', 'gsg-facts', h('b', '', `${g.shown.length} objects`), ` · size ${sizeText(g)}`,
         ` · surfaces differ by at most ${fmt(g.spread_mm, 1)} mm · ${categories(gso, g.shown)}`);
-      const lead = g.shown.includes(g.rep) ? g.rep : g.shown[0];
-      return h('article', 'gsg-card', h('h3', '', title(gso.objects[lead].name)), facts,
-        h('div', 'gsg-body', tile(lead, 'gsg-rep'), h('div', 'gsg-members', ...others.filter((k) => k !== lead).map((k) => tile(k, 'gsg-member')))));
+      const first = lead(g);
+      return h('article', 'gsg-card', h('h3', '', title(gso.objects[first].name)), facts,
+        h('div', 'gsg-body', tile(first, 'gsg-rep'), h('div', 'gsg-members', ...others.filter((k) => k !== first).map((k) => tile(k, 'gsg-member')))));
     }
 
     function paint() {
