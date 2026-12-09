@@ -57,6 +57,9 @@
     return lines;
   }
 
+  // The estimated physics entry of an object (gso.physics of gso_phys.js), or null.
+  const physics = (gso, name) => ((gso.physics && gso.physics.objects) || []).find((o) => o.name === name && !o.error) || null;
+
   // [key, header, cell(it, gso) -> {text, sort}]
   const COLUMNS = [
     ['name', 'Name', (it) => ({ text: it.label, sort: it.label.toLowerCase() })],
@@ -65,7 +68,10 @@
     ['volume', 'Volume (cm³)', (it) => ({ text: `${it.o.watertight ? '' : '~'}${fmt(it.o.volume_cm3, it.o.volume_cm3 < 10 ? 1 : 0)}`, sort: it.o.volume_cm3 })],
     ['closed', 'Closed mesh', (it) => ({ text: yes(it.o.watertight), sort: it.o.watertight ? 1 : 0 })],
     ['pieces', 'Collision pieces', (it) => ({ text: String(it.o.collision_pieces), sort: it.o.collision_pieces })],
-    ['physics', 'Mass, friction, material', () => ({ text: 'n/a', sort: 0 })],
+    ['physics', 'Mass (estimated), materials', (it, gso) => {
+      const p = physics(gso, it.name);
+      return p ? { text: `~${fmt(p.mass_g)} g · ${[...new Set(p.parts.map((q) => q.material))].join(', ')}`, sort: p.mass_g } : { text: 'n/a', sort: 0 };
+    }],
     ['soft', 'Soft in reality', (it) => ({ text: yes(it.soft), sort: it.soft ? 1 : 0 })],
     ['fits', 'Fits our hand by size', (it) => ({ text: yes(it.o.fits_size), sort: it.o.fits_size ? 0 : 1 })],
     ['attention', 'Needs attention', (it, gso) => { const a = attention(gso, it); return { text: a.join('; ') || '—', sort: a.length }; }],
@@ -142,7 +148,7 @@
     sec.append(h('h2', '', `GSO dataset: ${fmt(gso.dataset.rows.length)} objects`),
       h('p', 'objsummary', `The Google Scanned Objects chosen for TacSeek (${gso.dataset.source}). Name: our plain name, the dataset's name below it. Notes and flags come from looking at each object's pictures (an AI model, not the dataset). Click a picture for three larger views; click a header to sort.`),
       h('div', 'panel', notes),
-      h('p', 'muted', 'Mass, friction and material: n/a for every object here. The dataset gives none of them; they must be weighed or estimated before training.'),
+      h('p', 'muted', gso.physics ? 'Mass and materials: our estimates from material (see "Point clouds and estimated physical values" below); the dataset gives none of them.' : 'Mass, friction and material: n/a for every object here. The dataset gives none of them; they must be weighed or estimated before training.'),
       h('div', 'objfilters gso-bar', search, h('label', '', box, ' only objects that need attention'), shown),
       h('div', 'gso-scroll', h('table', 'gso-table gss-table', h('thead', '', head), body)), dialog);
     paint();

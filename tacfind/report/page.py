@@ -9,6 +9,7 @@ from datetime import date
 from pathlib import Path
 
 from tacfind.report.configs import CONFIGS, REPO, config_sources
+from tacfind.report.gso_physics import FOLDER as GSO67, physics_files, physics_section
 from tacfind.report.gso_section import FOLDER as GSO, gso_files, gso_section
 from tacfind.report.runs import collect_runs, load_notes, planned
 from tacfind.report.specs import load_specs
@@ -17,10 +18,10 @@ from tacfind.report.versions import VERSIONS, collect_versions
 
 SRC = REPO / "docs" / "report" / "src"
 SCRIPTS = ("symbols.js", "compose.js", "charts.js", "diagram.js", "scene.js", "results.js", "arch.js", "selection.js",
-           "gallery.js", "gso.js", "gso_edits.js", "gso_edit_ui.js", "gso_groups.js", "gso_set.js", "showcase.js",
+           "gallery.js", "gso.js", "gso_edits.js", "gso_edit_ui.js", "gso_groups.js", "gso_set.js", "gso_phys.js", "showcase.js",
            "evaluation.js", "failures.js", "perception.js", "tracedraw.js", "trace.js", "probe.js", "confuse.js",
            "reports.js", "app.js")  # load order
-STYLES = ("style.css", "failures.css", "gso.css", "gso_groups.css")
+STYLES = ("style.css", "failures.css", "gso.css", "gso_groups.css", "gso_phys.css")
 ROBOT_FRAME = "table_sanity_150.png"  # a rendered frame of our scene: arm, hand and objects on the table
 ENV_VIDEO = "table_sanity.mp4"  # scripted explorer, no learning (environment check)
 YCB_FILE = REPO / "tacfind" / "envs" / "ycb.py"
@@ -35,11 +36,14 @@ def page_data(runs_dir: Path, notes_path: Path, configs: Path = CONFIGS) -> dict
     runs = collect_runs(runs_dir, sources, notes)
     dev = runs_dir / "dev"
     frame = robot_frame(dev)
+    gso = gso_section(dev / GSO)
+    if gso:
+        gso["physics"] = physics_section(dev / GSO67)
     return {
         "generated": date.today().isoformat(),
         "runs": runs, "planned": planned(sources, runs, notes), "config": sources, "specs": load_specs(),
         "envCheck": {"video": f"videos/dev/{ENV_VIDEO}"} if (dev / ENV_VIDEO).is_file() else None,
-        "ycb": ycb_objects(), "gallery": object_gallery(dev / GALLERY), "gso": gso_section(dev / GSO),
+        "ycb": ycb_objects(), "gallery": object_gallery(dev / GALLERY), "gso": gso,
         "robotImage": f"images/{frame.name}" if frame else None,
     }
 
@@ -97,7 +101,8 @@ def side_files(data: dict, runs_dir: Path) -> dict[str, Path]:
         out[data["robotImage"]] = dev / Path(data["robotImage"]).name
     for view, sp in (data["gallery"] or {}).get("sprites", {}).items():
         out[sp["src"]] = dev / GALLERY / "sprites" / f"{view}.webp"
-    return out | gso_files(data.get("gso"), dev / GSO)
+    gso = data.get("gso") or {}
+    return out | gso_files(gso, dev / GSO) | physics_files(gso.get("physics"), dev / GSO67)
 
 
 def render_html(data: dict, src: Path = SRC) -> str:

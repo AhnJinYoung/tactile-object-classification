@@ -1,11 +1,14 @@
 """Light tests of the GSO asset build (`tacfind/assets/`) on synthetic shapes: rigidity map, part rules, the
 two-part box's mass properties, per-point features, the MJCF writer and checker, and the committed labels file."""
 
+import json
+
 import numpy as np
 import pytest
 from omegaconf import OmegaConf
 
 from tacfind.assets import build, mass, materials, mjcf, parts
+from tacfind.report.gso_physics import physics_files, physics_section
 
 TABLE, SOFTNESS = materials.load()
 
@@ -96,3 +99,18 @@ def test_labels_file_is_consistent():
             assert lo <= spec["mass"]["g"] <= hi and spec["mass"]["how"], name
     dataset = OmegaConf.load(build.REPO / "tacfind" / "envs" / "gso67.yaml").objects
     assert sorted(labels) == sorted(o.name for o in dataset)   # labels cover exactly the 67 dataset objects
+
+
+def test_page_section_reads_the_summary_and_sprites(tmp_path):
+    check = {"pass": True, "tilt_deg": 0.4, "penetration_mm": 0.1, "mass_err": 0.0, "inertia_err": 0.0}
+    entry = {"name": "Mug", "parts": [], "mass_g": 400, "felt_mm": {"mean": 1.23, "p95": 2.5},
+             "checks": {"material": check, "rigid": check}}
+    (tmp_path / "summary.json").write_text(json.dumps([entry, {"name": "Bad", "error": "E"}]))
+    (tmp_path / "sprites").mkdir()
+    (tmp_path / "sprites" / "cloud_part.json").write_text(json.dumps(
+        {"cols": 4, "rows": 1, "w": 720, "h": 200, "images": ["Mug_part.png"], "quality": 72}))
+    sec = physics_section(tmp_path)
+    assert [o["cell"] for o in sec["objects"]] == [0, None] and sec["objects"][0]["felt_mm"] == 1.23
+    assert sec["sprites"]["part"]["src"] == "gso67/cloud_part.webp" and len(sec["scale"]) == 11
+    assert list(physics_files(sec, tmp_path)) == ["gso67/cloud_part.webp"]
+    assert physics_section(tmp_path / "missing") is None
