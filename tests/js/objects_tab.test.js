@@ -14,7 +14,7 @@ const DATA = {
 
 test('overview in plain words from the data', () => {
   const o = Object.fromEntries(tab.overview(DATA));
-  assert.equal(o['YCB objects'], '3 objects in the simulation now (2 for training, 1 held out for zero-shot tests), chosen from the 4 objects of the YCB scans.');
+  assert.equal(o['YCB objects'], '3 objects in the simulation now (2 for training, 1 zero-shot objects), chosen from the 4 objects of the YCB scans.');
   assert.match(o['GSO dataset'], /^3 Google Scanned Objects chosen by the user on 2026-12-08 as the next set; not in the simulation yet\./);
   assert.match(o['How they were chosen'], /^from the full list of 1,033 Google Scanned Objects: .* the user kept these 2 and added 1 by hand\.$/);
   assert.deepEqual(tab.overview({ gallery: null, gso: null }), []);

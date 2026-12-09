@@ -11,7 +11,7 @@
     const g = data.gallery, gso = data.gso, D = gso && gso.dataset, out = [];
     if (g) {
       const train = g.objects.filter((o) => o.split === 'train').length, held = g.objects.filter((o) => o.split === 'heldout').length;
-      out.push(['YCB objects', `${train + held} objects in the simulation now (${train} for training, ${held} held out for zero-shot tests), chosen from the ${g.objects.length} objects of the YCB scans.`]);
+      out.push(['YCB objects', `${train + held} objects in the simulation now (${train} for training, ${held} zero-shot objects), chosen from the ${g.objects.length} objects of the YCB scans.`]);
     }
     if (D) {
       const hand = D.rows.filter((r) => r.origin === 'added by hand').length;
