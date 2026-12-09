@@ -1,31 +1,62 @@
-// Objects tab, right after the YCB objects: the TacSeek GSO dataset, the 67 Google Scanned Objects chosen by the user
-// (data.gso.dataset of tacfind/report/gso_dataset.py, from tacfind/envs/gso67.yaml), with each object's measured facts
-// (data.gso.objects), a summary in plain words, look-alike pairs and a filter for the objects that need attention.
+// Objects tab, section "GSO dataset: 67 objects": the data model of the 67 Google Scanned Objects chosen for TacSeek
+// (data.gso.dataset of tacfind/report/gso_dataset.py, from tacfind/envs/gso67.yaml) joined with each object's measured
+// facts (data.gso.objects) and estimated physics (data.gso.physics, tacfind/report/gso_physics.py): the main group of
+// every object, its tags, the summary in plain words and the overview table's columns. gso_set_view.js draws it.
 (function (root) {
   'use strict';
   const fmt = (x, d = 0) => Number(x).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
   const title = (name) => name.replace(/_/g, ' ');
-  const yes = (b) => (b ? 'yes' : 'no');
   const list = (xs) => (xs.length ? `: ${xs.join(', ')}` : '');
 
-  // One item per dataset object: the definition row + o (its page object), soft, twins (labels of look-alikes).
+  // The four headings of the cards, in display order. An object is listed once, under the first that applies in
+  // PRECEDENCE; its other points show as tags.
+  const GROUPS = [
+    ['fit', 'Fit our hand', 'Rigid, one solid item, and inside our hand\'s size guide.'],
+    ['size', 'Too large or too thin for our hand', 'Rigid and one item, but outside the size guide.'],
+    ['soft', 'Soft in reality (simulated as rigid)', 'Fabric, plush, foam or a bendy cable: they give or bend in the hand; the simulation keeps every object rigid.'],
+    ['loose', 'Several loose pieces or a retail pack', 'Not one solid item: two loose things scanned together, or a box or card the item is sold in.'],
+  ];
+  const PRECEDENCE = 'An object is listed once, under the first heading that applies in this order: several loose pieces or a retail pack, then soft in reality, then too large or too thin, else fit our hand. Its other points show as tags.';
+
+  const physics = (gso, name) => ((gso.physics && gso.physics.objects) || []).find((o) => o.name === name && !o.error) || null;
+
+  // Size problems of a page object ([] = fits our hand by size).
+  function sizeProblems(gso, o) {
+    const L = gso.limits, s = o.size_mm, out = [];
+    if (s[0] > 1000 * L.longest_m) out.push({ key: 'long', text: `too long for our hand (${fmt(s[0])} mm)` });
+    if (s[s.length - 1] < 1000 * L.shortest_m) out.push({ key: 'thin', text: `too thin (${fmt(s[s.length - 1])} mm)` });
+    return out;
+  }
+
+  // The main group key of an item (see PRECEDENCE).
+  function mainGroup(it) {
+    if (it.flags.includes('pieces') || it.flags.includes('package')) return 'loose';
+    if (it.flags.includes('soft')) return 'soft';
+    return it.sizeProblems.length ? 'size' : 'fit';
+  }
+
+  // One item per dataset object: definition row + o (page object), p (physics or null), soft, twins, sizeProblems,
+  // group, tags [{key, text}] (every point that needs attention).
   function items(gso) {
     const D = gso.dataset;
-    const out = D.rows.map((r) => ({ ...r, o: gso.objects[r.index], soft: r.flags.includes('soft'), twins: [] }));
+    const out = D.rows.map((r) => ({ ...r, o: gso.objects[r.index], p: physics(gso, r.name), soft: r.flags.includes('soft'), twins: [] }));
     for (const p of D.pairs) { out[p.a].twins.push(out[p.b].label); out[p.b].twins.push(out[p.a].label); }
+    for (const it of out) {
+      it.sizeProblems = sizeProblems(gso, it.o);
+      it.group = mainGroup(it);
+      it.tags = [...it.sizeProblems, ...it.flags.map((f) => ({ key: f, text: D.flags[f] })),
+        ...(it.o.watertight ? [] : [{ key: 'open', text: 'open mesh' }]),
+        ...(it.twins.length ? [{ key: 'twin', text: `feels almost like ${it.twins.join(', ')}` }] : [])];
+    }
     return out;
   }
 
   // Why an object needs attention, in plain words ([] = nothing).
-  function attention(gso, it) {
-    const L = gso.limits, s = it.o.size_mm, out = [];
-    if (s && s[0] > 1000 * L.longest_m) out.push(`too long for our hand (${fmt(s[0])} mm)`);
-    if (s && s[s.length - 1] < 1000 * L.shortest_m) out.push(`too thin (${fmt(s[s.length - 1])} mm)`);
-    if (!it.o.watertight) out.push('open mesh');
-    for (const f of it.flags) out.push(gso.dataset.flags[f]);
-    if (it.twins.length) out.push(`feels almost like ${it.twins.join(', ')}`);
-    return out;
-  }
+  const attention = (it) => it.tags.map((t) => t.text);
+
+  // Tags not already said by the object's heading.
+  const OWN = { loose: ['pieces', 'package'], soft: ['soft'], size: ['long', 'thin'], fit: [] };
+  const extraTags = (it) => it.tags.filter((t) => !OWN[it.group].includes(t.key));
 
   // [label, text] lines on top of the section. ycb: data.gallery (or null).
   function summary(gso, ycb) {
@@ -34,127 +65,75 @@
     const med = (xs) => (xs.length % 2 ? xs[(xs.length - 1) / 2] : (xs[xs.length / 2 - 1] + xs[xs.length / 2]) / 2);
     const names = (f) => its.filter(f).map((it) => it.label);
     const flagged = (f) => names((it) => it.flags.includes(f));
-    const fit = its.filter((it) => it.o.fits_size).length, hand = its.filter((it) => it.origin === 'added by hand').length;
-    const over = [lim, 150, 200, 300].map((t) => `over ${fmt(t)} mm: ${longest.filter((x) => x > t).length}`).join(' · ');
-    const pairs = gso.dataset.pairs.map((p) => `${its[p.a].label} and ${its[p.b].label} (${fmt(p.chamfer_mm, 1)} mm apart, sides within ${fmt(p.gap_mm)} mm)`);
+    const fit = its.filter((it) => !it.sizeProblems.length).length, hand = its.filter((it) => it.origin === 'added by hand').length;
+    const pairs = gso.dataset.pairs.map((p) => `${its[p.a].label} and ${its[p.b].label}`);
     const range = (xs) => `longest side ${fmt(xs[0])}–${fmt(xs[xs.length - 1])} mm (middle ${fmt(med(xs))} mm)`;
+    const built = its.filter((it) => it.p).length;
     const lines = [
-      ['What it is', `${n} objects chosen by the user on 2026-12-08: ${n - hand} from the one-object-per-type proposal and ${hand} added by hand. Types no longer decide anything.`],
-      ['Fits our hand by size', `${fit} of ${n} (longest side at most ${fmt(lim)} mm, shortest at least ${fmt(1000 * L.shortest_m)} mm). ${longest.filter((x) => x > lim).length} are too long, ${its.filter((it) => it.o.size_mm[2] < 1000 * L.shortest_m).length} too thin.`],
-      ['Longest side', `shortest ${fmt(longest[0])} mm, middle ${fmt(med(longest))} mm, longest ${fmt(longest[n - 1])} mm. ${over}.`],
+      ['What it is', `${n} objects chosen by the user on 2026-12-08: ${n - hand} from the one-object-per-type proposal and ${hand} added by hand. Not in the simulation yet.`],
+      ['Fits our hand by size', `${fit} of ${n} (longest side at most ${fmt(lim)} mm, shortest at least ${fmt(1000 * L.shortest_m)} mm). ${names((it) => it.sizeProblems.some((s) => s.key === 'long')).length} are too long, ${names((it) => it.sizeProblems.some((s) => s.key === 'thin')).length} too thin. Sizes: ${range(longest)}.`],
       ['Soft in reality', `${flagged('soft').length}${list(flagged('soft'))}. The simulation keeps them rigid.`],
-      ['Open meshes', `${names((it) => !it.o.watertight).length}${list(names((it) => !it.o.watertight))}.`],
-      ['Not one solid item', `several loose pieces scanned together: ${flagged('pieces').length}${list(flagged('pieces'))}. A retail box or pack, not the item: ${flagged('package').length}${list(flagged('package'))}. The scan is not what the name says: ${flagged('mismatch').length}${list(flagged('mismatch'))}.`],
-      ['Cables and moving parts', `with a cable, cord or string: ${flagged('cord').length}; with moving parts: ${flagged('moving').length} (all rigid in the simulation).`],
-      ['Look-alikes in the set', pairs.length ? `${pairs.length} pairs feel almost the same by touch: ${pairs.join('; ')}.` : 'none.'],
+      ['Not one solid item', `several loose pieces: ${flagged('pieces').length}${list(flagged('pieces'))}. A retail box or pack: ${flagged('package').length}${list(flagged('package'))}.`],
+      ['Other points', `the scan is not what the name says: ${flagged('mismatch').length}; with a cable, cord or string: ${flagged('cord').length}; with moving parts: ${flagged('moving').length}; open scan mesh (volume approximate): ${names((it) => !it.o.watertight).length}. All are one rigid body in the simulation.`],
+      ['Look-alike pairs', pairs.length ? `${pairs.length} pairs feel almost the same by touch: ${pairs.join('; ')}.` : 'none.'],
+      ['Physical values', gso.physics ? `estimated for ${built} of ${n} from the material of each part, not measured. The dataset itself gives no mass, material, friction or stiffness, only the scanned shape and colours.` : 'n/a: the dataset gives no mass, material, friction or stiffness; not estimated yet.'],
     ];
     const ycbObjs = ycb ? ycb.objects.filter((o) => o.split === 'train' || o.split === 'heldout') : [];
     if (ycbObjs.length) {
       const y = ycbObjs.map((o) => 10 * Math.max(...o.box_cm)).sort((a, b) => a - b);
       const yFit = ycbObjs.filter((o) => 10 * Math.max(...o.box_cm) <= lim && 10 * Math.min(...o.box_cm) >= 1000 * L.shortest_m).length;
-      lines.push(['Compared with our YCB set', `YCB: ${ycbObjs.length} objects, ${range(y)}, ${yFit} fit by size. This set: ${n} objects, ${range(longest)}, ${fit} fit by size.`]);
+      lines.push(['Compared with YCB', `YCB: ${ycbObjs.length} objects, ${range(y)}, ${yFit} fit by size. This set: ${n} objects, ${range(longest)}, ${fit} fit by size.`]);
     }
     return lines;
   }
 
-  // The estimated physics entry of an object (gso.physics of gso_phys.js), or null.
-  const physics = (gso, name) => ((gso.physics && gso.physics.objects) || []).find((o) => o.name === name && !o.error) || null;
+  // How the mass was estimated, in two or three words.
+  function massHow(how) {
+    if (/^material x volume/.test(how)) return 'material × volume';
+    if (/^name:/.test(how)) return 'from the label';
+    if (/^product:/.test(how)) return 'product data';
+    return 'typical for the product';
+  }
+  const span = (xs, d) => { const lo = Math.min(...xs), hi = Math.max(...xs); return { lo, hi, text: lo === hi ? fmt(lo, d) : `${fmt(lo, d)}–${fmt(hi, d)}` }; };
+  const rest = (r) => (!r.material.pass || !r.rigid.pass ? 'fails' : r.material.tilt_deg > 5 ? `tips over ${fmt(r.material.tilt_deg)}°` : 'stays put');
+  const NA = null;
+  const phys = (f) => (it) => (it.p ? f(it.p, it) : NA);
 
-  // [key, header, cell(it, gso) -> {text, sort}]
+  // [key, header, cell(it) -> {text, sort, small?, bar?: [lo, hi]} or NA (n/a)]
   const COLUMNS = [
-    ['name', 'Name', (it) => ({ text: it.label, sort: it.label.toLowerCase() })],
-    ['origin', 'Where it came from', (it) => ({ text: it.origin, sort: it.origin })],
+    ['name', 'Name', (it) => ({ text: it.label, sort: it.label.toLowerCase(), small: title(it.name) })],
+    ['group', 'Listed under', (it) => ({ text: GROUPS.find((g) => g[0] === it.group)[1], sort: GROUPS.findIndex((g) => g[0] === it.group) })],
+    ['origin', 'Origin', (it) => ({ text: it.origin === 'added by hand' ? 'added by hand' : `type pick (${it.origin.slice(11)})`, sort: it.origin })],
     ['size', 'Size (mm)', (it) => ({ text: it.o.size_mm.map((x) => fmt(x)).join(' × '), sort: it.o.size_mm[0] })],
-    ['volume', 'Volume (cm³)', (it) => ({ text: `${it.o.watertight ? '' : '~'}${fmt(it.o.volume_cm3, it.o.volume_cm3 < 10 ? 1 : 0)}`, sort: it.o.volume_cm3 })],
-    ['closed', 'Closed mesh', (it) => ({ text: yes(it.o.watertight), sort: it.o.watertight ? 1 : 0 })],
-    ['pieces', 'Collision pieces', (it) => ({ text: String(it.o.collision_pieces), sort: it.o.collision_pieces })],
-    ['physics', 'Mass (estimated), materials', (it, gso) => {
-      const p = physics(gso, it.name);
-      return p ? { text: `~${fmt(p.mass_g)} g · ${[...new Set(p.parts.map((q) => q.material))].join(', ')}`, sort: p.mass_g } : { text: 'n/a', sort: 0 };
-    }],
-    ['soft', 'Soft in reality', (it) => ({ text: yes(it.soft), sort: it.soft ? 1 : 0 })],
-    ['fits', 'Fits our hand by size', (it) => ({ text: yes(it.o.fits_size), sort: it.o.fits_size ? 0 : 1 })],
-    ['attention', 'Needs attention', (it, gso) => { const a = attention(gso, it); return { text: a.join('; ') || '—', sort: a.length }; }],
-    ['note', 'Note', (it) => ({ text: it.note || '—', sort: it.note })],
+    ['fits', 'Fits our hand', (it) => ({ text: it.sizeProblems.length ? `no: ${it.sizeProblems.map((s) => s.key === 'long' ? 'too long' : 'too thin').join(', ')}` : 'yes', sort: it.sizeProblems.length })],
+    ['mass', 'Mass (g, estimated)', phys((p) => ({ text: `~${fmt(p.mass_g)}`, sort: p.mass_g, small: massHow(p.mass_how) }))],
+    ['parts', 'Parts · materials', phys((p) => ({ text: `${p.parts.length} · ${[...new Set(p.parts.map((q) => q.material))].join(', ')}`, sort: p.parts.length }))],
+    ['rigidity', 'Rigidity (0 soft – 1 rigid)', phys((p) => { const s = span(p.parts.map((q) => q.rigidity), 2); return { text: s.text, sort: s.lo, bar: [s.lo, s.hi] }; })],
+    ['friction', 'Friction on rubber', phys((p) => { const s = span(p.parts.map((q) => q.friction), 1); return { text: s.text, sort: s.lo }; })],
+    ['com', 'Centre of mass shift (mm)', phys((p) => ({ text: fmt(p.com_vs_uniform_mm, 1), sort: p.com_vs_uniform_mm }))],
+    ['pieces', 'Contact pieces', phys((p) => ({ text: String(p.pieces), sort: p.pieces }))],
+    ['felt', 'Felt vs scan (mm)', phys((p) => ({ text: fmt(p.felt_mm, 1), sort: p.felt_mm }))],
+    ['rest', 'Rest test (2 s on a floor)', phys((p) => ({ text: rest(p.rest), sort: rest(p.rest) }))],
+    ['tags', 'Needs attention', (it) => ({ text: attention(it).join('; ') || '—', sort: it.tags.length })],
   ];
 
-  // Items shown for {text, attentionOnly}, sorted by {key, dir}.
-  function visible(gso, state, sort) {
+  // Items shown for {text, group ('' = all), attentionOnly}, sorted by {key, dir}; n/a last in both directions.
+  function visible(gso, state, sort, its = items(gso)) {
     const q = (state.text || '').trim().toLowerCase();
-    const rows = items(gso).filter((it) => (!state.attentionOnly || attention(gso, it).length)
+    const rows = its.filter((it) => (!state.group || it.group === state.group) && (!state.attentionOnly || it.tags.length)
       && (!q || [it.label, it.name, title(it.name), it.note, it.origin].some((s) => s && s.toLowerCase().includes(q))));
+    if (!sort) return rows;
     const col = COLUMNS.find((c) => c[0] === sort.key)[2];
-    return rows.map((it) => [it, col(it, gso).sort]).sort(([, a], [, b]) => (a === b ? 0 : (a < b ? -1 : 1) * sort.dir)).map(([it]) => it);
+    const key = (it) => { const v = col(it); return v ? v.sort : null; };
+    return rows.map((it) => [it, key(it)]).sort(([, a], [, b]) => {
+      if (a === b) return 0;
+      if (a === null) return 1;
+      if (b === null) return -1;
+      return (a < b ? -1 : 1) * sort.dir;
+    }).map(([it]) => it);
   }
 
-  function render(container, data) {
-    const gso = data.gso;
-    if (!gso || !gso.dataset) return;
-    const G = root.TF.gso, h = (tag, cls, ...kids) => { const e = root.document.createElement(tag); if (cls) e.className = cls; e.append(...kids); return e; };
-    const sec = h('section', 'gso gss');
-    sec.id = 'gso-dataset';
-    container.append(sec);
-    const notes = h('dl', 'kv');
-    for (const [k, v] of summary(gso, data.gallery)) notes.append(h('dt', '', k), h('dd', '', v));
-    const state = { text: '', attentionOnly: false };
-    let sort = { key: 'name', dir: 1 };
-    const search = h('input');
-    Object.assign(search, { type: 'search', placeholder: 'Search name or note', ariaLabel: 'Search the dataset' });
-    const box = h('input');
-    box.type = 'checkbox';
-    const shown = h('span', 'objcount');
-    const head = h('tr', '', h('th', 'gso-pic', 'Picture'));
-    for (const [key, label] of COLUMNS) {
-      const th = h('th', '', h('button', 'gso-sort', label));
-      th.dataset.key = key;
-      th.firstChild.onclick = () => { sort = { key, dir: sort.key === key ? -sort.dir : 1 }; paint(); };
-      head.append(th);
-    }
-    const dialog = h('dialog', 'gso-dialog');
-    dialog.addEventListener('click', (e) => { if (e.target === dialog) dialog.close(); });
-    const open = (o) => {
-      const close = h('button', '', 'Close');
-      close.type = 'button';
-      close.onclick = () => dialog.close();
-      dialog.replaceChildren(...G.bigViews(gso, o, h, close));
-      dialog.showModal();
-    };
-    const body = h('tbody'), rowEl = new Map();
-    const row = (it) => {
-      const pic = h('button', 'gso-img');
-      pic.type = 'button';
-      pic.setAttribute('aria-label', `${it.label}: larger views`);
-      pic.dataset.bg = G.spriteStyle(gso, 'threequarter', it.o.image);
-      G.lazy.observe(pic);
-      pic.onclick = () => open(it.o);
-      const tr = h('tr', '', h('td', 'gso-pic', pic));
-      for (const [key, , cell] of COLUMNS) {
-        const td = h('td', `c-${key}${key === 'fits' ? (it.o.fits_size ? ' fit-yes' : ' fit-no') : ''}`, cell(it, gso).text);
-        if (key === 'name') td.append(h('small', '', title(it.name)));
-        tr.append(td);
-      }
-      return tr;
-    };
-    function paint() {
-      const rows = visible(gso, state, sort);
-      body.replaceChildren(...rows.map((it) => { if (!rowEl.has(it.name)) rowEl.set(it.name, row(it)); return rowEl.get(it.name); }));
-      shown.textContent = `${fmt(rows.length)} shown`;
-      for (const th of head.querySelectorAll('th[data-key]')) {
-        th.setAttribute('aria-sort', th.dataset.key === sort.key ? (sort.dir > 0 ? 'ascending' : 'descending') : 'none');
-      }
-    }
-    search.oninput = () => { state.text = search.value; paint(); };
-    box.onchange = () => { state.attentionOnly = box.checked; paint(); };
-    sec.append(h('h2', '', `GSO dataset: ${fmt(gso.dataset.rows.length)} objects`),
-      h('p', 'objsummary', `The Google Scanned Objects chosen for TacSeek (${gso.dataset.source}). Name: our plain name, the dataset's name below it. Notes and flags come from looking at each object's pictures (an AI model, not the dataset). Click a picture for three larger views; click a header to sort.`),
-      h('div', 'panel', notes),
-      h('p', 'muted', gso.physics ? 'Mass and materials: our estimates from material (see "Point clouds and estimated physical values" below); the dataset gives none of them.' : 'Mass, friction and material: n/a for every object here. The dataset gives none of them; they must be weighed or estimated before training.'),
-      h('div', 'objfilters gso-bar', search, h('label', '', box, ' only objects that need attention'), shown),
-      h('div', 'gso-scroll', h('table', 'gso-table gss-table', h('thead', '', head), body)), dialog);
-    paint();
-  }
-
-  const api = { items, attention, summary, COLUMNS, visible, render };
+  const api = { GROUPS, PRECEDENCE, items, attention, extraTags, summary, massHow, COLUMNS, visible };
   root.TF = root.TF || {};
   root.TF.gsoSet = api;
   if (typeof module === 'object' && module.exports) module.exports = api;

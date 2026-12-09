@@ -18,9 +18,9 @@ from tacfind.report.versions import VERSIONS, collect_versions
 
 SRC = REPO / "docs" / "report" / "src"
 SCRIPTS = ("symbols.js", "compose.js", "charts.js", "diagram.js", "scene.js", "results.js", "arch.js", "selection.js",
-           "gallery.js", "gso.js", "gso_edits.js", "gso_edit_ui.js", "gso_groups.js", "gso_set.js", "gso_phys.js", "showcase.js",
-           "evaluation.js", "failures.js", "perception.js", "tracedraw.js", "trace.js", "probe.js", "confuse.js",
-           "reports.js", "app.js")  # load order
+           "gallery.js", "gso.js", "gso_edits.js", "gso_edit_ui.js", "gso_groups.js", "gso_set.js", "gso_phys.js",
+           "gso_set_view.js", "objects_tab.js", "showcase.js", "evaluation.js", "failures.js", "perception.js",
+           "tracedraw.js", "trace.js", "probe.js", "confuse.js", "reports.js", "app.js")  # load order
 STYLES = ("style.css", "failures.css", "gso.css", "gso_groups.css", "gso_phys.css")
 ROBOT_FRAME = "table_sanity_150.png"  # a rendered frame of our scene: arm, hand and objects on the table
 ENV_VIDEO = "table_sanity.mp4"  # scripted explorer, no learning (environment check)

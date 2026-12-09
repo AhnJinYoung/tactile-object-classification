@@ -11,6 +11,7 @@
 #   together, one rigid body in simulation) | package (a retail box or pack rather than the item) | mismatch (the scan
 #   is not what the name says) | cord (has a cable, cord or string that bends in reality) | moving (has parts that
 #   move in reality: hinge, blades, screw, wheels)
+# The single source of the list, names and flags; parts and materials per name: configs/objects/gso67_parts.yaml.
 # Read by tacfind/report/gso_dataset.py; checked by tests/test_gso_dataset.py.
 
 objects:
@@ -69,7 +70,7 @@ objects:
   - {name: Kong_Puppy_Teething_Rubber_Small_Pink, origin: "type pick: other toy", label: Rubber dog toy, flags: [],
      note: "Firm rubber: gives a little in reality."}
   - {name: Nestle_Candy_19_oz_Butterfinger_Singles_116567, origin: "type pick: packet", label: Candy bar,
-     flags: [soft], note: "In its wrapper, 168 mm, thin."}
+     flags: [], note: "In its wrapper, 168 mm, thin. A firm bar: only the wrapper ends give."}
   - {name: Chefmate_8_Frypan, origin: "type pick: pan", label: Frying pan, flags: [], note: "356 mm with the handle."}
   - {name: Horse_Dreams_Pencil_Case, origin: "type pick: pencil case", label: Pencil case, flags: [soft], note: ""}
   - {name: Pennington_Electric_Pot_Cabana_4, origin: "type pick: plant pot", label: Plant pot, flags: [], note: ""}
@@ -129,6 +130,6 @@ objects:
   - {name: Thomas_Friends_Wooden_Railway_Deluxe_Track_Accessory_Pack, origin: added by hand,
      label: Wooden track pieces, flags: [pieces], note: "Several track pieces and small parts laid out, 357 mm."}
   - {name: Ubisoft_RockSmith_Real_Tone_Cable_Xbox_360, origin: added by hand, label: Coiled guitar cable,
-     flags: [cord], note: "Coiled: bends and uncoils in reality."}
+     flags: [soft, cord], note: "Coiled: bends and uncoils in reality."}
   - {name: Weston_No_22_Cajun_Jerky_Tonic_12_fl_oz_nLj64ZnGwDh, origin: added by hand, label: Sauce bottle,
      flags: [], note: "199 mm tall."}

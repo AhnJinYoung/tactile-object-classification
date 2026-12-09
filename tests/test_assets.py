@@ -94,6 +94,7 @@ def test_labels_file_is_consistent():
         assert spec["parts"], name
         assert all(p["material"] in TABLE for p in spec["parts"].values()), name
         assert all(r["part"] in spec["parts"] for r in spec.get("rule", [])), name
+        assert not {"soft", "flags", "label"} & set(spec), name   # names and flags live only in gso67.yaml
         if "mass" in spec:
             lo, hi = spec["mass"]["range"]
             assert lo <= spec["mass"]["g"] <= hi and spec["mass"]["how"], name

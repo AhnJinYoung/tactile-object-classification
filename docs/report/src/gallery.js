@@ -145,7 +145,7 @@
     const h = (tag, cls, ...kids) => { const e = root.document.createElement(tag); if (cls) e.className = cls; e.append(...kids); return e; };
     const g = data.gallery;
     if (!g) {
-      container.replaceChildren(h('h2', '', 'Objects'), h('p', 'empty', 'The object gallery has not been rendered yet: run python scripts/report.py --objects.'));
+      container.replaceChildren(h('h2', '', 'YCB objects: the set in use now'), h('p', 'empty', 'The object gallery has not been rendered yet: run python scripts/report.py --objects.'));
       return;
     }
     const notes = h('dl', 'kv');
@@ -191,7 +191,7 @@
     }
     bar.append(shown);
     const groups = S.STATES.map((st) => h('section', 'objsection', sections[st].head, sections[st].empty, sections[st].grid));
-    container.replaceChildren(h('h2', '', 'Objects'), h('p', 'objsummary', summaryLine(g)), sel.el, bar, h('div', 'panel', notes), ...groups);
+    container.replaceChildren(h('h2', '', 'YCB objects: the set in use now'), h('p', 'objsummary', summaryLine(g)), sel.el, bar, h('div', 'panel', notes), ...groups);
     paint();
     sel.storeNote(false);
     store.ready.then((ok) => { sel.storeNote(ok); return ok ? store.load() : null; }).then((changes) => {

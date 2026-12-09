@@ -117,13 +117,6 @@
       sec.append(h('h2', '', 'Google Scanned Objects'), h('p', 'empty', 'Not built yet: run tacfind.report.gso_catalogue and gso_render, then scripts/report.py.'));
       return;
     }
-    const jump = h('p', 'gso-jump', 'On this tab: ');
-    const link = (label, el) => { const b = h('button', 'linkish', label); b.type = 'button'; b.onclick = () => el.scrollIntoView({ behavior: 'smooth' }); return b; };
-    const set = gso.dataset && container.querySelector('section.gss');
-    jump.append(link('YCB objects (above)', container), ...(set ? [' · ', link(`GSO dataset (${fmt(gso.dataset.rows.length)})`, set)] : []),
-      ' · ', link(`Google Scanned Objects (${fmt(gso.objects.length)})`, sec));
-    container.prepend(jump);
-
     const notes = h('dl', 'kv');
     for (const [k, v] of summary(gso)) notes.append(h('dt', '', k), h('dd', '', v));
     const state = { text: '', category: '', family: '', type: '', fitOnly: false };

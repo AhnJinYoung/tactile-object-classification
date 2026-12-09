@@ -1,6 +1,5 @@
 /* Google Scanned Objects table of the Objects tab (gso.js): sticky header inside its own scroll box, big pictures,
    n/a greyed, the larger views in a dialog. */
-.gso-jump { margin: 0 0 0.6rem; }
 .linkish { border: 0; background: none; padding: 0; color: var(--accent); text-decoration: underline; cursor: pointer; }
 .gso-bar input[type="search"] { min-width: 16rem; padding: 0.25rem 0.5rem; }
 .gso-bar label { display: inline-flex; gap: 0.3rem; align-items: center; }
@@ -30,8 +29,4 @@ th[aria-sort="descending"] .gso-sort::after { content: " ▼"; }
 .gso-views { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 0.8rem; }
 .gso-views figure { margin: 0; }
 .gso-big { display: block; width: 100%; border-radius: 4px; border: 1px solid var(--line); }
-/* GSO dataset (gso_set.js): bigger pictures, wrapped notes. */
-.gss-table .gso-pic, .gss-table .gso-img { width: 240px; }
-.gss-table td.c-attention, .gss-table td.c-note { min-width: 12rem; white-space: normal; }
-.gss-table td.fit-no { color: var(--muted); }
 .gsg-pointer { font-weight: 600; }

@@ -18,36 +18,32 @@ _Updated after every change or finished experiment. Last update: 2026-12-09._
 
 ### Previous work done
 
-- **What:** physical details of the 67 GSO dataset objects, ready for MuJoCo (`tacfind/assets/`, run with
-  `python -m tacfind.assets.build <data> <out>`; configs `configs/assets/gso67.yaml`, materials table
-  `configs/objects/materials.yaml`, part labels `configs/objects/gso67_parts.yaml`, file record
-  `configs/objects/gso67_manifest.json`). All values are **estimated from the material, not measured**; the dataset
-  gives none. Per object, in `runs/dev/gso67/<name>/` (not committed):
-  `cloud.npz` (4096 surface points with a 512-point subset, normal, colour, part, rigidity 0-1, friction, density)
-  and `object.xml` (visual mesh plus CoACD collision pieces that keep cavities open, per-part friction / condim 6 /
-  solref / solimp, and an explicit inertial). Parts and materials were assigned by an AI model from the pictures and
-  names (colour or box rules), checked only by renders. Mass comes from product knowledge (52 objects) or material x
-  volume (15); hollow parts put their mass in a thin wall. CoM and full inertia come from a voxel model with
-  per-part densities. Rigidity = log stiffness between 1 kPa (0) and 200 GPa (1). The softness map (rigidity ->
-  solref time constant 40 -> 4 ms, solimp width 10 -> 1 mm) is a proposal; a rigid variant is checked too. Objects
-  tab, section "GSO dataset: 67 objects": point clouds (true colour / part / rigidity), parts with values, mass and
-  how it was estimated, CoM, inertia, pieces, felt distance, rest test. Tests: `tests/test_assets.py`,
-  `tests/js/gso_phys.test.js`.
-- **Why:** the user asked for point clouds with rigidity and physical features (friction, centre of gravity,
-  different values for different parts) so the physics can go into MuJoCo directly.
-- **Results** (measured on the built files). All 67 built; all compile, and in MuJoCo the mass, CoM and inertia
-  match the model (errors under 1e-5). All 67 pass a 2 s rest test on a floor, with the proposed softness and with
-  the rigid contact (penetration at most 0.16 mm). Three settle by tipping over from the scan pose (maraca 26 deg,
-  ink pack 88 deg, headset 102 deg). Collision pieces: 1-64 per object, median 27, 15 at the cap of 64. Distance
-  from the felt surface (outer surface of the pieces, measured on the compiled model) to the scan: median 1.8 mm,
-  40 of 67 at most 2 mm, worst the pitcher (4.9 mm), coffeemaker (4.2 mm) and shoe (4.3 mm). 16 objects have
-  several parts (e.g. hammer: CoM 16 mm from a uniform solid; coffeemaker 30 mm; hair dryer 33 mm). Doubtful
-  splits: hair dryer cord (only partly), Buzzy Bee wheels (partly), snack catcher flaps (speckled).
-- **Not done:** the scene does not use these values yet. The hand's priority 2 overrides the objects' contact
-  values: object geoms need priority 3 (or a combined solref), per-geom friction / solref / solimp in
-  `add_object`, `contact_preset` must skip object geoms, `object_sets` must swap solref / solimp too, `MAX_HULLS`
-  (5) must allow up to 64 pieces, the explicit inertial must replace the uniform mass, and randomisation must scale
-  each geom's own friction.
+- **What:** the Objects tab of the report page reorganised for a human reader (no new computation, no scene change,
+  no object removed). New order: a short overview of the three sets (YCB 56 in the simulation now; the GSO dataset of
+  67 chosen on 2026-12-08, not in the simulation yet; the 1,033 Google Scanned Objects it was chosen from, and how)
+  with a jump bar that stays on screen; "YCB objects: the set in use now"; "GSO dataset: 67 objects"; and, collapsed,
+  "How the 67 were chosen" (the table of all 1,033 and the types and shape groups with their edit controls,
+  unchanged). The 67-object section is now one block: summary in plain words, how the physical values were estimated,
+  rigidity scale and material table, one sortable / filterable table of all 67 (picture, name, heading, origin, size,
+  fits our hand, estimated mass and how, parts and materials, rigidity span as a bar, friction, centre-of-mass shift,
+  contact pieces, felt distance, rest test, attention), then one card per object (picture, point cloud with a
+  colouring switch per card and one for the section, facts, parts table with share of mass, note and doubts) under
+  four headings. Precedence of the headings: loose pieces or retail pack, then soft in reality, then too large or too
+  thin, else fit our hand; other points are tags. Code: `docs/report/src/objects_tab.js`, `gso_set.js` (model),
+  `gso_set_view.js` (section), `gso_phys.js` (card, material table), `gso_phys.css`; tests
+  `tests/js/gso_set.test.js`, `tests/js/objects_tab.test.js`.
+- One list: `tacfind/envs/gso67.yaml` is now the only source of the 67 names, plain labels and flags;
+  `configs/objects/gso67_parts.yaml` keeps parts, materials and masses keyed by name (no `soft`; `tests/test_assets.py`
+  checks equal names and no flags there). Disagreements resolved from the pictures: coiled guitar cable soft (it bends
+  and uncoils), candy bar not soft (a firm bar; only the wrapper ends give), motorcycle helmet not soft (hard shell;
+  both files already agreed). The build no longer writes `soft` into `summary.json`.
+- **Why:** the user asked to organise the 67 objects and everything known about them on the page.
+- **Results** (measured on the built page): 67 objects, each exactly once in the table and once in the cards; headings
+  Fit our hand 14, Too large or too thin 35, Soft in reality 8 (9 soft in all; the gloves are under loose pieces),
+  Several loose pieces or a retail pack 10. Fit by size 16 of 67. Page 467 files (guard 480); inlined page
+  1,943,606 -> 1,956,279 bytes; no new image. JS tests 62 pass; `tests/test_gso*.py`, `tests/test_assets.py`,
+  `tests/test_report.py` pass.
+- **Not done:** the GSO physics still waits for the scene changes listed under Future works.
 
 ### Ongoing
 
@@ -101,7 +97,7 @@ _Updated after every change or finished experiment. Last update: 2026-12-09._
 | GSO physics in the scene | Load `runs/dev/gso67/*/object.xml` values in `tacfind/envs/scene.py` (object priority above the hand, per-geom contact, more than 5 hulls, explicit inertial) | a decision |
 | Squeeze test of the softness map | Press a pad into soft and rigid objects and compare the indentation with the material values | a decision |
 | Verify GSO masses | Weigh or look up the masses estimated from material x volume (15 objects) | access to the objects |
-| GSO dataset review | Decide on the 67 objects that need attention (51 too long for the hand, loose-piece scans, packs, mislabelled scans, look-alike pairs) | the user's review |
+| GSO dataset review | Decide on the 67 objects that need attention (51 too long for the hand, loose-piece scans, packs, mislabelled scans, look-alike pairs); the page now groups them under four headings | the user's review |
 | GSO dataset in the simulation | Wire `tacfind/envs/gso67.yaml` into `env.objects.set` (loader, masses from `configs/objects/gso67_parts.yaml`) | a decision |
 
 ## Runs

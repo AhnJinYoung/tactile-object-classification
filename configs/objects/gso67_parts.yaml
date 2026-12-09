@@ -1,5 +1,6 @@
-# Parts, materials, split rules and mass estimates of the 67 GSO dataset objects (the list: tacfind/envs/gso67.yaml;
-# used by tacfind/assets/build.py).
+# Parts, materials, split rules and mass estimates of the 67 GSO dataset objects, keyed by object name (used by
+# tacfind/assets/build.py). The list itself, plain names and flags (soft in reality, loose pieces, ...) live only in
+# tacfind/envs/gso67.yaml; tests/test_assets.py checks that both files hold the same names.
 # PROVENANCE: parts and materials assigned by an AI model (Claude) from each object's pictures (three rendered views)
 # and its name / brand / description on 2026-12-08, reviewed only by rendering the part-coloured point clouds. NOT
 # dataset metadata: Google Scanned Objects gives no mass, material, friction or stiffness. Values come from the
@@ -11,7 +12,6 @@
 #   rule:  regions, first match wins (tacfind/assets/parts.py): x / y / z: [lo, hi] fractions of the object's extent
 #          along that mesh axis (z up, scan pose), rgb + tol (0-255), luma [lo, hi]
 #   mass:  {g, range: [lo, hi], how} when known or estimable from the product; else material x volume
-#   soft:  true when the object is soft or deformable in reality (the simulation keeps every object rigid)
 #   note / doubt: what the picture showed; why a split or a value is uncertain
 
 objects:
@@ -26,7 +26,6 @@ objects:
   Digital_Camo_Double_Decker_Lunch_Bag:
     parts: {bag: {material: fabric / textile, hollow: true}}
     mass: {g: 350, range: [200, 500], how: "insulated lunch bag, empty (product class)"}
-    soft: true
   Threshold_Basket_Natural_Finish_Fabric_Liner_Small:
     parts: {weave: {material: wicker, hollow: true}, liner: {material: fabric / textile, hollow: true}}
     rule: [{part: liner, rgb: [245, 245, 245], tol: 22}]
@@ -62,7 +61,6 @@ objects:
   Tag_Dishtowel_Green:
     parts: {towel: {material: fabric / textile}}
     mass: {g: 70, range: [40, 110], how: "folded cotton dish towel (product class)"}
-    soft: true
   Razer_Taipan_Black_Ambidextrous_Gaming_Mouse:
     parts: {mouse: {material: hard plastic, hollow: true}}
     mass: {g: 125, range: [100, 150], how: "product: 95 g mouse + ~30 g cable"}
@@ -84,7 +82,6 @@ objects:
   DPC_Thinsulate_Isolate_Gloves_Brown:
     parts: {gloves: {material: fabric / textile}}
     mass: {g: 110, range: [70, 160], how: "pair of knit gloves (product class)"}
-    soft: true
   Remington_1_12_inch_Hair_Straightener:
     parts: {body: {material: hard plastic, hollow: true}}
     mass: {g: 330, range: [250, 420], how: "hair straightener with cord (product class)"}
@@ -92,7 +89,6 @@ objects:
   Retail_Leadership_Summit_tQFCizMt6g0:
     parts: {hat: {material: fabric / textile, hollow: true}}
     mass: {g: 120, range: [80, 180], how: "felt fedora (product class)"}
-    soft: true
     note: "a fedora hat (the name does not say so)"
   Razer_Kraken_Pro_headset_Full_size_Black:
     parts: {headset: {material: hard plastic, hollow: true}}
@@ -133,7 +129,6 @@ objects:
   Horse_Dreams_Pencil_Case:
     parts: {case: {material: fabric / textile, hollow: true}}
     mass: {g: 70, range: [40, 110], how: "fabric pencil case, empty (product class)"}
-    soft: true
   Pennington_Electric_Pot_Cabana_4:
     parts: {pot: {material: hard plastic, hollow: true}}
   Ecoforms_Quadra_Saucer_SQ1_Avocado:
@@ -149,15 +144,12 @@ objects:
     parts: {upper: {material: fabric / textile, hollow: true}, sole: {material: soft plastic / rubber, share: 0.55}}
     rule: [{part: sole, z: [0.0, 0.22]}]
     mass: {g: 280, range: [230, 340], how: "one running shoe (product class)"}
-    soft: true
   Big_O_Sponges_Assorted_Cellulose_12_pack:
     parts: {sponge: {material: foam / sponge}}
     mass: {g: 15, range: [8, 25], how: "one dry cellulose sponge (product class)"}
-    soft: true
   Ortho_Forward_Facing:
     parts: {plush: {material: plush}}
     mass: {g: 250, range: [150, 400], how: "sitting plush giraffe (product class)"}
-    soft: true
   Shurtape_Tape_Purple_CP28:
     parts: {tape: {material: paper}}
     note: "roll of paper masking tape on a card core (solid annulus)"
@@ -253,7 +245,6 @@ objects:
   Ubisoft_RockSmith_Real_Tone_Cable_Xbox_360:
     parts: {cable: {material: soft plastic / rubber}}
     mass: {g: 180, range: [130, 240], how: "coiled 3 m instrument cable with plugs (product class)"}
-    soft: true
   Weston_No_22_Cajun_Jerky_Tonic_12_fl_oz_nLj64ZnGwDh:
     parts: {bottle: {material: glass, hollow: false}, cap: {material: steel, hollow: true}}
     rule: [{part: cap, z: [0.92, 1.0]}]

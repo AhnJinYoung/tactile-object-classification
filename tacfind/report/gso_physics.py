@@ -17,7 +17,7 @@ from tacfind.report.gso_clouds import COLOURINGS, RIGIDITY_MAP, VIEW
 
 FOLDER = "gso67"   # runs/dev/gso67/ (asset build results) and the published folder of the cloud sprites
 KEEP = ("name", "parts", "composite", "mass_g", "mass_range_g", "mass_how", "com_offset_mm", "com_vs_uniform_mm",
-        "inertia", "inertia_uniform", "pieces", "coacd_threshold", "soft", "note", "doubt", "error")
+        "inertia", "inertia_uniform", "pieces", "coacd_threshold", "note", "doubt", "error")
 
 
 def hexcolour(rgb) -> str:

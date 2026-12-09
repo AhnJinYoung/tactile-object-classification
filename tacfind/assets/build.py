@@ -143,7 +143,7 @@ def summary_entry(name, spec, names, mats, label, model, est, verts, pieces, dis
             "com_vs_uniform_mm": 1e3 * float(np.linalg.norm(model["com"] - model["uniform"]["com"])),
             "inertia": eig(model["inertia"]), "inertia_uniform": eig(model["uniform"]["inertia"]),
             "voxel_mm": 1e3 * model["voxel"], "voxels": model["voxels"], "pieces": len(pieces), "coacd_threshold": th,
-            "felt_mm": dist, "checks": checks, "soft": bool(spec.get("soft", False)), "note": spec.get("note"),
+            "felt_mm": dist, "checks": checks, "note": spec.get("note"),
             "doubt": spec.get("doubt")}
 
 

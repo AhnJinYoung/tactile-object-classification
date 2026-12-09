@@ -114,13 +114,6 @@
       sec.append(h('h2', '', 'GSO objects by type and shape'), h('p', 'empty', 'Not built yet: run tacfind.report.gso_shapes, then scripts/report.py.'));
       return;
     }
-    const jump = container.querySelector('.gso-jump');
-    if (jump) {
-      const b = h('button', 'linkish', 'GSO objects by type and shape');
-      b.type = 'button';
-      b.onclick = () => sec.scrollIntoView({ behavior: 'smooth' });
-      jump.append(' · ', b);
-    }
     // The page shows our labels plus the viewer's own corrections (gso_edits.js); gso is that edited view.
     let ui = null, place = null;
     const S = ED.session(base, root.claude, root.localStorage, () => { gso = S.view; paint(); }, (st) => ui && ui.setStatus(st));
@@ -242,7 +235,7 @@
     search.oninput = () => { state.text = search.value; paint(); };
     famSel.onchange = () => { state.family = famSel.value; paint(); };
     typeSel.onchange = () => { state.type = typeSel.value; paint(); };
-    const set = base.dataset && container.querySelector('section.gss');
+    const set = base.dataset && ((root.document.getElementById && root.document.getElementById('gso-dataset')) || container.querySelector('section.gss'));
     const pointer = set ? h('p', 'gsg-pointer', h('button', 'linkish', `The dataset chosen from this: ${fmt(base.dataset.rows.length)} objects`)) : '';
     if (set) pointer.firstChild.onclick = () => set.scrollIntoView({ behavior: 'smooth' });
     sec.append(h('h2', '', 'GSO objects by type and shape'), pointer,
