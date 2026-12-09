@@ -14,32 +14,40 @@ the page holds no data URIs, which would keep the shared page from opening outsi
 
 ## Current state
 
-_Updated after every change or finished experiment. Last update: 2026-12-08._
+_Updated after every change or finished experiment. Last update: 2026-12-09._
 
 ### Previous work done
 
-- **What:** the GSO dataset is fixed at **67 objects** (the user's decision: "just make 67 objects as dataset"; types
-  no longer choose anything). Definition: `tacfind/envs/gso67.yaml` (next to the YCB list in `ycb.py`; not wired into
-  the environment yet): the 49 one-per-type picks as the page showed them after the user's edits, plus the 18 objects
-  the user took out of their types; per object a plain label, its origin, a short note and flags (soft, several
-  pieces, retail pack, scan not what the name says, cord, moving parts) read from its three pictures by an AI model.
-  The 49 picks are also written into `docs/report/gso_types.yaml` (`apply_edits`), whose header now says the final
-  list was chosen by the user. New Objects-tab section "GSO dataset: 67 objects" right after the YCB objects
-  (`docs/report/src/gso_set.js`, data from `tacfind/report/gso_dataset.py`): a plain summary, a sortable table with
-  big pictures (click: three views), size, volume, closed mesh, collision pieces, mass / friction / material (n/a),
-  soft, fits by size, what needs attention, note; a "needs attention" filter; a jump link, and a pointer from the
-  types section. Tests: `tests/test_gso_dataset.py`, `tests/js/gso_set.test.js`.
-- **Why:** the user fused the 18 taken-out objects with the 49 type picks into one dataset.
-- **Results** (measured). None of the 18 was a type's pick and no type lost all its objects, so the 49 picks are the
-  rule's proposals unchanged. Of the 67: 16 fit our hand by size (YCB set: 29 of 56); 51 are longer than 110 mm and
-  5 thinner than 20 mm; longest side 72 / 192 / 442 mm (min / median / max; YCB 18 / 102 / 336), over 150 mm: 40,
-  over 200 mm: 32, over 300 mm: 12. Soft in reality: 9. Open mesh: 1 (the helmet). Several loose pieces scanned
-  together: 7; a retail box or pack: 3; scan not what the name says: 5 (e.g. "Great Dinos Triceratops" is an Android
-  figure, "Avengers Thor" an empty cardboard tray). Look-alike pairs (surface distance under 4 mm, sides within
-  12 mm): game cartridge / sponge, game cartridge / hard drive, plant pot / mug, coffee can / supplement tub. All JS
-  tests and the GSO / report Python tests pass. On the published page's own data, driven through a DOM stub (no real
-  browser), the section lists exactly the 67 and three pictures (Android figure, laptop, four figures) match their
-  sprite cells. The mass and material estimates of the same 67 are separate work (`configs/objects/gso67_parts.yaml`).
+- **What:** physical details of the 67 GSO dataset objects, ready for MuJoCo (`tacfind/assets/`, run with
+  `python -m tacfind.assets.build <data> <out>`; configs `configs/assets/gso67.yaml`, materials table
+  `configs/objects/materials.yaml`, part labels `configs/objects/gso67_parts.yaml`, file record
+  `configs/objects/gso67_manifest.json`). All values are **estimated from the material, not measured**; the dataset
+  gives none. Per object, in `runs/dev/gso67/<name>/` (not committed):
+  `cloud.npz` (4096 surface points with a 512-point subset, normal, colour, part, rigidity 0-1, friction, density)
+  and `object.xml` (visual mesh plus CoACD collision pieces that keep cavities open, per-part friction / condim 6 /
+  solref / solimp, and an explicit inertial). Parts and materials were assigned by an AI model from the pictures and
+  names (colour or box rules), checked only by renders. Mass comes from product knowledge (52 objects) or material x
+  volume (15); hollow parts put their mass in a thin wall. CoM and full inertia come from a voxel model with
+  per-part densities. Rigidity = log stiffness between 1 kPa (0) and 200 GPa (1). The softness map (rigidity ->
+  solref time constant 40 -> 4 ms, solimp width 10 -> 1 mm) is a proposal; a rigid variant is checked too. Objects
+  tab, section "GSO dataset: 67 objects": point clouds (true colour / part / rigidity), parts with values, mass and
+  how it was estimated, CoM, inertia, pieces, felt distance, rest test. Tests: `tests/test_assets.py`,
+  `tests/js/gso_phys.test.js`.
+- **Why:** the user asked for point clouds with rigidity and physical features (friction, centre of gravity,
+  different values for different parts) so the physics can go into MuJoCo directly.
+- **Results** (measured on the built files). All 67 built; all compile, and in MuJoCo the mass, CoM and inertia
+  match the model (errors under 1e-5). All 67 pass a 2 s rest test on a floor, with the proposed softness and with
+  the rigid contact (penetration at most 0.16 mm). Three settle by tipping over from the scan pose (maraca 26 deg,
+  ink pack 88 deg, headset 102 deg). Collision pieces: 1-64 per object, median 27, 15 at the cap of 64. Distance
+  from the felt surface (outer surface of the pieces, measured on the compiled model) to the scan: median 1.8 mm,
+  40 of 67 at most 2 mm, worst the pitcher (4.9 mm), coffeemaker (4.2 mm) and shoe (4.3 mm). 16 objects have
+  several parts (e.g. hammer: CoM 16 mm from a uniform solid; coffeemaker 30 mm; hair dryer 33 mm). Doubtful
+  splits: hair dryer cord (only partly), Buzzy Bee wheels (partly), snack catcher flaps (speckled).
+- **Not done:** the scene does not use these values yet. The hand's priority 2 overrides the objects' contact
+  values: object geoms need priority 3 (or a combined solref), per-geom friction / solref / solimp in
+  `add_object`, `contact_preset` must skip object geoms, `object_sets` must swap solref / solimp too, `MAX_HULLS`
+  (5) must allow up to 64 pieces, the explicit inertial must replace the uniform mass, and randomisation must scale
+  each geom's own friction.
 
 ### Ongoing
 
@@ -90,6 +98,9 @@ _Updated after every change or finished experiment. Last update: 2026-12-08._
 | Object-centred slots | Memory as per-object slots (position of a felt object, best confidence, lifted / rejected) instead of cells; larger change, after v22 | a decision |
 | Catalogue variant | v18 with candidates = the whole object library instead of the scene's objects | a decision |
 | Physics speed-up | Sweep-and-prune broadphase, larger timestep | a decision |
+| GSO physics in the scene | Load `runs/dev/gso67/*/object.xml` values in `tacfind/envs/scene.py` (object priority above the hand, per-geom contact, more than 5 hulls, explicit inertial) | a decision |
+| Squeeze test of the softness map | Press a pad into soft and rigid objects and compare the indentation with the material values | a decision |
+| Verify GSO masses | Weigh or look up the masses estimated from material x volume (15 objects) | access to the objects |
 | GSO dataset review | Decide on the 67 objects that need attention (51 too long for the hand, loose-piece scans, packs, mislabelled scans, look-alike pairs) | the user's review |
 | GSO dataset in the simulation | Wire `tacfind/envs/gso67.yaml` into `env.objects.set` (loader, masses from `configs/objects/gso67_parts.yaml`) | a decision |
 
