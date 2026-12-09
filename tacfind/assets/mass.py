@@ -46,17 +46,22 @@ def voxelise(verts: np.ndarray, faces: np.ndarray, target: int) -> tuple[np.ndar
 
 def part_masses(parts: list[dict], vol: np.ndarray, area: np.ndarray, total: float | None) -> np.ndarray:
     """Mass (P,) kg of each part: material density x (part volume, or for a hollow part its surface x wall, at most
-    its volume), all scaled to `total` kg when the object's mass is known.
+    its volume), all scaled to `total` kg when the object's mass is known; a part with a `share` (fraction of the
+    known total) takes exactly that, the others split the rest in proportion.
 
     Args:
-        parts: [{density kg/m^3, wall m, hollow bool}].
+        parts: [{density kg/m^3, wall m, hollow bool, share (optional) float}].
         vol: (P,) enclosed volume of each part, m^3.
         area: (P,) surface area of each part, m^2.
         total: estimated mass of the whole object, kg, or None (the material model is the estimate).
     """
     raw = np.array([p["density"] * (min(a * p["wall"], v) if p["hollow"] and v > 0 else (v if v > 0 else a * p["wall"]))
                     for p, v, a in zip(parts, vol, area)])
-    return raw if total is None else raw * total / raw.sum()
+    if total is None:
+        return raw
+    share = np.array([p.get("share") or 0.0 for p in parts])
+    free = share == 0
+    return np.where(free, raw * (total * (1 - share.sum())) / max(raw[free].sum(), 1e-12), share * total)
 
 
 def body_inertia(pos: np.ndarray, m: np.ndarray, h: float) -> tuple[float, np.ndarray, np.ndarray]:

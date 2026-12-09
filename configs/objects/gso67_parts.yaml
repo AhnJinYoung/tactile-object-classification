@@ -6,7 +6,8 @@
 # material table (configs/objects/materials.yaml).
 #
 # Per object:
-#   parts: {name: {material, hollow}}  first part = default; hollow: mass in a thin wall (material `wall`), not solid
+#   parts: {name: {material, hollow, share}}  first part = default; hollow: mass in a thin wall (material `wall`), not
+#          solid; share: the part's fraction of a known total mass (else the parts split it by material x volume)
 #   rule:  regions, first match wins (tacfind/assets/parts.py): x / y / z: [lo, hi] fractions of the object's extent
 #          along that mesh axis (z up, scan pose), rgb + tol (0-255), luma [lo, hi]
 #   mass:  {g, range: [lo, hi], how} when known or estimable from the product; else material x volume
@@ -106,6 +107,7 @@ objects:
     note: "jar filled with powder: mass spread through the volume"
   Threshold_Porcelain_Pitcher_White:
     parts: {pitcher: {material: ceramic, hollow: true}}
+    mass: {g: 1400, range: [1000, 1900], how: "product class: 2-3 qt porcelain pitcher (material x surface gave 2.9 kg: the scan's inner and outer walls both count)"}
   Kanex_MultiSync_Wireless_Keyboard:
     parts: {keyboard: {material: hard plastic, hollow: true}}
     mass: {g: 420, range: [330, 520], how: "full-size wireless keyboard with batteries (product class)"}
@@ -144,7 +146,7 @@ objects:
   Melissa_Doug_Chunky_Puzzle_Vehicles:
     parts: {puzzle: {material: wood}}
   Reebok_SMOOTHFLEX_CUSHRUN_20:
-    parts: {upper: {material: fabric / textile, hollow: true}, sole: {material: soft plastic / rubber}}
+    parts: {upper: {material: fabric / textile, hollow: true}, sole: {material: soft plastic / rubber, share: 0.55}}
     rule: [{part: sole, z: [0.0, 0.22]}]
     mass: {g: 280, range: [230, 340], how: "one running shoe (product class)"}
     soft: true
@@ -178,6 +180,7 @@ objects:
     mass: {g: 110, range: [70, 160], how: "baby toy car with a flexible body (product description)"}
   Avengers_Thor_PLlrpYniaeB:
     parts: {box: {material: cardboard box, hollow: true}}
+    mass: {g: 250, range: [150, 400], how: "product class: corrugated tray of 28 x 28 x 13 cm (material x surface gave 0.5 kg: inner and outer walls both count)"}
     note: "an open cardboard tray (the name is the print)"
   Marc_Anthony_Skip_Professional_Oil_of_Morocco_Conditioner_with_Argan_Oil:
     parts: {tube: {material: soft plastic / rubber, hollow: false}}
@@ -234,7 +237,7 @@ objects:
     parts: {clamp: {material: steel}}
     note: "cast iron frame and steel screw; mass from the solid scan volume"
   Remington_TStudio_Hair_Dryer:
-    parts: {body: {material: hard plastic, hollow: true}, cord: {material: soft plastic / rubber}}
+    parts: {body: {material: hard plastic, hollow: true}, cord: {material: soft plastic / rubber, share: 0.25}}
     rule: [{part: cord, rgb: [60, 60, 58], tol: 35}]
     mass: {g: 600, range: [480, 750], how: "hair dryer with cord (product class)"}
     doubt: "cord found by its dark grey colour (the body is dark red); the dark nozzle and grille join it"

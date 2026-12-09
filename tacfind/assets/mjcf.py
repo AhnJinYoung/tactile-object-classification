@@ -65,17 +65,23 @@ def compiled_inertia(m: mujoco.MjModel, body: int = 1) -> tuple[float, np.ndarra
     return float(m.body_mass[body]), m.body_ipos[body].copy(), rot @ np.diag(m.body_inertia[body]) @ rot.T
 
 
-def body_vertices(m: mujoco.MjModel, body: int = 1) -> np.ndarray:
-    """(k, 3) vertices of the body's colliding mesh geoms in the body frame (MuJoCo stores mesh vertices in the mesh's
-    own centred frame and moves the geom to compensate)."""
+def collision_meshes(m: mujoco.MjModel, body: int = 1) -> list[tuple[np.ndarray, np.ndarray]]:
+    """[(vertices (k, 3) in the body frame, triangles)] of the body's colliding mesh geoms as MuJoCo compiled them
+    (its own convex hull of each piece; mesh vertices live in the mesh's centred frame, the geom pose undoes that)."""
     out = []
     for g in range(m.ngeom):
         if m.geom_bodyid[g] == body and m.geom_contype[g] and m.geom_type[g] == mujoco.mjtGeom.mjGEOM_MESH:
             mesh, rot = m.geom_dataid[g], np.zeros(9)
             mujoco.mju_quat2Mat(rot, m.geom_quat[g])
             v = m.mesh_vert[m.mesh_vertadr[mesh]:m.mesh_vertadr[mesh] + m.mesh_vertnum[mesh]]
-            out.append(v @ rot.reshape(3, 3).T + m.geom_pos[g])
-    return np.concatenate(out)
+            f = m.mesh_face[m.mesh_faceadr[mesh]:m.mesh_faceadr[mesh] + m.mesh_facenum[mesh]]
+            out.append((v @ rot.reshape(3, 3).T + m.geom_pos[g], f.copy()))
+    return out
+
+
+def body_vertices(m: mujoco.MjModel, body: int = 1) -> np.ndarray:
+    """(k, 3) vertices of the body's colliding mesh geoms in the body frame."""
+    return np.concatenate([v for v, _ in collision_meshes(m, body)])
 
 
 def rest_test(spec: mujoco.MjSpec, seconds: float = 2.0, drop: float = 0.002) -> dict:
@@ -108,6 +114,21 @@ def rest_test(spec: mujoco.MjSpec, seconds: float = 2.0, drop: float = 0.002) ->
             "sink_mm": -1e3 * float(low)}
 
 
+def load_spec(path: Path) -> mujoco.MjSpec:
+    """The object's spec; the visual geom and its assets are dropped when its side files `VISUAL` are missing."""
+    spec = mujoco.MjSpec.from_file(str(path))
+    if not all((path.parent / f).is_file() for f in VISUAL):
+        for el in [spec.geom("visual"), spec.mesh("visual"), spec.material("scan"), spec.texture("scan")]:
+            if el is not None:
+                spec.delete(el)
+    return spec
+
+
+def load(path: Path) -> mujoco.MjModel:
+    """The compiled object model (see `load_spec`)."""
+    return load_spec(path).compile()
+
+
 def check(path: Path, mass: float, com: np.ndarray, inertia: np.ndarray, rigid: bool = False) -> dict:
     """Compile `path` (the visual geom is dropped when its side files are missing), compare the compiled inertial
     with the computed one, and run `rest_test`; `rigid` first sets every collision geom to the rigid contact end
@@ -116,11 +137,7 @@ def check(path: Path, mass: float, com: np.ndarray, inertia: np.ndarray, rigid: 
     Returns:
         {mass_err, com_err_mm, inertia_err (relative Frobenius), **rest_test}.
     """
-    spec = mujoco.MjSpec.from_file(str(path))
-    if not all((path.parent / f).is_file() for f in VISUAL):
-        for el in [spec.geom("visual"), spec.mesh("visual"), spec.material("scan"), spec.texture("scan")]:
-            if el is not None:
-                spec.delete(el)
+    spec = load_spec(path)
     if rigid:
         for g in spec.geoms:
             if g.name.startswith("piece"):

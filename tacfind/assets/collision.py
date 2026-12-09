@@ -8,7 +8,8 @@ import numpy as np
 from tacfind.assets.parts import nearest
 from tacfind.assets.surface import sample_surface
 
-INSIDE = 1e-4  # m: a felt-surface sample deeper than this inside another piece is not felt
+CLEAR = 5e-4  # m: a felt-surface sample must lie this far outside every other piece (faces two pieces share
+              # lie inside the object and cannot be touched)
 
 
 def decompose(verts: np.ndarray, faces: np.ndarray, threshold: float, max_hulls: int, seed: int = 0) -> list[tuple]:
@@ -42,7 +43,7 @@ def depth(points: np.ndarray, pieces: list[tuple]) -> np.ndarray:
 
 def felt_surface(pieces: list[tuple], n: int, rng: np.random.Generator) -> np.ndarray:
     """Up to `n` points (k, 3) on the pieces' union surface: area-uniform samples of every piece, minus those inside
-    another piece."""
+    or on another piece (within `CLEAR`)."""
     areas = np.array([np.linalg.norm(np.cross(v[f[:, 1]] - v[f[:, 0]], v[f[:, 2]] - v[f[:, 0]]), axis=1).sum()
                       for v, f in pieces])
     counts = np.maximum(1, np.round(n * areas / areas.sum()).astype(int))
@@ -53,7 +54,7 @@ def felt_surface(pieces: list[tuple], n: int, rng: np.random.Generator) -> np.nd
     pts, owner = np.concatenate(pts), np.concatenate(owner)
     dep = depth(pts, pieces)
     dep[np.arange(len(pts)), owner] = np.inf
-    return pts[dep.min(1) > -INSIDE]
+    return pts[dep.min(1) > CLEAR]
 
 
 def chamfer(scan: np.ndarray, felt: np.ndarray) -> dict[str, float]:

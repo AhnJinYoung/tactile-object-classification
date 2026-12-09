@@ -114,3 +114,10 @@ def test_page_section_reads_the_summary_and_sprites(tmp_path):
     assert sec["sprites"]["part"]["src"] == "gso67/cloud_part.webp" and len(sec["scale"]) == 11
     assert list(physics_files(sec, tmp_path)) == ["gso67/cloud_part.webp"]
     assert physics_section(tmp_path / "missing") is None
+
+
+def test_part_share_takes_its_fraction_of_a_known_mass():
+    solid = {"wall": 0.002, "hollow": False}
+    specs = [solid | {"density": 1000.0}, solid | {"density": 1000.0, "share": 0.25}, solid | {"density": 3000.0}]
+    m = mass.part_masses(specs, np.array([1e-4, 1e-4, 1e-4]), np.zeros(3), 2.0)
+    assert m.tolist() == pytest.approx([0.375, 0.5, 1.125])

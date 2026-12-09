@@ -51,16 +51,29 @@ def mass_range(spec: dict, model: dict, part_specs: list[dict], cfg: dict, mats:
     return float(model["mass"]), [lo * (1 - s), hi * (1 + s)], "material x volume (hollow parts: surface x wall)"
 
 
+def dense_scan(verts: np.ndarray, faces: np.ndarray, n: int, seed: int) -> np.ndarray:
+    """(n, 3) area-uniform scan points for the felt-vs-scan distance (as dense as the felt samples, so point spacing
+    does not bias it)."""
+    rng = np.random.default_rng(seed + 1)
+    return surface.sample_surface(verts, faces, np.zeros((0, 2)), np.zeros((len(faces), 3), int), None, n, rng)["xyz"]
+
+
+def felt_of_model(path: Path, scan: np.ndarray, n: int, seed: int) -> dict:
+    """Felt-vs-scan distances (mm, see `collision.chamfer`) of the collision geoms MuJoCo compiled from `path`."""
+    m = mjcf.load(path)
+    felt = collision.felt_surface(mjcf.collision_meshes(m), n, np.random.default_rng(seed + 2))
+    return collision.chamfer(scan, felt)
+
+
 def collide(verts, faces, cloud, label, n_parts, cfg, rng) -> tuple[list, np.ndarray, dict, float]:
     """CoACD pieces at the first threshold whose felt surface is within target (else the closest one), their parts,
-    the felt-vs-scan distances (both surfaces sampled with `felt_points`, so point spacing does not bias them) and
-    the threshold used."""
+    the felt-vs-scan distances of the pieces and the threshold used."""
     n, best = cfg["felt_points"], None
-    scan = surface.sample_surface(verts, faces, np.zeros((0, 2)), np.zeros((len(faces), 3), int), None, n, rng)["xyz"]
+    scan = dense_scan(verts, faces, n, cfg["seed"])
     for th in cfg["coacd"]["thresholds"]:
         pieces = collision.decompose(verts, faces, th, cfg["coacd"]["max_hulls"], cfg["seed"])
         dist = collision.chamfer(scan, collision.felt_surface(pieces, n, rng))
-        if best is None or dist["mean"] < best[2]["mean"]:
+        if best is None or dist["mean"] < best[1]["mean"]:
             best = (pieces, dist, th)
         if dist["mean"] <= cfg["coacd"]["target_mm"]:
             break
@@ -85,8 +98,8 @@ def build_object(name: str, spec: dict, data: Path, out: Path, cfg: dict) -> dic
     names = list(spec["parts"])
     mats = [table[spec["parts"][p]["material"]] for p in names]
     label = parts.assign_parts(s["xyz"], s["rgb"], names, spec.get("rule", []))
-    part_specs = [{"density": mt.density[0], "wall": mt.wall, "hollow": bool(spec["parts"][p].get("hollow", False))}
-                  for p, mt in zip(names, mats)]
+    part_specs = [{"density": mt.density[0], "wall": mt.wall, "hollow": bool(spec["parts"][p].get("hollow", False)),
+                   "share": spec["parts"][p].get("share")} for p, mt in zip(names, mats)]
     model = mass.mass_model(verts, faces, s["xyz"], label, float(s["area"]), part_specs,
                             spec["mass"]["g"] / 1e3 if "mass" in spec else None, cfg["voxels"])
     total, rng_kg, how = mass_range(spec, model, part_specs, cfg, mats)
@@ -101,6 +114,8 @@ def build_object(name: str, spec: dict, data: Path, out: Path, cfg: dict) -> dic
     contacts = [materials.contact(m, softness) for m in mats]
     mjcf.write_mjcf(obj_dir / "object.xml", name, pieces, piece_part, contacts, names, model["mass"], model["com"],
                     model["inertia"])
+    dist = felt_of_model(obj_dir / "object.xml", dense_scan(verts, faces, cfg["felt_points"], cfg["seed"]),
+                         cfg["felt_points"], cfg["seed"])
     checks = {kind: mjcf.check(obj_dir / "object.xml", model["mass"], model["com"], model["inertia"], kind == "rigid")
               for kind in ("material", "rigid")}
     widest = max(c["solimp"][2] for c in contacts) * 1e3
@@ -163,6 +178,17 @@ def build_all(data: Path, out: Path, cfg: dict, only: list[str] | None = None) -
     return entries
 
 
+def refelt(data: Path, out: Path, cfg: dict) -> None:
+    """Re-measure the felt-vs-scan distance of every built object from its object.xml (summary.json updated)."""
+    entries = json.loads((out / "summary.json").read_text())
+    for e in entries:
+        if "error" not in e:
+            verts, faces, _, _ = surface.read_textured_obj(data / "msj" / "models" / e["name"] / "model.obj")
+            scan = dense_scan(verts, faces, cfg["felt_points"], cfg["seed"])
+            e["felt_mm"] = felt_of_model(out / e["name"] / "object.xml", scan, cfg["felt_points"], cfg["seed"])
+    (out / "summary.json").write_text(json.dumps(entries, indent=1))
+
+
 def manifest(out: Path) -> dict:
     """{name: {file: [bytes, sha256 first 16 hex]}, ...} of every built object folder listed in summary.json: the
     committed record (`configs/objects/gso67_manifest.json`) of the files the build made."""
@@ -178,6 +204,9 @@ if __name__ == "__main__":
     os.environ.setdefault("OMP_NUM_THREADS", "2")
     if sys.argv[1] == "manifest":   # python -m tacfind.assets.build manifest <out dir> <manifest.json>
         Path(sys.argv[3]).write_text(json.dumps(manifest(Path(sys.argv[2])), indent=1) + "\n")
+        sys.exit()
+    if sys.argv[1] == "felt":       # python -m tacfind.assets.build felt <data dir> <out dir>: re-measure every object
+        refelt(Path(sys.argv[2]), Path(sys.argv[3]), load_config())
         sys.exit()
     args = [a for a in sys.argv[3:] if "=" in a]
     only = [a for a in sys.argv[3:] if "=" not in a]
