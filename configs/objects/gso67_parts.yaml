@@ -70,6 +70,7 @@ objects:
     parts: {cup: {material: hard plastic, hollow: true}, flaps: {material: silicone, hollow: true}}
     rule: [{part: flaps, z: [0.80, 1.0], rgb: [40, 110, 200], tol: 90}]
     mass: {g: 90, range: [70, 120], how: "PP cup with silicone lid (product class)"}
+    doubt: "flaps = blue points in the top fifth; the cup's blue inner wall there joins them"
   Nikon_1_AW1_w11275mm_Lens_Silver:
     parts: {barrel: {material: aluminium, hollow: true}, cap: {material: hard plastic, hollow: true}}
     rule: [{part: cap, z: [0.86, 1.0]}]
