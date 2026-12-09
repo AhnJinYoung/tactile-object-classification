@@ -51,11 +51,13 @@ def mass_range(spec: dict, model: dict, part_specs: list[dict], cfg: dict, mats:
 
 def collide(verts, faces, cloud, label, n_parts, cfg, rng) -> tuple[list, np.ndarray, dict, float]:
     """CoACD pieces at the first threshold whose felt surface is within target (else the closest one), their parts,
-    the felt-vs-scan distances and the threshold used."""
-    best = None
+    the felt-vs-scan distances (both surfaces sampled with `felt_points`, so point spacing does not bias them) and
+    the threshold used."""
+    n, best = cfg["felt_points"], None
+    scan = surface.sample_surface(verts, faces, np.zeros((0, 2)), np.zeros((len(faces), 3), int), None, n, rng)["xyz"]
     for th in cfg["coacd"]["thresholds"]:
         pieces = collision.decompose(verts, faces, th, cfg["coacd"]["max_hulls"], cfg["seed"])
-        dist = collision.chamfer(cloud, collision.felt_surface(pieces, cfg["felt_points"], rng))
+        dist = collision.chamfer(scan, collision.felt_surface(pieces, n, rng))
         if best is None or dist["mean"] < best[2]["mean"]:
             best = (pieces, None, dist, th)
         if dist["mean"] <= cfg["coacd"]["target_mm"]:
