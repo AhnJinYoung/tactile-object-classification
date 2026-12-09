@@ -10,7 +10,7 @@ import torch
 from tacfind.assets.parts import nearest
 
 
-def winding_number(points: np.ndarray, tri: np.ndarray, budget: int = 2 ** 24) -> np.ndarray:
+def winding_number(points: np.ndarray, tri: np.ndarray, budget: int = 2 ** 22) -> np.ndarray:
     """Generalised winding number (n,) of `points` (n, 3) w.r.t. triangles (F, 3, 3) (Van Oosterom-Strackee solid
     angles; ~1 inside a closed surface, ~0 outside, in between near holes). `budget`: point-triangle pairs per chunk."""
     t = torch.as_tensor(tri, dtype=torch.float64)
