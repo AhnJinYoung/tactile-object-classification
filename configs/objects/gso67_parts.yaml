@@ -1,4 +1,5 @@
-# Parts, materials, split rules and mass estimates of the 67 GSO dataset objects (tacfind/assets/build.py).
+# Parts, materials, split rules and mass estimates of the 67 GSO dataset objects (the list: tacfind/envs/gso67.yaml;
+# used by tacfind/assets/build.py).
 # PROVENANCE: parts and materials assigned by an AI model (Claude) from each object's pictures (three rendered views)
 # and its name / brand / description on 2026-12-08, reviewed only by rendering the part-coloured point clouds. NOT
 # dataset metadata: Google Scanned Objects gives no mass, material, friction or stiffness. Values come from the

@@ -94,3 +94,5 @@ def test_labels_file_is_consistent():
         if "mass" in spec:
             lo, hi = spec["mass"]["range"]
             assert lo <= spec["mass"]["g"] <= hi and spec["mass"]["how"], name
+    dataset = OmegaConf.load(build.REPO / "tacfind" / "envs" / "gso67.yaml").objects
+    assert sorted(labels) == sorted(o.name for o in dataset)   # labels cover exactly the 67 dataset objects
