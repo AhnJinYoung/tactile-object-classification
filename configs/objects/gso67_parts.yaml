@@ -28,9 +28,9 @@ objects:
     soft: true
   Threshold_Basket_Natural_Finish_Fabric_Liner_Small:
     parts: {weave: {material: wicker, hollow: true}, liner: {material: fabric / textile, hollow: true}}
-    rule: [{part: liner, luma: [175, 255]}]
+    rule: [{part: liner, rgb: [245, 245, 245], tol: 22}]
     mass: {g: 450, range: [300, 700], how: "small woven storage basket with liner (product class)"}
-    doubt: "liner found by its white colour; light weave strands may join it"
+    doubt: "liner found by its pure white colour (the weave is cream); pale weave strands may join it"
   Canon_Pixma_Ink_Cartridge_8_Green:
     parts: {pack: {material: cardboard box, hollow: true}}
     mass: {g: 40, range: [25, 60], how: "ink cartridge in a blister card (product class)"}
@@ -209,7 +209,7 @@ objects:
   HeavyDuty_Flashlight:
     parts: {body: {material: hard plastic, hollow: false}, grip: {material: soft plastic / rubber, hollow: true},
             lens: {material: glass, hollow: true}}
-    rule: [{part: lens, z: [0.93, 1.0], luma: [120, 255]}, {part: grip, rgb: [150, 40, 50], tol: 90}]
+    rule: [{part: lens, z: [0.93, 1.0], luma: [120, 255]}, {part: grip, rgb: [205, 85, 95], tol: 70}]
     mass: {g: 600, range: [450, 750], how: "rubber-armoured flashlight with batteries (product class)"}
     note: "batteries fill the body: mass spread through it"
     doubt: "grip found by its red colour"
@@ -220,12 +220,10 @@ objects:
     parts: {figure: {material: hard plastic, hollow: true}}
     mass: {g: 70, range: [45, 100], how: "4 inch action figure (product class)"}
   Ocedar_Snap_On_Dust_Pan_And_Brush_1_ct:
-    parts: {pan: {material: hard plastic, hollow: true}, brush: {material: hard plastic, hollow: true},
-            bristles: {material: soft plastic / rubber}}
-    rule: [{part: bristles, x: [0.38, 0.66], y: [0.20, 0.60], z: [0.10, 1.0], luma: [0, 120]},
-           {part: brush, x: [0.38, 0.66], z: [0.30, 1.0]}]
+    parts: {pan: {material: hard plastic, hollow: true}, brush: {material: hard plastic, hollow: true}}
+    rule: [{part: brush, x: [0.38, 0.66], z: [0.30, 1.0]}]
     mass: {g: 300, range: [220, 400], how: "PP dust pan with snap-on brush (product class)"}
-    doubt: "brush and bristles placed by a box around the brush and dark colour"
+    doubt: "brush placed by a box around it; its bristles (under the brush, on the pan) are not split: too few points"
   Ortho_Forward_Facing_CkAW6rL25xH:
     parts: {shell: {material: hard plastic, hollow: true}}
     mass: {g: 1000, range: [800, 1300], how: "open-face motorcycle helmet (product class)"}
@@ -236,9 +234,9 @@ objects:
     note: "cast iron frame and steel screw; mass from the solid scan volume"
   Remington_TStudio_Hair_Dryer:
     parts: {body: {material: hard plastic, hollow: true}, cord: {material: soft plastic / rubber}}
-    rule: [{part: cord, luma: [0, 70], z: [0.0, 0.45]}]
+    rule: [{part: cord, rgb: [60, 60, 58], tol: 35}]
     mass: {g: 600, range: [480, 750], how: "hair dryer with cord (product class)"}
-    doubt: "cord found as dark points low on the table; dark grille parts may join it"
+    doubt: "cord found by its dark grey colour (the body is dark red); the dark nozzle and grille join it"
   Seagate_1TB_Backup_Plus_portable_drive_for_Mac:
     parts: {drive: {material: aluminium, hollow: false}}
     mass: {g: 170, range: [150, 190], how: "product class: 1 TB 2.5 inch portable drive ~0.17 kg"}

@@ -11,6 +11,7 @@ import sys
 from pathlib import Path
 
 import numpy as np
+import torch
 from matplotlib import colormaps
 from PIL import Image, ImageDraw
 
@@ -20,7 +21,8 @@ from tacfind.report.sprites import sheet
 VIEW = (240, 200)                  # px per view; a cell holds the three views side by side
 COLOURINGS = ("colour", "part", "rigidity")
 RIGIDITY_MAP = "viridis"           # 0 (soft) .. 1 (rigid), the same for every object
-SUPER, RADIUS = 2, 3.2             # supersampling factor; point radius in final px
+SUPER = 2                          # supersampling factor
+RADIUS = (1.4, 2.2, 7.0)           # point radius: x the mean point spacing, clipped to [lo, hi] final px
 COLS, QUALITY = 4, 72              # cells per sprite row, WebP quality
 LIGHT = np.array([0.4, -0.5, 0.75]) / np.linalg.norm([0.4, -0.5, 0.75])
 
@@ -36,8 +38,15 @@ def view_axes() -> dict[str, np.ndarray]:
             "top": np.array([[1.0, 0, 0], [0, 1, 0], [0, 0, 1]])}
 
 
-def draw(xyz: np.ndarray, normal: np.ndarray, rgb: np.ndarray, axes: np.ndarray) -> Image.Image:
-    """One orthographic view: discs painted far to near, lit by |n . light|, with a thin darker rim."""
+def spacing(xyz: np.ndarray) -> float:
+    """Mean nearest-neighbour distance of the points (their units)."""
+    p = torch.as_tensor(xyz, dtype=torch.float32)
+    return float(torch.cdist(p, p).topk(2, largest=False).values[:, 1].mean())
+
+
+def draw(xyz: np.ndarray, normal: np.ndarray, rgb: np.ndarray, axes: np.ndarray, gap: float) -> Image.Image:
+    """One orthographic view: discs painted far to near, lit by |n . light|, with a thin darker rim; the disc radius
+    follows the point spacing `gap` (m) so the surface reads as closed without hiding the points."""
     w, h = VIEW[0] * SUPER, VIEW[1] * SUPER
     p = (xyz - xyz.mean(0)) @ axes.T
     scale = 0.86 * min(w / max(np.ptp(p[:, 0]), 1e-6), h / max(np.ptp(p[:, 1]), 1e-6))
@@ -47,7 +56,7 @@ def draw(xyz: np.ndarray, normal: np.ndarray, rgb: np.ndarray, axes: np.ndarray)
     shade = 0.62 + 0.38 * np.abs(normal @ LIGHT)
     col = np.clip(rgb * shade[:, None], 0, 255).astype(int)
     img = Image.new("RGB", (w, h), (246, 246, 242))
-    pen, r = ImageDraw.Draw(img), RADIUS * SUPER
+    pen, r = ImageDraw.Draw(img), SUPER * float(np.clip(RADIUS[0] * gap * scale / SUPER, *RADIUS[1:]))
     for i in np.argsort(p[:, 2]):
         c = tuple(col[i])
         pen.ellipse([u[i] - r, v[i] - r, u[i] + r, v[i] + r], fill=c, outline=tuple(int(0.7 * x) for x in c))
@@ -66,11 +75,11 @@ def colours(cloud: dict, how: str) -> np.ndarray:
 def render_cells(cloud_file: Path, out: Path) -> list[Path]:
     """The three cells (one per colouring) of one object, saved as `<out>/<name>_<colouring>.png`."""
     cloud = dict(np.load(cloud_file))
-    files = []
+    gap, files = spacing(cloud["xyz"]), []
     for how in COLOURINGS:
         cell = Image.new("RGB", (3 * VIEW[0], VIEW[1]))
         for k, axes in enumerate(view_axes().values()):
-            cell.paste(draw(cloud["xyz"], cloud["normal"], colours(cloud, how), axes), (k * VIEW[0], 0))
+            cell.paste(draw(cloud["xyz"], cloud["normal"], colours(cloud, how), axes, gap), (k * VIEW[0], 0))
         files.append(out / f"{cloud_file.parent.name}_{how}.png")
         cell.save(files[-1])
     return files
