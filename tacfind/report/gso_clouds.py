@@ -20,7 +20,7 @@ from tacfind.report.sprites import sheet
 VIEW = (240, 200)                  # px per view; a cell holds the three views side by side
 COLOURINGS = ("colour", "part", "rigidity")
 RIGIDITY_MAP = "viridis"           # 0 (soft) .. 1 (rigid), the same for every object
-SUPER, RADIUS = 2, 2.6             # supersampling factor; point radius in final px
+SUPER, RADIUS = 2, 3.2             # supersampling factor; point radius in final px
 COLS, QUALITY = 4, 72              # cells per sprite row, WebP quality
 LIGHT = np.array([0.4, -0.5, 0.75]) / np.linalg.norm([0.4, -0.5, 0.75])
 

@@ -3,12 +3,14 @@ a point cloud with per-point part, rigidity, friction and density, its mass prop
 MuJoCo model (CoACD collision pieces with per-part contact values, explicit inertial), checked in MuJoCo. Runs where
 the GSO meshes live (the shared server); settings in `configs/assets/gso67.yaml`.
 
-    python -m tacfind.assets.build <data dir> <out dir> [key=value ...]
+    python -m tacfind.assets.build <data dir> <out dir> [key=value ...] [object names]
+    python -m tacfind.assets.build manifest <out dir> configs/objects/gso67_manifest.json
 
 Reads `<data dir>/msj/models/<name>/model.obj` + `texture.png`. Writes per object `<out dir>/<name>/`: `cloud.npz`,
 `object.xml`, `visual.obj`, `texture.png`; and `<out dir>/summary.json` (one entry per object, read by the report).
 """
 
+import hashlib
 import json
 import os
 import shutil
@@ -59,17 +61,17 @@ def collide(verts, faces, cloud, label, n_parts, cfg, rng) -> tuple[list, np.nda
         pieces = collision.decompose(verts, faces, th, cfg["coacd"]["max_hulls"], cfg["seed"])
         dist = collision.chamfer(scan, collision.felt_surface(pieces, n, rng))
         if best is None or dist["mean"] < best[2]["mean"]:
-            best = (pieces, None, dist, th)
+            best = (pieces, dist, th)
         if dist["mean"] <= cfg["coacd"]["target_mm"]:
             break
-    pieces, _, dist, th = best
+    pieces, dist, th = best
     return pieces, collision.piece_parts(pieces, cloud, label, n_parts), dist, th
 
 
 def rest_pass(r: dict, rest: dict, extra_mm: float) -> bool:
     """A rest test passes when the state stays finite, settles and neither penetrates nor sinks beyond the limits."""
-    return (r["finite"] and r["speed"] < rest["max_speed"] and r["spin"] < rest["max_spin"]
-            and r["penetration_mm"] < rest["max_penetration_mm"] + extra_mm and r["sink_mm"] < rest["max_sink_mm"] + extra_mm)
+    deep = r["penetration_mm"] < rest["max_penetration_mm"] + extra_mm and r["sink_mm"] < rest["max_sink_mm"] + extra_mm
+    return r["finite"] and r["speed"] < rest["max_speed"] and r["spin"] < rest["max_spin"] and deep
 
 
 def build_object(name: str, spec: dict, data: Path, out: Path, cfg: dict) -> dict:
@@ -90,7 +92,8 @@ def build_object(name: str, spec: dict, data: Path, out: Path, cfg: dict) -> dic
     total, rng_kg, how = mass_range(spec, model, part_specs, cfg, mats)
     pieces, piece_part, dist, th = collide(verts, faces, s["xyz"], label, len(names), cfg, rng)
     np.savez_compressed(obj_dir / "cloud.npz", xyz=s["xyz"].astype(np.float32), normal=s["normal"].astype(np.float32),
-                        rgb=s["rgb"], part=label.astype(np.int16), subset=surface.farthest_subset(s["xyz"], cfg["subset"]),
+                        rgb=s["rgb"], part=label.astype(np.int16),
+                        subset=surface.farthest_subset(s["xyz"], cfg["subset"]),
                         part_names=np.array(names), part_materials=np.array([m.name for m in mats]),
                         **cloud_features(label, mats))
     shutil.copy(model_dir / "model.obj", obj_dir / mjcf.VISUAL[0])
@@ -113,7 +116,8 @@ def summary_entry(name, spec, names, mats, label, model, est, verts, pieces, dis
     part_rows = [{"name": n, "material": m.name, "hollow": bool(spec["parts"][n].get("hollow", False)),
                   "share": float((label == k).mean()), "mass_g": 1e3 * float(model["part_mass"][k]),
                   "volume_cm3": 1e6 * float(model["part_volume"][k]),
-                  "density_eff": float(model["part_mass"][k] / model["part_volume"][k]) if model["part_volume"][k] else None,
+                  "density_eff": (float(model["part_mass"][k] / model["part_volume"][k])
+                                  if model["part_volume"][k] else None),
                   "rigidity": m.rigidity[0], "rigidity_range": m.rigidity[1:], "friction": m.friction[0],
                   "friction_range": m.friction[1:], "density": m.density[0], "density_range": m.density[1:]}
                  for k, (n, m) in enumerate(zip(names, mats))]
@@ -159,9 +163,22 @@ def build_all(data: Path, out: Path, cfg: dict, only: list[str] | None = None) -
     return entries
 
 
+def manifest(out: Path) -> dict:
+    """{name: {file: [bytes, sha256 first 16 hex]}, ...} of every built object folder listed in summary.json: the
+    committed record (`configs/objects/gso67_manifest.json`) of the files the build made."""
+    entries = [e for e in json.loads((out / "summary.json").read_text()) if "error" not in e]
+    files = ("cloud.npz", "object.xml", *mjcf.VISUAL)
+    return {e["name"]: {f: [(out / e["name"] / f).stat().st_size,
+                            hashlib.sha256((out / e["name"] / f).read_bytes()).hexdigest()[:16]] for f in files}
+            for e in entries}
+
+
 if __name__ == "__main__":
     set_title("gso67_assets")
     os.environ.setdefault("OMP_NUM_THREADS", "2")
+    if sys.argv[1] == "manifest":   # python -m tacfind.assets.build manifest <out dir> <manifest.json>
+        Path(sys.argv[3]).write_text(json.dumps(manifest(Path(sys.argv[2])), indent=1) + "\n")
+        sys.exit()
     args = [a for a in sys.argv[3:] if "=" in a]
     only = [a for a in sys.argv[3:] if "=" not in a]
     result = build_all(Path(sys.argv[1]), Path(sys.argv[2]), load_config(args), only or None)

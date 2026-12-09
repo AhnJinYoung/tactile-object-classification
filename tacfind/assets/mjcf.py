@@ -86,7 +86,8 @@ def rest_test(spec: mujoco.MjSpec, seconds: float = 2.0, drop: float = 0.002) ->
         {finite, speed m/s and spin rad/s at the end, tilt deg (final vs scan pose), penetration_mm (deepest
         contact over the last second), sink_mm (final lowest collision vertex below the plane, positive = sunk)}.
     """
-    spec.worldbody.add_geom(name="plane", type=mujoco.mjtGeom.mjGEOM_PLANE, size=[2, 2, 0.1], friction=[0.4, 0.005, 1e-4])
+    spec.worldbody.add_geom(name="plane", type=mujoco.mjtGeom.mjGEOM_PLANE, size=[2, 2, 0.1],
+                            friction=[0.4, 0.005, 1e-4])  # the table's wood friction; object geoms have priority
     spec.option.timestep, spec.option.impratio = 0.002, 10.0
     spec.option.integrator, spec.option.cone = mujoco.mjtIntegrator.mjINT_IMPLICITFAST, mujoco.mjtCone.mjCONE_ELLIPTIC
     m = spec.compile()

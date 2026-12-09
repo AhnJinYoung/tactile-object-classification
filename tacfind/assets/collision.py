@@ -71,5 +71,8 @@ def piece_parts(pieces: list[tuple], cloud: np.ndarray, label: np.ndarray, n_par
     out = np.empty(len(pieces), int)
     for k, (v, _) in enumerate(pieces):
         mine = label[closest == k]
-        out[k] = np.bincount(mine, minlength=n_parts).argmax() if len(mine) else label[nearest(v.mean(0)[None], cloud)[0][0]]
+        if len(mine):
+            out[k] = np.bincount(mine, minlength=n_parts).argmax()
+        else:
+            out[k] = label[nearest(v.mean(0)[None], cloud)[0][0]]
     return out
