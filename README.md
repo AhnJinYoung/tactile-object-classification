@@ -14,7 +14,7 @@ the page holds no data URIs, which would keep the shared page from opening outsi
 
 ## Current state
 
-_Updated after every change or finished experiment. Last update: 2026-12-09._
+_Updated after every change or finished experiment. Last update: 2026-12-10._
 
 ### Previous work done
 
@@ -43,6 +43,8 @@ _Updated after every change or finished experiment. Last update: 2026-12-09._
   Several loose pieces or a retail pack 10. Fit by size 16 of 67. Page 467 files (guard 480); inlined page
   1,943,606 -> 1,956,279 bytes; no new image. JS tests 62 pass; `tests/test_gso*.py`, `tests/test_assets.py`,
   `tests/test_report.py` pass.
+- **Follow-up:** the overview line of the YCB set says "zero-shot objects" instead of "held out for zero-shot
+  tests" (commit 7925275); the published page was rebuilt from that commit and republished on 2026-12-10.
 - **Not done:** the GSO physics still waits for the scene changes listed under Future works.
 
 ### Ongoing
