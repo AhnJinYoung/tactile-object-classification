@@ -4,13 +4,35 @@
 # explicit mass, centre of mass and full inertia from the part model), 50 training / 17 zero-shot objects (the seeded
 # lockfile split of gso67.yaml). Add it with `+object_set=gso67` or in an experiment's defaults
 # (`- /object_set: gso67`); the default stays YCB. Rigid pieces: `objects.softness` stays off.
+hand_force_cap: 0.8            # the user (2026-12-15): hand press power below 80 % of the real hand's maximum, for
+                               # sim-to-real safety; per joint 0.8 x scene.TORQUE_LIMIT (the MJCF servos reached up to
+                               # 1.7x the real limit: DIP kp 0.9 x 0.4 rad lead = 0.36 N m vs 0.21 N m)
 njmax: 2048                    # 640 overflowed while settling the bank (up to 64 pieces per object); no overflow at 2048
                                # (measured at 1024 and 2048 worlds); about 10 % slower than 640
+# Object zone: the largest rectangle inside the reachable table top (python -m tacfind.diagnostics.reach_map: tcp IK
+# within `arm_range` with the fingers down and with the tilted pinch, from the touch height to the pull height, no
+# arm link on the table), kept 5 cm inside it for the tcp offsets around an object: 0.40 x 1.05 m = 0.42 m^2 (the YCB
+# zone 0.45 x 0.60 = 0.27 m^2). The YCB zone for a like-for-like run:
+#   env.zone.center=[-0.625,-0.05] env.zone.size=[0.45,0.60] env.explorer.lattice=[7,11,8]
+zone:
+  center: [-0.55, 0.025]
+  size: [0.40, 1.05]
+explorer: {lattice: [7, 17, 8]}   # about the YCB lattice spacing (8 x 7 cm) over the larger zone
+render:
+  views:                       # the training video's three views, widened to the larger zone
+    overview: {lookat: [-0.55, 0.0, 0.25], distance: 1.7, azimuth: 30.0, elevation: -48.0}
+    side: {lookat: [-0.55, 0.0, 0.12], distance: 1.9, azimuth: 90.0, elevation: -12.0}
+    hand: {track: tcp, lookat: [0.0, 0.0, -0.05], distance: 0.45, azimuth: 150.0, elevation: -25.0}
 objects:
   set: gso67
   gso_dir: data/gso67          # built objects (git-ignored), relative to the repository root
   n_sets: 7                    # >= 50 training objects / 8 slots, so every object is in some set
   softness: false
-  inside_table: true           # large objects (up to 442 mm) never hang over a table edge at spawn
+  inside_table: true           # (packing random only) bounding circles kept on the table
+  packing: shelf               # envs/packing.py: resting faces, real footprints packed largest first on shelves
+  packing_gap: 0.03            # m between footprints: a distal phalanx with its pad (~2 cm) fits between two
+                               # neighbours, with 1 cm play, so either can be pinched
+  yaw_jitter: 15.0             # deg, uniform +- around the four box-aligned yaws (quarter turns drawn at random)
+  min_objects: 2               # the bank keeps only scenes with at least two objects (something to tell apart)
 randomize:
   ranges: material             # mass in each object's range, friction in each piece's material range

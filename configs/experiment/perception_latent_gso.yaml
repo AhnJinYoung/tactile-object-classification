@@ -1,6 +1,6 @@
 # @package _global_
 # v25: v14 on the GSO dataset. Stage 1 perception (target encoder + latent matcher, contrastive then confidence) on
-# touch data of the frozen v24 collector (its policy and touch encoder), exactly as v14 on v12; only the object set
+# touch data of the frozen v24 collector (its last stage, v24c) (its policy and touch encoder), exactly as v14 on v12; only the object set
 # changes (configs/object_set/gso67.yaml: 50 training objects, the 17 zero-shot objects probed every 10 iterations).
 defaults:
   - perception_latent           # v14: v12's env and blind policy, latent matcher, stages and sizes
@@ -9,4 +9,4 @@ defaults:
 name: perception_latent_gso
 version: v25
 description: v25 stage 1 perception (v14) on the GSO dataset - matcher on touch data of the frozen v24 collector.
-init_from: runs/V24_RUN/ckpt/last.pt   # placeholder (fails to load): v24's run directory once it exists
+init_from: runs/V24C_RUN/ckpt/last.pt   # placeholder (fails to load): v24c's run directory once it exists

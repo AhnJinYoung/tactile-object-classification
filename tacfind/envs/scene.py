@@ -47,6 +47,11 @@ NULL_MESH = "null"  # 1 mm tetrahedron for the unused hull geoms of a slot
 RGBA = ((0.85, 0.35, 0.25, 1), (0.25, 0.55, 0.85, 1), (0.95, 0.75, 0.2, 1), (0.6, 0.4, 0.8, 1), (0.9, 0.5, 0.7, 1))
 
 
+def torque_limit(joint: str) -> float:
+    """Real Sharpa Wave torque limit of a hand joint (`TORQUE_LIMIT`, first pattern match), N m."""
+    return next(v for pattern, v in TORQUE_LIMIT if re.search(pattern, joint))
+
+
 def park_position(j: int) -> np.ndarray:
     """Parking spot (3,) of object body j, base frame, m: a grid 2 m up and 3 m behind the robot, 0.3 m apart."""
     return np.array([3.0 + 0.3 * (j % 10), 0.3 * (j // 10), 2.0])
@@ -57,6 +62,8 @@ def hand_spec(cfg, root: Path) -> mujoco.MjSpec:
 
     `finger_gains: mjcf` keeps the official position gains; `torque_limit` sets kp = limit / 0.01 rad and
     forcerange = +-limit per joint (TORQUE_LIMIT); the MJCF dampratio stays, so damping scales with sqrt(kp).
+    `hand_force_cap` (a fraction, e.g. 0.8): every hand actuator's force range is +-cap x its real limit (the MJCF has
+    no force range: the servos' kp x `max_lead` reached up to 1.7x the real limit, at the DIP joints).
     """
     hand = mujoco.MjSpec.from_file(str(root / HAND_XML))
     hand_root = hand.worldbody.first_body()
@@ -64,11 +71,15 @@ def hand_spec(cfg, root: Path) -> mujoco.MjSpec:
     hand_root.add_site(name="tcp", pos=[0.03, 0.0, 0.16], group=4)  # in front of the palm, between the fingertips
     if cfg.finger_gains == "torque_limit":
         for act in hand.actuators:
-            limit = next(v for pattern, v in TORQUE_LIMIT if re.search(pattern, act.target))
+            limit = torque_limit(act.target)
             act.gainprm[0], act.biasprm[1] = limit / 0.01, -limit / 0.01  # biasprm[2] keeps the dampratio
             act.forcelimited, act.forcerange = mujoco.mjtLimited.mjLIMITED_TRUE, [-limit, limit]
     else:
         assert cfg.finger_gains == "mjcf", cfg.finger_gains
+    if cap := getattr(cfg, "hand_force_cap", None):
+        for act in hand.actuators:
+            limit = cap * torque_limit(act.target)
+            act.forcelimited, act.forcerange = mujoco.mjtLimited.mjLIMITED_TRUE, [-limit, limit]
     return hand
 
 

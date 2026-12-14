@@ -246,7 +246,7 @@ def _build(cfg, split: str) -> tuple[Trainer, dict[int, str]]:
     from tacfind.viz.showcase import build
     tr = build(cfg, split, cfg.n_envs, {"env.objects.sets": None, "init_only": None, "heldout_probe.every": 0,
                                         "env.render.view_size": VIEW_SIZE})
-    return tr, {int(j): o.family for j, o in zip(tr.env.lib_ids, tr.env.split_objects)}
+    return tr, {int(j): o.name for j, o in zip(tr.env.lib_ids, tr.env.split_objects)}
 
 
 def refilm(cfg, out: Path, split: str, label: str, film: int, keep: int) -> list[dict]:

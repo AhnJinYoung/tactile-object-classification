@@ -1,0 +1,17 @@
+# @package _global_
+# v24c: third and last stage of v24. v12 as launched (preset blind_pinch_lift from v10's final weights, pregrasp starts
+# 15 % -> 5 % at 60 % of the run, action noise reset to std 0.37; 954 iterations = 500 M env steps on 4 GPUs x 4096
+# worlds) on the GSO dataset, from v24b's final weights. v12's later extension to 1 B steps (the user's request; flat
+# success from about 500 M on) is not repeated. v25 / v26 build on this stage.
+defaults:
+  - blind_pinch_lift
+  - /object_set: gso67
+  - _self_
+name: blind_pinch_lift_gso_b
+version: v24c
+description: v24c blind pinch, continued (v12) on the GSO dataset, from v24b's weights - the v24 collector.
+init_from: runs/V24B_RUN/ckpt/last.pt   # placeholder (fails to load): v24b's run directory once it exists
+env:
+  start: {pregrasp: {p_start: 0.15, p_end: 0.05}}   # v12's launch overrides
+train: {stages: {collector: {iters: 954}}}           # 954 x 4 GPUs x 4096 worlds x 32 steps = 500 M env steps
+ckpt_every: 96

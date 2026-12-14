@@ -46,6 +46,7 @@ class LibObject:
         material: material class (friction source), "procedural" for procedural objects.
         friction: sliding friction of the object's geoms (object vs table / other objects; GSO: of its first piece).
         body: GSO objects: pieces, per-piece contact values and explicit inertial (`gso.GsoBody`); None otherwise.
+        label: plain display name (GSO: from gso67.yaml); "" uses `family` (`name`).
     """
 
     family: str
@@ -56,6 +57,12 @@ class LibObject:
     material: str = "procedural"
     friction: float = 0.8
     body: gso.GsoBody | None = None
+    label: str = ""
+
+    @property
+    def name(self) -> str:
+        """Display name in captions and figures: the plain label, else the family / dataset name."""
+        return self.label or self.family
 
 
 def prism_vertices(side: float) -> np.ndarray:
@@ -230,8 +237,9 @@ def build_library(cfg, root: Path = REPO / "third_party") -> list[LibObject]:
 
 def _build_gso(cfg) -> list[LibObject]:
     """GSO library (`gso.library`): explicit physics per object, clouds from the build's scan samples."""
-    return [LibObject(name, (), body.mass, cloud, material="gso", friction=float(body.friction[0, 0]), body=body)
-            for name, body, cloud in gso.library(cfg, REPO)]
+    label = gso.labels()
+    return [LibObject(name, (), body.mass, cloud, material="gso", friction=float(body.friction[0, 0]), body=body,
+                      label=label[name]) for name, body, cloud in gso.library(cfg, REPO)]
 
 
 def ycb_object(root: Path, name: str, mass: float, material: str, n_points: int,

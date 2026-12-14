@@ -61,6 +61,11 @@ def names(path: Path = DEFINITION) -> list[str]:
     return [o["name"] for o in yaml.safe_load(path.read_text())["objects"]]
 
 
+def labels(path: Path = DEFINITION) -> dict[str, str]:
+    """Plain display name (`label`) of each object name, e.g. "Coffee maker" (video captions)."""
+    return {o["name"]: o["label"] for o in yaml.safe_load(path.read_text())["objects"]}
+
+
 def split_names(split: str, path: Path = DEFINITION) -> list[str]:
     """Names of the "train" or "heldout" (zero-shot) objects of the lockfile block `split` of the definition."""
     block = yaml.safe_load(path.read_text())["split"]

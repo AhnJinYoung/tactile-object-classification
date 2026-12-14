@@ -156,7 +156,7 @@ class Clips:
         group = "showcase_views" if hasattr(rc, "showcase_views") else "views"
         self.views = list(vars(getattr(rc, group)))
         self.ren, self.fps = WorldRenderer(tr.env, self.views, group), 1 / (self.dt * stride)
-        self.names = {int(i): o.family for i, o in zip(tr.env.lib_ids.tolist(), tr.env.split_objects)}
+        self.names = {int(i): o.name for i, o in zip(tr.env.lib_ids.tolist(), tr.env.split_objects)}
         self.hold_time = tr.env.cfg.collect.hold_time
 
     def __call__(self, frames: list[dict], w: int, ep_range: range, head, path: Path) -> tuple[list, list[dict]]:

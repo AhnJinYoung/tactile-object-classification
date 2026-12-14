@@ -24,9 +24,10 @@ from tacfind.envs.ik import lattice_q, solve_lattice
 from tacfind.envs.memory import MEM_DIM, TouchMemory
 from tacfind.envs.object_sets import draw_sets, object_rows, paint, world_fields
 from tacfind.envs.objects import build_library, split_indices
+from tacfind.envs.packing import ShelfPacker
 from tacfind.envs.privileged import ObjectGeometry, actor_priv_dim, rot6d
 from tacfind.envs.randomize import Randomizer
-from tacfind.envs.scene import ARM_JOINTS, HAND, build_scene, park_position
+from tacfind.envs.scene import ARM_JOINTS, HAND, build_scene, park_position, torque_limit
 from tacfind.envs.sim import BAD_OVERFLOW, make_sim
 from tacfind.envs.tactile import N_TIPS, Tactile
 from tacfind.spec import EnvSpec
@@ -134,6 +135,7 @@ class BinEnv:
         self.grab_force = torch.zeros(n_envs, 5, device=dev)
         self.ep_limit = torch.full((n_envs,), self.max_steps, dtype=torch.long, device=dev)  # per-world timeout
         self.from_pregrasp = torch.zeros(n_envs, dtype=torch.bool, device=dev)  # this episode started from it
+        self.packer = ShelfPacker(self) if getattr(cfg.objects, "packing", "random") == "shelf" else None
         self._build_bank(cfg.bank_size)
         self.last, self._mjm_textured = {}, None
 
@@ -163,6 +165,7 @@ class BinEnv:
             self.qpos0[self.obj_qadr[j]:self.obj_qadr[j] + 7] = t([*park_position(j), 1, 0, 0, 0])
         self.hand_root, self.tcp_site = m.body(f"{HAND}right_hand_C_MC").id, m.site(f"{HAND}tcp").id
         self.flange_site = m.site(f"{HAND}flange").id
+        self.hand_limit = t([torque_limit(m.joint(int(j)).name) for j in jnt[N_ARM:]])  # real limits, N m
         self.sens_force = m.sensor_adr[m.sensor("flange_force").id]
         self.sens_torque = m.sensor_adr[m.sensor("flange_torque").id]
         self.hand_mass = float(m.body_subtreemass[self.hand_root])
@@ -263,6 +266,8 @@ class BinEnv:
         if self.memory:  # before the auto-reset: an episode's last touches still belong to it
             self.memory.update(r, self.t)
         info, n_dropped = self._labels(r)
+        if getattr(self.cfg, "hand_force_cap", None):  # hand actuator torque / real limit (the cap bounds it)
+            info |= self._hand_torque()
         if self.task:  # collect: any object, no target; every episode end is bootstrapped (see collect.py)
             reward, done, extra = self.task(r, info, action, self.prev_action)
             info |= extra | {"trunc": done & ~extra["terminal"]}  # wrong_pick: only with the target gate
@@ -299,6 +304,16 @@ class BinEnv:
             if k in obs:
                 obs[k] = torch.nan_to_num(obs[k])
         return obs, reward.float(), done, info
+
+    def _hand_torque(self) -> dict:
+        """Hand actuator torque relative to the real limit, per step (logged as rollout/hand_torque_*): the largest of
+        all worlds ("peak"), the 99th percentile over worlds of each world's largest ("p99"), the share of actuators
+        within 1 % of the cap ("capped"). Each (N,), the value repeated."""
+        ratio = self.sim.actuator_force[:, N_ARM:].abs() / self.hand_limit  # (N, 22)
+        top = ratio.amax(1)
+        full = lambda v: v.expand(self.n)  # noqa: E731
+        return {"m/hand_torque_peak": full(top.max()), "m/hand_torque_p99": full(torch.quantile(top, 0.99)),
+                "m/hand_torque_capped": (ratio >= 0.99 * self.cfg.hand_force_cap).float().mean(1)}
 
     def hand_contact_force(self) -> torch.Tensor:
         """(N, 3) net external contact force on the hand from objects and the table, base frame, N. A grasp's
@@ -379,17 +394,35 @@ class BinEnv:
 
     # ---------------------------------------------------------------------------------------------- internals --
     def _drop(self, mask: torch.Tensor) -> None:
-        """Masked worlds: draw n_active distinct objects and place them at random poses just above the table, one per
-        cell of a grid over the zone (cells shuffled). Objects larger than a cell (bounding sphere) would overlap a
-        neighbour: an object whose bounding circle meets that of an earlier slot is left out, so a world with large
-        objects holds fewer than n_active (at least one). `objects.inside_table`: each centre is first moved so that
-        its bounding circle lies on the table top (large objects never hang over an edge)."""
+        """Masked worlds: draw n_active distinct objects and place them just above the table. `objects.packing`:
+        random (one per cell of a grid over the zone, cells shuffled, random 3-D orientation; an object whose bounding
+        circle meets that of an earlier slot is left out, so a world with large objects holds fewer than n_active, at
+        least one; `objects.inside_table` first moves each centre so that its bounding circle lies on the table top) |
+        shelf (`packing.py`: resting faces, real footprints packed on shelves with a finger clearance)."""
         cfg, n, k, dev = self.cfg, self.n, self.k, self.device
         keys = torch.rand(n, k, generator=self.gen, device=dev)  # a random order of the world's slot bodies
         self.active = torch.where(mask[:, None], keys.argsort(1)[:, :k], self.active)
         lo, hi = min(cfg.n_active[0], k), min(cfg.n_active[1], k)
         n_act = torch.randint(lo, hi + 1, (n,), generator=self.gen, device=dev)
         self.slot_valid = torch.where(mask[:, None], torch.arange(k, device=dev) < n_act[:, None], self.slot_valid)
+        if self.packer is not None:
+            xy, z, quat = self.packer.place(mask)
+        else:
+            xy, radius = self._scatter(mask)
+            z, quat = self.table_z + radius + 0.005, None
+        order = (~self.slot_valid).float().argsort(dim=1, stable=True)  # filled slots first, as everything else expects
+        self.slot_valid, self.active = self.slot_valid.gather(1, order), self.active.gather(1, order)
+        xy, z = xy.gather(1, order[..., None].expand(-1, -1, 2)), z.gather(1, order)
+        if quat is None:
+            quat = torch.nn.functional.normalize(torch.randn(n, k, 4, generator=self.gen, device=dev), dim=-1)
+        else:
+            quat = quat.gather(1, order[..., None].expand(-1, -1, 4))
+        self._set(mask, torch.cat([xy, z[..., None], quat], -1))
+
+    def _scatter(self, mask: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        """`packing: random`: centres xy (N, K, 2) on a shuffled grid over the zone and bounding radii (N, K), m; slots
+        whose bounding circle meets an earlier one's become invalid."""
+        cfg, n, k, dev = self.cfg, self.n, self.k, self.device
         size, ncell = torch.tensor(cfg.zone.size, device=dev), torch.tensor(GRID, device=dev)
         cell = torch.rand(n, int(ncell.prod()), generator=self.gen, device=dev).argsort(1)[:, :k]  # (N, K)
         cxy = torch.stack([cell % ncell[0], cell // ncell[0]], -1) + 0.5  # cell centres in cell units
@@ -405,12 +438,7 @@ class BinEnv:
         both = self.slot_valid[:, :, None] & self.slot_valid[:, None, :] & mask[:, None, None]
         meet = (torch.cdist(xy, xy) < radius[:, :, None] + radius[:, None, :]) & both  # (N, K, K)
         self.slot_valid &= ~(meet & torch.ones(k, k, dtype=torch.bool, device=dev).tril(-1)).any(2)
-        order = (~self.slot_valid).float().argsort(dim=1, stable=True)  # filled slots first, as everything else expects
-        self.slot_valid, self.active = self.slot_valid.gather(1, order), self.active.gather(1, order)
-        xy, radius = xy.gather(1, order[..., None].expand(-1, -1, 2)), radius.gather(1, order)
-        z = self.table_z + radius + 0.005
-        quat = torch.nn.functional.normalize(torch.randn(n, k, 4, generator=self.gen, device=dev), dim=-1)
-        self._set(mask, torch.cat([xy, z[..., None], quat], -1))
+        return xy, radius
 
     def _set(self, mask: torch.Tensor, obj_pose: torch.Tensor, arm_q: torch.Tensor | None = None,
              hand_q: torch.Tensor | None = None) -> None:
@@ -539,6 +567,7 @@ class BinEnv:
             rest = (pose[..., 2] > self.table_z) & (vel.abs().amax(-1) < 0.2)
             # a settle that overflowed a buffer dropped contacts / constraint rows: objects may sink, so it is not kept
             ok = (rest | ~self.slot_valid).all(1) & ((self.sim.overflow_flags().to(self.device) & BAD_OVERFLOW) == 0)
+            ok &= self.slot_valid.sum(1) >= getattr(cfg.objects, "min_objects", 1)  # e.g. 2: something to tell apart
             self.sim.forward()
             top = (self._extent_z(largest=True) * self.slot_valid).amax(1)  # tallest object top above the table
             poses.append(pose[ok]), actives.append(self.active[ok]), valids.append(self.slot_valid[ok])

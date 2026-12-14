@@ -83,6 +83,8 @@ hand_step: 0.041667            # max hand joint-target change per control step, 
 max_lead: [0.15, 0.4]          # max |target - measured| for [arm, hand] joints, rad
 hand_mount_quat: [1, 0, 0, 0]  # extra rotation hand <- flange (w x y z); identity = the flange adapter as designed (its
                                # locating pin allows only this yaw on the ISO 9409-1-50-4-M6 tool flange)
+hand_force_cap: null           # fraction: hand actuator force ranges +-cap x the real Sharpa Wave torque limits
+                               # (scene.TORQUE_LIMIT); null: the MJCF's (no force range: kp x max_lead bounds it)
 finger_gains: mjcf             # mjcf: official Sharpa MJCF gains | torque_limit: kp = real torque limit / 0.01 rad
                                # (YCB lift check, mjcf: 51/63 trials; palm along y: mjcf 23/63, torque_limit 15/63)
 
@@ -121,6 +123,11 @@ objects:
   softness: false              # true: per-piece contact softness from the materials' rigidity (an unvalidated
                                # proposal, configs/objects/materials.yaml `softness`); false: rigid pieces
   inside_table: false          # true: spawn centres moved so each bounding circle lies on the table top
+  packing: random              # random: shuffled grid, random 3-D orientation, bounding circles | shelf: resting faces,
+                               # real footprints packed on shelves (envs/packing.py; the GSO set)
+  packing_gap: 0.03            # shelf: m between footprints
+  yaw_jitter: 15.0             # shelf: deg, uniform +- around the four box-aligned yaws
+  min_objects: 1               # the bank keeps only scenes with at least this many objects
   # procedural set only (object library tests; the env's slot model needs YCB meshes)
   n_objects: 64                # library size
   heldout_frac: 0.25           # fraction of the library never used in "train" worlds

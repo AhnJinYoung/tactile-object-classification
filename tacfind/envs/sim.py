@@ -14,7 +14,8 @@ import torch
 # MuJoCo Warp overflow bits that drop contacts or constraint rows (NEFC, NJMAX_NNZ, BROADPHASE, NARROWPHASE, CCD):
 # that world's physics is invalid. EPA_HORIZON (a less exact penetration) and solver iteration limits are not.
 BAD_OVERFLOW = 1 | 2 | 4 | 8 | 16
-READ_FIELDS = ("qpos", "qvel", "xpos", "xmat", "geom_xpos", "site_xpos", "site_xmat", "subtree_com", "sensordata")
+READ_FIELDS = ("qpos", "qvel", "xpos", "xmat", "geom_xpos", "site_xpos", "site_xmat", "subtree_com", "sensordata",
+               "actuator_force")
 # model fields that can differ per world (domain randomisation); MuJoCo Warp batches them with put_model(batch_sizes)
 WORLD_FIELDS = ("body_mass", "body_subtreemass", "body_inertia", "body_ipos", "body_iquat", "body_invweight0",
                 "geom_friction", "geom_dataid", "geom_pos", "geom_quat", "geom_size", "geom_aabb", "geom_rbound",

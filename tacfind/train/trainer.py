@@ -93,7 +93,7 @@ class Trainer:
         self.contact_steps = torch.zeros(self.N, dtype=torch.long, device=self.dev)  # steps with a touch, this episode
         # target finding (collect task with the target gate): the matcher always runs, a blind actor only for logging
         self.find = env.task is not None and env.task.gate is not None
-        self.find_caption = FindCaption(env, {int(j): o.family for j, o in zip(env.lib_ids, env.split_objects)}) \
+        self.find_caption = FindCaption(env, {int(j): o.name for j, o in zip(env.lib_ids, env.split_objects)}) \
             if self.find else None
         self.structured = hasattr(self.model.policy, "env_action")  # policy=structured: aux losses, mapped actions
         self.teacher = None
@@ -442,7 +442,7 @@ class Trainer:
         m = self.model.matcher(z, w["touch_pts"], w["touch_mask"], code[self.lib_pos[w["target"]]])
         top1 = int((torch.nn.functional.normalize(m["e_touch"], dim=-1)
                     @ torch.nn.functional.normalize(code.z, dim=-1).T).argmax(1))
-        touched, names = int(w["touched"][0]), [o.family for o in self.env.split_objects]
+        touched, names = int(w["touched"][0]), [o.name for o in self.env.split_objects]
         return (float(torch.sigmoid(m["conf_logit"][0])), names[top1],
                 names[int(self.lib_pos[touched])] if touched >= 0 else "-")
 

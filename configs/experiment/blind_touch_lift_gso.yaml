@@ -1,0 +1,18 @@
+# @package _global_
+# v24a: first stage of v24, v12's design rebuilt from random weights on the GSO dataset. v12 came from v10, v10 from
+# v9 <- v8 <- v6, and v6 was the first blind run from scratch: this stage is v6 (the v5 touch + lift task, blind
+# policy; launched as `+experiment=teacher_touch_lift policy=blind`, 1908 iterations = 1 B env steps on 4 GPUs x 4096
+# worlds) on the 50 GSO training objects (configs/object_set/gso67.yaml: realistic physics, shelf-packed scenes on the
+# larger zone, hand force cap). v8 / v9 are left out: both were stopped without a single success and v10's reward
+# already holds their kept terms (force penalty, pad force clip, shaken hold, thumb ladder). Next: v24b.
+defaults:
+  - teacher_touch_lift          # v5 / v6 task, reward and physics
+  - /object_set: gso67
+  - _self_
+  - override /policy: blind     # v6: the same task blind
+name: blind_touch_lift_gso
+version: v24a
+description: v24a blind touch + lift (v6) from random weights on the GSO dataset - first stage of v24.
+init_from: null
+train: {stages: {collector: {iters: 1908}}}   # 1908 x 4 GPUs x 4096 worlds x 32 steps = 1 B env steps (v6)
+ckpt_every: 96                                # v6's launch overrides
