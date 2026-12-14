@@ -14,40 +14,49 @@ the page holds no data URIs, which would keep the shared page from opening outsi
 
 ## Current state
 
-_Updated after every change or finished experiment. Last update: 2026-12-10._
+_Updated after every change or finished experiment. Last update: 2026-12-14._
 
 ### Previous work done
 
-- **What:** the Objects tab of the report page reorganised for a human reader (no new computation, no scene change,
-  no object removed). New order: a short overview of the three sets (YCB 56 in the simulation now; the GSO dataset of
-  67 chosen on 2026-12-08, not in the simulation yet; the 1,033 Google Scanned Objects it was chosen from, and how)
-  with a jump bar that stays on screen; "YCB objects: the set in use now"; "GSO dataset: 67 objects"; and, collapsed,
-  "How the 67 were chosen" (the table of all 1,033 and the types and shape groups with their edit controls,
-  unchanged). The 67-object section is now one block: summary in plain words, how the physical values were estimated,
-  rigidity scale and material table, one sortable / filterable table of all 67 (picture, name, heading, origin, size,
-  fits our hand, estimated mass and how, parts and materials, rigidity span as a bar, friction, centre-of-mass shift,
-  contact pieces, felt distance, rest test, attention), then one card per object (picture, point cloud with a
-  colouring switch per card and one for the section, facts, parts table with share of mass, note and doubts) under
-  four headings. Precedence of the headings: loose pieces or retail pack, then soft in reality, then too large or too
-  thin, else fit our hand; other points are tags. Code: `docs/report/src/objects_tab.js`, `gso_set.js` (model),
-  `gso_set_view.js` (section), `gso_phys.js` (card, material table), `gso_phys.css`; tests
-  `tests/js/gso_set.test.js`, `tests/js/objects_tab.test.js`.
-- One list: `tacfind/envs/gso67.yaml` is now the only source of the 67 names, plain labels and flags;
-  `configs/objects/gso67_parts.yaml` keeps parts, materials and masses keyed by name (no `soft`; `tests/test_assets.py`
-  checks equal names and no flags there). Disagreements resolved from the pictures: coiled guitar cable soft (it bends
-  and uncoils), candy bar not soft (a firm bar; only the wrapper ends give), motorcycle helmet not soft (hard shell;
-  both files already agreed). The build no longer writes `soft` into `summary.json`.
-- **Why:** the user asked to organise the 67 objects and everything known about them on the page.
-- **Results** (measured on the built page): 67 objects, each exactly once in the table and once in the cards; headings
-  Fit our hand 14, Too large or too thin 35, Soft in reality 8 (9 soft in all; the gloves are under loose pieces),
-  Several loose pieces or a retail pack 10. Fit by size 16 of 67. Page 467 files (guard 480); inlined page
-  1,943,606 -> 1,956,279 bytes; no new image. JS tests 62 pass; `tests/test_gso*.py`, `tests/test_assets.py`,
-  `tests/test_report.py` pass.
-- **Follow-up:** the overview line of the YCB set says "zero-shot objects" instead of "held out for zero-shot
-  tests" (commit 7925275); the published page was rebuilt from that commit and republished on 2026-12-10.
-- **Not done:** the GSO physics still waits for the scene changes listed under Future works.
+- **What:** the GSO dataset of 67 objects is in the simulation as a config choice, `env.objects.set: gso67`
+  (`configs/object_set/gso67.yaml`; the default stays YCB). Each object keeps its asset-build physics: up to 64
+  convex pieces, each with its part's material friction (sliding coefficient against a rubber-like fingertip), and an
+  explicit mass, centre of mass and full inertia from the part model (`tacfind/envs/gso.py`; slot rows pad the pieces
+  with a null mesh as tensors, `tacfind/envs/object_sets.py`). The pieces have contact priority 3, above the hand (2):
+  MuJoCo then takes the higher-priority geom's friction, condim and solref in a finger-object contact instead of the
+  element-wise maximum, so the object's material friction acts on the fingers (MuJoCo docs, Modeling > Contact
+  parameters; `contact_material_params` in mujoco_warp; `tests/test_gso_scene.py` checks it on a small scene).
+  Domain randomisation `randomize.ranges: material` draws mass in each object's range and friction in each piece's
+  material range. Softness switch `objects.softness`, off. Spawn: `objects.inside_table` keeps a bounding circle on the
+  table top; a settle that overflowed a buffer is not kept in the bank; `njmax` 2048 for this set. Target cloud: 512
+  of the 4096 scan samples, seeded, in the body frame (box centre of the scan). Split: 50 training / 17 zero-shot,
+  seed 0, stratified by hand size (4 of the 16 hand-size objects zero-shot), no look-alike pair inside one set, written
+  as a lockfile at the end of `tacfind/envs/gso67.yaml` (`python -m tacfind.envs.gso_split`, `tests/test_gso_split.py`).
+  Presets v24 / v25 / v26 (`blind_pinch_lift_gso`, `perception_latent_gso`, `find_perception_gso`) repeat v12 / v14 /
+  v15 on this set.
+- **Why:** the user chose the GSO set with realistic per-part physics and asked to rerun the v12 -> v14 -> v15
+  pipeline on it for a comparison with v15.
+- **Results** (measured): YCB unchanged bit for bit (model fields, object rows, clouds, settled bank and four CPU
+  steps before / after; digest test in `tests/test_gso_scene.py`). Server CPU: full suite 325 passed, 3 skipped.
+  Speed on one H100 with nothing else on it, v24's collector loop (`python -m tacfind.train.bench`, 1024 worlds,
+  rollout env steps/s): YCB 6,188; GSO 3,561 with `njmax` 640 (buffer overflows while settling the bank) and 3,197
+  with 2,048 (none), i.e. GSO about 0.52x YCB; peak torch memory 14.0 GB for both; scene build 71 s (YCB) vs 214 s.
+  The 2,048-8,192-world measurements are pending (the GPU was shared). Spawn before settling (20,000
+  scenes, 3-8 objects asked): training set 2.29 objects on average, about 20 % of scenes with a single object;
+  zero-shot set 2.91 (YCB 3.5); every object fits the zone alone.
+- **Not done:** no training or data collection.
 
 ### Ongoing
+
+- **What:** v24 / v25 / v26 prepared, **not started** (wait for the user's approval and GPUs): v12 -> v14 -> v15
+  repeated on the GSO set. `+experiment=blind_pinch_lift_gso gpus=[0,1,2,3] n_envs=4096`, then
+  `+experiment=perception_latent_gso init_from=runs/<v24 run>/ckpt/last.pt gpus=[0,1] n_envs=4096`, then
+  `+experiment=find_perception_gso init_from=runs/<v25 run>/ckpt/last.pt gpus=[0,1] n_envs=4096`. v24 starts from
+  v12's final weights; 954 iterations = 500 M env steps.
+- **Why:** to compare finding on realistic, more varied objects with v15.
+- **Predictions (not results):** at about 0.52x YCB speed, v24 takes about 7 h on 4 H100 (v12: 7.5 h for 1 B steps),
+  v25 about 5 h and v26 about 9 h on 2 H100 (v14 2.6 h, v15 4.75 h). Success below v15's, mostly from large or flat
+  objects the pinch cannot hold.
 
 - **What:** three runs prepared and tested, **not started**: they wait for the user's choice and approval.
   - **v21 `find_physics`**: v18 trained under realistic object physics (`configs/physics/realistic.yaml`, also
@@ -96,11 +105,11 @@ _Updated after every change or finished experiment. Last update: 2026-12-10._
 | Object-centred slots | Memory as per-object slots (position of a felt object, best confidence, lifted / rejected) instead of cells; larger change, after v22 | a decision |
 | Catalogue variant | v18 with candidates = the whole object library instead of the scene's objects | a decision |
 | Physics speed-up | Sweep-and-prune broadphase, larger timestep | a decision |
-| GSO physics in the scene | Load `runs/dev/gso67/*/object.xml` values in `tacfind/envs/scene.py` (object priority above the hand, per-geom contact, more than 5 hulls, explicit inertial) | a decision |
+| GSO speed at 2048-8192 worlds | Rerun the bench sweep (`tacfind.train.bench`, YCB and GSO on the same idle GPU) | an idle GPU |
+| Single-object GSO scenes | About 20 % of training scenes hold one object (large objects crowd the zone): a minimum of 2 in the bank, upright spawn, or a larger zone | a decision |
 | Squeeze test of the softness map | Press a pad into soft and rigid objects and compare the indentation with the material values | a decision |
 | Verify GSO masses | Weigh or look up the masses estimated from material x volume (15 objects) | access to the objects |
 | GSO dataset review | Decide on the 67 objects that need attention (51 too long for the hand, loose-piece scans, packs, mislabelled scans, look-alike pairs); the page now groups them under four headings | the user's review |
-| GSO dataset in the simulation | Wire `tacfind/envs/gso67.yaml` into `env.objects.set` (loader, masses from `configs/objects/gso67_parts.yaml`) | a decision |
 
 ## Runs
 
@@ -111,6 +120,9 @@ page's Reports tab.
 <!-- runs:begin (generated from docs/report/runs.yaml) -->
 | Version | Name | Date | Reward | Physics | Env steps | Status | Outcome |
 |---|---|---|---|---|---|---|---|
+| v26 | find on the GSO dataset | 2026-12-14 |  |  | n/a | planned |  |
+| v25 | perception on the GSO dataset | 2026-12-14 |  |  | n/a | planned |  |
+| v24 | blind pinch on the GSO dataset | 2026-12-14 |  |  | n/a | planned |  |
 | v23 | find, dwell + realistic physics | 2026-12-08 |  |  | n/a | planned |  |
 | v22 | find, dwell + clean map | 2026-12-08 |  |  | n/a | planned |  |
 | v21 | find, realistic physics | 2026-12-08 |  |  | n/a | planned |  |

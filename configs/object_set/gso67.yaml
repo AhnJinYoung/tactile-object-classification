@@ -4,6 +4,8 @@
 # explicit mass, centre of mass and full inertia from the part model), 50 training / 17 zero-shot objects (the seeded
 # lockfile split of gso67.yaml). Add it with `+object_set=gso67` or in an experiment's defaults
 # (`- /object_set: gso67`); the default stays YCB. Rigid pieces: `objects.softness` stays off.
+njmax: 2048                    # 640 overflowed while settling the bank (up to 64 pieces per object); no overflow at 2048
+                               # (measured at 1024 and 2048 worlds); about 10 % slower than 640
 objects:
   set: gso67
   gso_dir: data/gso67          # built objects (git-ignored), relative to the repository root

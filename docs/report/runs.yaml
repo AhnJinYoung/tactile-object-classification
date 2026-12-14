@@ -280,3 +280,33 @@
   model: "hulls and rendering fixed; stiff contacts; exact inertia, corrected masses"
   changes: "v22's memory fixes and v21's realistic object physics together. Start weights as v20; budget 300 M env steps. Prepared, not started."
   outcome: ""
+
+- version: v24
+  name: "blind pinch on the GSO dataset"
+  date: 2026-12-14
+  run: "*_v24_blind_pinch_lift_gso"
+  compare_with: v12
+  status: planned
+  model: "GSO dataset (configs/object_set/gso67.yaml): up to 64 convex pieces per object, per-piece material friction (pieces above the hand in contact priority), explicit per-part mass, centre of mass and inertia; rigid pieces; stiff contacts"
+  changes: "v12 (preset blind_pinch_lift with v12's launch overrides) on the 50 GSO training objects instead of the 40 YCB ones: realistic per-part physics, mass and friction randomised in each object's and material's own range, spawn bounding circles kept on the table. Start weights: v12's final ones (1 B env steps). Budget 954 iterations = 500 M env steps on 4 GPUs x 4096 worlds. Prepared, not started."
+  outcome: ""
+
+- version: v25
+  name: "perception on the GSO dataset"
+  date: 2026-12-14
+  run: "*_v25_perception_latent_gso"
+  compare_with: v14
+  status: planned
+  model: "GSO dataset as v24"
+  changes: "v14 (target encoder + latent matcher, contrastive then confidence, 150 M env steps on 2 GPUs) on touch data of the frozen v24 collector instead of v12, GSO objects as v24 (50 training, 17 zero-shot probed every 10 iterations). Prepared, not started."
+  outcome: ""
+
+- version: v26
+  name: "find on the GSO dataset"
+  date: 2026-12-14
+  run: "*_v26_find_perception_gso"
+  compare_with: v15
+  status: planned
+  model: "GSO dataset as v24"
+  changes: "v15 (v24's actor reading the frozen v25 z_diff and confidence, target-gated reward, 20 s episodes, 300 M env steps on 2 GPUs) on the GSO objects as v24. Prepared, not started."
+  outcome: ""
