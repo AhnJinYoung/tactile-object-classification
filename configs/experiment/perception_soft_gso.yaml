@@ -20,6 +20,8 @@ perception_touch: own
 rig_probe: true
 target_encoder: {in_extra: 1}
 env:
+  njmax: 4096                    # 2048 overflowed in a softness-on Warp recording (512 worlds, explorer; the cause,
+                                 # softness or the scenes, not isolated); 4096 untested for speed / memory
   finger_torque_cap: 0.7
   hand_tau_noise: [0.003, 0.05]   # the force sensors' spec (envs/proprio.py); current-estimated torque is noisier
   obs_groups: [arm_q, arm_qd, hand_q, hand_qd, q_target, tcp_pose, tcp_wrench, tip_wrench, tip_contact, tip_point,
