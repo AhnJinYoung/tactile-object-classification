@@ -5,7 +5,8 @@
 # Columns per material:
 #   density   kg/m^3 of the material itself (a hollow part keeps its mass in a wall of `wall` m, see tacfind/assets/mass.py)
 #   friction  sliding coefficient against a rubber-like (silicone elastomer) fingertip, dry
-#   stiffness Young's modulus, Pa, order of magnitude (for structures - box face, fabric layer, plush - the stiffness
+#   stiffness Young's modulus, Pa, order of magnitude; INFORMATIONAL (report): the fingertip contact stiffness the
+#             simulation and the target cloud use is per part, configs/objects/k5.yaml (for structures - box face, fabric layer, plush - the stiffness
 #             a fingertip feels, marked "effective")
 #   wall      m, wall thickness used when a part of this material is hollow / thin-walled
 #   rigidity  NOT listed: computed from stiffness by `rigidity` below, so it cannot disagree with it
@@ -18,17 +19,10 @@
 #       fingertip tribology review: Derler & Gerhardt 2012, Tribology of skin (finger on materials 0.2-1.5 dry)
 #   [G] our engineering guess for a structure or a soft layer (no table value exists); widest ranges
 
-rigidity:                      # r = clip((log10 E - log10 soft) / (log10 rigid - log10 soft), 0, 1): monotone in E
+rigidity:                      # informational modulus scale (report): r = clip((log10 E - log10 soft) /
+                               # (log10 rigid - log10 soft), 0, 1)
   soft: 1.0e+3                 # Pa: r = 0 (as soft as a loose plush toy)
   rigid: 2.0e+11               # Pa: r = 1 (steel)
-
-softness:                      # PROPOSED map rigidity -> MuJoCo contact softness, to be validated by a squeeze test
-  # Geometric interpolation in r between a rigid and a soft end: x(r) = x_soft^(1-r) * x_rigid^r.
-  # solref = (timeconst, 1); solimp = (0.9, 0.95, width, 0.5, 2). MuJoCo's contact stiffness also scales with the
-  # bodies' mass, so one timeconst is not one N/m: the map orders objects by softness, it does not set their stiffness.
-  timeconst: {rigid: 0.004, soft: 0.04}   # s; rigid end = the scene's `contact_stiff.rigid` (2 x the 2 ms step)
-  width: {rigid: 0.001, soft: 0.01}       # m; solimp width: how far a contact can sink before full stiffness
-  patch: {rigid: 0.002, soft: 0.010}      # m; contact patch radius: torsional = mu * patch, rolling = mu * patch / 10
 
 materials:
   steel:          {density: [7850, 7750, 8050], friction: [0.6, 0.4, 0.8], stiffness: [2.0e+11, 1.9e+11, 2.1e+11], wall: 0.001, source: "D E F"}

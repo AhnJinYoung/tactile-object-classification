@@ -1,6 +1,8 @@
 """Material table of the GSO object assets (`configs/objects/materials.yaml`): nominal density, friction against a
-rubber-like fingertip, stiffness, and the two maps built on stiffness, rigidity in [0, 1] and the proposed MuJoCo
-contact softness. Read by `tacfind.assets.build` when it gives every point and collision piece its part's values.
+rubber-like fingertip and Young's modulus. Read by `tacfind.assets.build` when it gives every point and collision
+piece its part's values. The modulus and its log-scale `rigidity` are informational (the report's material table);
+what a fingertip feels, and what the simulation and the target cloud use, is the per-part contact stiffness K5
+(`tacfind/assets/rigidity.py`, `configs/objects/k5.yaml`).
 """
 
 from dataclasses import dataclass
@@ -21,7 +23,7 @@ class Material:
     density: tuple[float, float, float]     # kg/m^3
     friction: tuple[float, float, float]    # sliding, against a rubber-like fingertip
     stiffness: tuple[float, float, float]   # Pa
-    rigidity: tuple[float, float, float]    # [0, 1], from stiffness
+    rigidity: tuple[float, float, float]    # [0, 1], from stiffness (informational: the material's modulus scale)
     wall: float                             # m
     source: str
 
@@ -40,8 +42,8 @@ def rigidity(stiffness: np.ndarray | float, soft: float, rigid: float) -> np.nda
     return np.clip(r, 0.0, 1.0)
 
 
-def load(path: Path = TABLE) -> tuple[dict[str, Material], dict]:
-    """The material table and its `softness` map settings (plain dicts)."""
+def load(path: Path = TABLE) -> dict[str, Material]:
+    """The material table."""
     t = OmegaConf.to_container(OmegaConf.load(path))
     anchors = t["rigidity"]
     rows = {}
@@ -49,26 +51,18 @@ def load(path: Path = TABLE) -> tuple[dict[str, Material], dict]:
         r = rigidity(np.asarray(m["stiffness"], float), anchors["soft"], anchors["rigid"])
         rows[name] = Material(name, tuple(m["density"]), tuple(m["friction"]), tuple(m["stiffness"]),
                               tuple(float(x) for x in r), float(m["wall"]), m["source"])
-    return rows, t["softness"]
+    return rows
 
 
-def blend(r: float, ends: dict) -> float:
-    """x(r) = soft^(1 - r) * rigid^r: geometric interpolation between the two ends of a softness setting."""
-    return float(ends["soft"] ** (1 - r) * ends["rigid"] ** r)
+RIGID_CONTACT = {"solref": (0.004, 1.0), "solimp": (0.9, 0.95, 0.001, 0.5, 2.0)}  # the scene's stiff preset
 
 
-def contact(mat: Material, softness: dict, soft: bool = True) -> dict:
-    """MuJoCo contact attributes of a geom of material `mat`.
-
-    Args:
-        mat: the geom's material.
-        softness: the table's `softness` settings.
-        soft: True: solref / solimp from the rigidity (the proposal); False: the rigid end for every material.
+def contact(mat: Material) -> dict:
+    """MuJoCo contact attributes of a piece of material `mat`: its friction (torsional / rolling as the YCB hulls)
+    and the rigid contact preset; softness is set in the simulation per episode (`tacfind/envs/softness.py`).
 
     Returns:
         {friction: (sliding, torsional m, rolling m), solref: (timeconst s, dampratio), solimp: 5 values}.
     """
-    r = mat.rigidity[0] if soft else 1.0
-    mu, patch = mat.friction[0], blend(mat.rigidity[0], softness["patch"])
-    return {"friction": (mu, mu * patch, mu * patch / 10), "solref": (blend(r, softness["timeconst"]), 1.0),
-            "solimp": (0.9, 0.95, blend(r, softness["width"]), 0.5, 2.0)}
+    mu = mat.friction[0]
+    return {"friction": (mu, 0.01, 0.002), **RIGID_CONTACT}

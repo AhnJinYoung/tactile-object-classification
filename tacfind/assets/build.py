@@ -22,7 +22,7 @@ import numpy as np
 from omegaconf import OmegaConf
 from PIL import Image
 
-from tacfind.assets import collision, mass, materials, mjcf, parts, surface
+from tacfind.assets import collision, mass, materials, mjcf, parts, rigidity, surface
 from tacfind.proc import set_title
 
 REPO = Path(__file__).resolve().parents[2]
@@ -34,10 +34,12 @@ def load_config(overrides: list[str] = ()) -> dict:
     return OmegaConf.to_container(OmegaConf.merge(OmegaConf.load(CONFIG), OmegaConf.from_dotlist(list(overrides))))
 
 
-def cloud_features(label: np.ndarray, mats: list[materials.Material]) -> dict[str, np.ndarray]:
-    """Per-point nominal rigidity [0, 1], friction and material density (kg/m^3) of labelled points."""
+def cloud_features(label: np.ndarray, mats: list[materials.Material], k5: np.ndarray) -> dict[str, np.ndarray]:
+    """Per-point nominal rigidity [0, 1] (from the part's K5, `k5` (n_parts, 3) N/mm), friction and material density
+    (kg/m^3) of labelled points."""
     pick = lambda f: np.array([getattr(m, f)[0] for m in mats], np.float32)[label]  # noqa: E731
-    return {"rigidity": pick("rigidity"), "friction": pick("friction"), "density": pick("density")}
+    return {"rigidity": rigidity.rigidity(k5[:, 0]).astype(np.float32)[label], "friction": pick("friction"),
+            "density": pick("density")}
 
 
 def mass_range(spec: dict, model: dict, part_specs: list[dict], cfg: dict, mats: list) -> tuple[float, list, str]:
@@ -89,7 +91,7 @@ def rest_pass(r: dict, rest: dict, extra_mm: float) -> bool:
 
 def build_object(name: str, spec: dict, data: Path, out: Path, cfg: dict) -> dict:
     """Cloud, mass model, MJCF and checks of one object; returns its summary entry (SI units unless named)."""
-    table, softness = materials.load(REPO / cfg["materials"])
+    table = materials.load(REPO / cfg["materials"])
     model_dir, obj_dir = data / "msj" / "models" / name, out / name
     obj_dir.mkdir(parents=True, exist_ok=True)
     verts, faces, uvs, fuv = surface.read_textured_obj(model_dir / "model.obj")
@@ -97,6 +99,7 @@ def build_object(name: str, spec: dict, data: Path, out: Path, cfg: dict) -> dic
     s = surface.sample_surface(verts, faces, uvs, fuv, Image.open(model_dir / "texture.png"), cfg["points"], rng)
     names = list(spec["parts"])
     mats = [table[spec["parts"][p]["material"]] for p in names]
+    k5 = rigidity.part_k5(name, names)
     label = parts.assign_parts(s["xyz"], s["rgb"], names, spec.get("rule", []))
     part_specs = [{"density": mt.density[0], "wall": mt.wall, "hollow": bool(spec["parts"][p].get("hollow", False)),
                    "share": spec["parts"][p].get("share")} for p, mt in zip(names, mats)]
@@ -108,10 +111,10 @@ def build_object(name: str, spec: dict, data: Path, out: Path, cfg: dict) -> dic
                         rgb=s["rgb"], part=label.astype(np.int16),
                         subset=surface.farthest_subset(s["xyz"], cfg["subset"]),
                         part_names=np.array(names), part_materials=np.array([m.name for m in mats]),
-                        **cloud_features(label, mats))
+                        **cloud_features(label, mats, k5))
     shutil.copy(model_dir / "model.obj", obj_dir / mjcf.VISUAL[0])
     shutil.copy(model_dir / "texture.png", obj_dir / mjcf.VISUAL[1])
-    contacts = [materials.contact(m, softness) for m in mats]
+    contacts = [materials.contact(m) for m in mats]
     mjcf.write_mjcf(obj_dir / "object.xml", name, pieces, piece_part, contacts, names, model["mass"], model["com"],
                     model["inertia"])
     dist = felt_of_model(obj_dir / "object.xml", dense_scan(verts, faces, cfg["felt_points"], cfg["seed"]),
@@ -121,10 +124,11 @@ def build_object(name: str, spec: dict, data: Path, out: Path, cfg: dict) -> dic
     widest = max(c["solimp"][2] for c in contacts) * 1e3
     for kind, extra in (("material", widest), ("rigid", 0.0)):
         checks[kind]["pass"] = rest_pass(checks[kind], cfg["rest"], extra)
-    return summary_entry(name, spec, names, mats, label, model, (total, rng_kg, how), verts, pieces, dist, th, checks)
+    return summary_entry(name, spec, names, mats, k5, label, model, (total, rng_kg, how), verts, pieces, dist, th,
+                         checks)
 
 
-def summary_entry(name, spec, names, mats, label, model, est, verts, pieces, dist, th, checks) -> dict:
+def summary_entry(name, spec, names, mats, k5, label, model, est, verts, pieces, dist, th, checks) -> dict:
     """The JSON entry of one object (mass in g, lengths in mm, inertia in kg m^2)."""
     centre = (verts.min(0) + verts.max(0)) / 2
     eig = lambda i: sorted(np.linalg.eigvalsh(i).tolist())  # noqa: E731
@@ -133,7 +137,8 @@ def summary_entry(name, spec, names, mats, label, model, est, verts, pieces, dis
                   "volume_cm3": 1e6 * float(model["part_volume"][k]),
                   "density_eff": (float(model["part_mass"][k] / model["part_volume"][k])
                                   if model["part_volume"][k] else None),
-                  "rigidity": m.rigidity[0], "rigidity_range": m.rigidity[1:], "friction": m.friction[0],
+                  "k5": [None if np.isinf(x) else x for x in k5[k].tolist()], "rigidity": float(rigidity.rigidity(k5[k, 0])),
+                  "rigidity_range": rigidity.rigidity(k5[k, 1:]).tolist(), "friction": m.friction[0],
                   "friction_range": m.friction[1:], "density": m.density[0], "density_range": m.density[1:]}
                  for k, (n, m) in enumerate(zip(names, mats))]
     total, rng_kg, how = est

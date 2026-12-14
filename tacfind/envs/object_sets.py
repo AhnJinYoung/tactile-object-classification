@@ -7,8 +7,8 @@ and coverage is even. World i holds set i mod V for the whole run; its episodes 
 fields of each object (mesh ids, geom frames and bounds, mass, inertia, inverse weights) come from compiling the
 object alone in a one-body model with the slot layout (MuJoCo computes them as in the full model); `world_fields`
 stacks them per world for `sim.set_model` (MuJoCo Warp batches these fields per world; CPU MuJoCo keeps one model
-per world). Objects with fewer collision pieces than the slot holds are padded with `null` geoms. GSO objects with
-`objects.softness` on also carry their pieces' solref / solimp (`SOFT_FIELDS`).
+per world). Objects with fewer collision pieces than the slot holds are padded with `null` geoms. GSO softness
+(`objects.softness`) writes the pieces' solref / solimp per episode (`softness.py`).
 """
 
 from pathlib import Path
@@ -22,7 +22,6 @@ from tacfind.envs.scene import MAX_HULLS, NULL_MESH, add_null_mesh, add_object, 
 BODY_FIELDS = ("body_mass", "body_subtreemass", "body_inertia", "body_ipos", "body_iquat", "body_invweight0")
 GEOM_FIELDS = ("geom_dataid", "geom_pos", "geom_quat", "geom_size", "geom_aabb", "geom_rbound", "geom_friction")
 SLOT_FIELDS = (*BODY_FIELDS, *GEOM_FIELDS, "dof_invweight0")
-SOFT_FIELDS = ("geom_solref", "geom_solimp")  # GSO softness on: per-piece contact softness
 GEOMS_PER_SLOT = 1 + MAX_HULLS  # visual + hulls (YCB); `slot_geoms` gives a model's own count
 
 
@@ -86,8 +85,7 @@ def _one_body(root: Path, obj: LibObject, inertia: str, n_geoms: int) -> mujoco.
 def _compile_rows(root: Path, objects: list[LibObject], base: mujoco.MjModel, inertia: str,
                   n: int) -> dict[str, np.ndarray]:
     assert inertia in ("legacy", "exact", "shell"), inertia
-    soft = any(o.body is not None and o.body.solref is not None for o in objects)
-    out = {f: [] for f in SLOT_FIELDS + (SOFT_FIELDS if soft else ())}
+    out = {f: [] for f in SLOT_FIELDS}
     for o, obj in enumerate(objects):
         m = _one_body(root, obj, "legacy", n)
         mi = _one_body(root, obj, inertia, n) if inertia != "legacy" and not obj.body else m  # body, dof fields

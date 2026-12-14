@@ -1,0 +1,86 @@
+# Fingertip contact stiffness K5 per part of the 67 GSO dataset objects: the force-indentation slope, N/mm, of a
+# ~12 mm fingertip-sized contact pressed at 5 N on the part, object resting on a rigid table (structural stiffness:
+# what a fingertip feels, not the material's modulus). Read by tacfind/assets/rigidity.py; it replaces the
+# modulus-based rigidity of configs/objects/materials.yaml.
+#
+# PROVENANCE: ESTIMATES BY ANALOGY, NOT MEASUREMENTS. Values from a literature review by an AI model (Claude) on
+# 2026-12-15 (indentation tests of foams, fabrics, cardboard, rubber and plastic packaging of similar products),
+# mapped to the dataset's parts by name and pictures. No object of ours was measured. Single values without a range
+# in the review got [nominal / 2, nominal x 2] here.
+#
+# Per part: [nominal, lo, hi] N/mm (training draws log-uniformly in [lo, hi]), or `rigid` (>= 30 N/mm: r = 1, the
+# simulator's rigid contact). Part names are those of configs/objects/gso67_parts.yaml (no new splits; the headset's
+# ear cushions and the dustpan's lip and bristles are not separate parts there, so those parts keep one value).
+#
+# Rigidity scale: r = clip((log10 K5 - log10 soft) / log10(rigid / soft), 0, 1).
+
+scale: {soft: 0.05, rigid: 30.0}   # N/mm at r = 0 and r = 1
+
+objects:
+  Black_Decker_CM2035B_12Cup_Thermal_Coffeemaker: {housing: [15, 5, 30], carafe: rigid}
+  PINEAPPLE_MARACA_6_PCSSET: {shell: rigid}
+  Digital_Camo_Double_Decker_Lunch_Bag: {bag: [0.2, 0.1, 0.5]}
+  Threshold_Basket_Natural_Finish_Fabric_Liner_Small: {weave: [3, 1, 8], liner: [0.3, 0.1, 1]}
+  Canon_Pixma_Ink_Cartridge_8_Green: {pack: [5, 2, 15]}
+  Eat_to_Live_The_Amazing_NutrientRich_Program_for_Fast_and_Sustained_Weight_Loss_Revised_Edition_Book: {book: [20, 10, 50]}
+  Hyaluronic_Acid: {bottle: [4, 1.5, 10]}
+  45oz_RAMEKIN_ASST_DEEP_COLORS: {ramekin: rigid}
+  Philips_EcoVantage_43_W_Light_Bulbs_Natural_Light_2_pack: {box: [0.5, 0.2, 2]}
+  Android_Lego: {bricks: rigid}
+  GoPro_HERO3_Composite_Cable: {cable: [20, 10, 40]}
+  Don_Franciscos_Gourmet_Coffee_Medium_Decaf_100_Colombian_12_oz_340_g: {can: rigid, lid: [3, 1, 8]}
+  Tag_Dishtowel_Green: {towel: [1, 0.4, 3]}
+  Razer_Taipan_Black_Ambidextrous_Gaming_Mouse: {mouse: rigid}
+  Snack_Catcher_Snack_Dispenser: {cup: [3, 1, 8], flaps: [0.1, 0.05, 0.3]}
+  Nikon_1_AW1_w11275mm_Lens_Silver: {barrel: rigid, cap: [15, 7.5, 30]}
+  Cole_Hardware_Butter_Dish_Square_Red: {dish: rigid}
+  Beetle_Adventure_Racing_Nintendo_64: {cartridge: rigid}
+  DPC_Thinsulate_Isolate_Gloves_Brown: {gloves: [0.6, 0.2, 2]}
+  Remington_1_12_inch_Hair_Straightener: {body: rigid}
+  Retail_Leadership_Summit_tQFCizMt6g0: {hat: [0.5, 0.2, 1.5]}
+  Razer_Kraken_Pro_headset_Full_size_Black: {headset: rigid}      # one part: cushions (0.3) not separable
+  Poppin_File_Sorter_Blue: {sorter: [15, 5, 50]}
+  Xyli_Pure_Xylitol: {jar: [15, 5, 30]}
+  Threshold_Porcelain_Pitcher_White: {pitcher: rigid}
+  Kanex_MultiSync_Wireless_Keyboard: {keyboard: rigid}
+  Mario_Party_9_Wii_Game: {case: [8, 3, 20]}
+  Room_Essentials_Mug_White_Yellow: {mug: rigid}
+  Neat_Solutions_Character_Bib_2_pack: {bib: rigid}               # "square dish": decided rigid plastic
+  Kong_Puppy_Teething_Rubber_Small_Pink: {toy: [5, 2, 10]}
+  Nestle_Candy_19_oz_Butterfinger_Singles_116567: {bar: rigid}
+  Chefmate_8_Frypan: {pan: rigid, handle: rigid}
+  Horse_Dreams_Pencil_Case: {case: [0.2, 0.05, 0.5]}
+  Pennington_Electric_Pot_Cabana_4: {pot: [5, 2, 15]}
+  Ecoforms_Quadra_Saucer_SQ1_Avocado: {saucer: rigid}
+  Fisher_price_Classic_Toys_Buzzy_Bee: {body: rigid, wheels: rigid}
+  Melissa_Doug_Chunky_Puzzle_Vehicles: {puzzle: rigid}
+  Reebok_SMOOTHFLEX_CUSHRUN_20: {upper: [0.3, 0.1, 1], sole: [15, 8, 40]}
+  Big_O_Sponges_Assorted_Cellulose_12_pack: {sponge: [10, 3, 30]}  # decided: dry, as sold
+  Ortho_Forward_Facing: {plush: [0.1, 0.03, 0.3]}                  # plush giraffe
+  Shurtape_Tape_Purple_CP28: {tape: rigid}
+  Craftsman_Grip_Screwdriver_Phillips_Cushion: {shaft: rigid, handle: [20, 10, 50]}
+  Schleich_Bald_Eagle: {figure: rigid}
+  3D_Dollhouse_Swing: {chair: rigid}
+  RESCUE_CREW: {figures: rigid}
+  BABY_CAR: {body: [1.5, 0.5, 4], wheels: rigid}
+  Avengers_Thor_PLlrpYniaeB: {box: [1, 0.3, 3]}                    # cardboard tray
+  Marc_Anthony_Skip_Professional_Oil_of_Morocco_Conditioner_with_Argan_Oil: {tube: [2, 0.5, 4]}
+  Cole_Hardware_Mini_Honey_Dipper: {dipper: rigid}
+  BlackBlack_Nintendo_3DSXL: {console: rigid}
+  Cole_Hardware_Hammer_Black: {handle: rigid, head: rigid}         # rubber mallet
+  Cole_Hardware_School_Bell_Solid_Brass_38: {bell: rigid, handle: rigid}
+  Diamond_Visions_Scissors_Red: {blades: rigid, grips: rigid}
+  GEARS_PUZZLES_STANDARD_gcYxhNHhKlI: {gears: rigid}
+  Great_Dinos_Triceratops_Toy: {figure: [8, 3, 20]}                # vinyl Android figure
+  HeavyDuty_Flashlight: {body: rigid, grip: [25, 12.5, 50], lens: rigid}
+  Lenovo_Yoga_2_11: {laptop: rigid}
+  Nintendo_Mario_Action_Figure: {figure: [15, 5, 30]}
+  Ocedar_Snap_On_Dust_Pan_And_Brush_1_ct: {pan: [15, 7.5, 30], brush: [15, 7.5, 30]}   # lip / bristles not separable
+  Ortho_Forward_Facing_CkAW6rL25xH: {shell: rigid}                 # helmet
+  Pony_C_Clamp_1440: {clamp: rigid}
+  Remington_TStudio_Hair_Dryer: {body: rigid, cord: [20, 10, 40]}
+  Seagate_1TB_Backup_Plus_portable_drive_for_Mac: {drive: rigid}
+  Thomas_Friends_Wooden_Railway_Ascending_Track_Riser_Pack: {track: rigid}
+  Thomas_Friends_Wooden_Railway_Deluxe_Track_Accessory_Pack: {track: rigid}
+  Ubisoft_RockSmith_Real_Tone_Cable_Xbox_360: {cable: [20, 10, 40]}
+  Weston_No_22_Cajun_Jerky_Tonic_12_fl_oz_nLj64ZnGwDh: {bottle: rigid, cap: rigid}

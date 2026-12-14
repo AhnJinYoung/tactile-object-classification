@@ -1,4 +1,4 @@
-"""Light tests of the GSO asset build (`tacfind/assets/`) on synthetic shapes: rigidity map, part rules, the
+"""Light tests of the GSO asset build (`tacfind/assets/`) on synthetic shapes: modulus scale, part rules, the
 two-part box's mass properties, per-point features, the MJCF writer and checker, and the committed labels file."""
 
 import json
@@ -7,10 +7,10 @@ import numpy as np
 import pytest
 from omegaconf import OmegaConf
 
-from tacfind.assets import build, mass, materials, mjcf, parts
+from tacfind.assets import build, mass, materials, mjcf, parts, rigidity
 from tacfind.report.gso_physics import physics_files, physics_section
 
-TABLE, SOFTNESS = materials.load()
+TABLE = materials.load()
 
 
 def box(lo, hi) -> tuple[np.ndarray, np.ndarray]:
@@ -27,10 +27,9 @@ def test_rigidity_map_is_monotone_with_anchors():
         < TABLE["soft plastic / rubber"].rigidity[0] < TABLE["hard plastic"].rigidity[0]
 
 
-def test_softness_map_ends():
-    rigid, soft = materials.contact(TABLE["steel"], SOFTNESS), materials.contact(TABLE["plush"], SOFTNESS)
-    assert rigid["solref"][0] == pytest.approx(0.004) and soft["solref"][0] > 0.03
-    assert materials.contact(TABLE["plush"], SOFTNESS, soft=False)["solref"][0] == pytest.approx(0.004)
+def test_pieces_get_material_friction_and_the_rigid_preset():
+    c = materials.contact(TABLE["plush"])  # softness is set in the simulation per episode (envs/softness.py)
+    assert c["solref"] == (0.004, 1.0) and c["friction"][0] == TABLE["plush"].friction[0]
 
 
 def test_rule_first_match_and_colour():
@@ -69,8 +68,8 @@ def test_hollow_part_has_larger_inertia_than_solid():
 
 def test_point_features_follow_the_part():
     label = np.array([0, 1, 1, 0])
-    feats = build.cloud_features(label, [TABLE["steel"], TABLE["foam / sponge"]])
-    foam = TABLE["foam / sponge"].rigidity[0]
+    feats = build.cloud_features(label, [TABLE["steel"], TABLE["foam / sponge"]], np.array([[np.inf] * 3, [10, 3, 30]]))
+    foam = float(rigidity.rigidity(10.0))  # the part's nominal K5, not the material's modulus
     assert feats["rigidity"].tolist() == pytest.approx([1, foam, foam, 1])
     assert feats["density"][1] == pytest.approx(40) and feats["friction"][0] == pytest.approx(0.6)
 
@@ -79,7 +78,7 @@ def test_mjcf_compiles_with_the_stated_mass_and_rests(tmp_path):
     v, f, cloud, label, specs = two_part_box()
     m = mass.mass_model(v, f, cloud, label, 0.0096, specs, 0.2, 40000)
     halves = [box([0, 0, 0], [0.05, 0.02, 0.02]), box([0.05, 0, 0], [0.1, 0.02, 0.02])]
-    contacts = [materials.contact(TABLE["wood"], SOFTNESS), materials.contact(TABLE["steel"], SOFTNESS)]
+    contacts = [materials.contact(TABLE["wood"]), materials.contact(TABLE["steel"])]
     path = tmp_path / "object.xml"
     mjcf.write_mjcf(path, "two_box", halves, np.array([0, 1]), contacts, ["light", "dense"], m["mass"], m["com"],
                     m["inertia"], visual=False)

@@ -63,7 +63,7 @@ def test_gso_library_and_split():
     for o in lib:  # body frame = centre of the scan's box: the cloud is centred, the pieces surround it
         lo, hi = o.cloud[:, :3].min(0), o.cloud[:, :3].max(0)  # a random 512 of the scan samples: near
         assert o.cloud.shape == (512, 6) and (np.abs(lo + hi) < 0.1 * (hi - lo).max()).all()
-        assert 1 <= len(o.body.pieces) <= 64 and o.body.solref is None  # softness off by default
+        assert 1 <= len(o.body.pieces) <= 64 and len(o.body.piece_part) == len(o.body.pieces)
         assert (o.body.friction_range[:, 0] <= o.body.friction[:, 0]).all()
         assert (o.body.friction[:, 0] <= o.body.friction_range[:, 1]).all()
 

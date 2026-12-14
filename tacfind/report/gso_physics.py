@@ -30,13 +30,13 @@ def physics_section(cache: Path, table: Path = TABLE) -> dict | None:
 
     Returns:
         {materials: [{name, density, friction, stiffness, rigidity (nominal, low, high), source}], rigidity
-        {soft, rigid} Pa, softness (the proposed map), palette [#hex per part index], scale [#hex at rigidity 0, 0.1,
+        {soft, rigid} Pa (the informational modulus scale), palette [#hex per part index], scale [#hex at rigidity 0, 0.1,
         ... 1], views, sprites {colouring: {src, cols, rows, w, h}} (cell = the three views side by side), objects:
         [summary entry (`KEEP`, felt_mm.mean, rest results) + cell (index into every sheet) or null]}.
     """
     if not (cache / "summary.json").is_file():
         return None
-    rows, softness = load(table)
+    rows = load(table)
     anchors = yaml.safe_load(table.read_text())["rigidity"]
     entries = json.loads((cache / "summary.json").read_text())
     sprites, cell = {}, {}
@@ -58,7 +58,7 @@ def physics_section(cache: Path, table: Path = TABLE) -> dict | None:
         objects.append(o | {"cell": cell.get(e["name"])})
     return {"materials": [{"name": m.name, "density": m.density, "friction": m.friction, "stiffness": m.stiffness,
                            "rigidity": [round(r, 3) for r in m.rigidity], "source": m.source} for m in rows.values()],
-            "rigidity": anchors, "softness": softness, "palette": [hexcolour(c) for c in PALETTE],
+            "rigidity": anchors, "palette": [hexcolour(c) for c in PALETTE],
             "scale": [hexcolour(colormaps[RIGIDITY_MAP](x)) for x in np.linspace(0, 1, 11)],
             "views": ["Three-quarter", "Side", "From above"], "view_px": list(VIEW), "sprites": sprites,
             "objects": objects}

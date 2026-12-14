@@ -17,6 +17,7 @@ import numpy as np
 
 from tacfind.envs import ycb
 from tacfind.envs.objects import LibObject, prism_vertices, volume
+from tacfind.envs.proprio import cap_torque
 
 ARM_XML = "mujoco_menagerie/universal_robots_ur10e/ur10e.xml"
 HAND_XML = "sharpa/wave_01/right_sharpa_wave/right_sharpa_wave_with_flange.xml"
@@ -80,6 +81,8 @@ def hand_spec(cfg, root: Path) -> mujoco.MjSpec:
         for act in hand.actuators:
             limit = cap * torque_limit(act.target)
             act.forcelimited, act.forcerange = mujoco.mjtLimited.mjLIMITED_TRUE, [-limit, limit]
+    if getattr(cfg, "finger_torque_cap", None):  # hard limit: servo torque <= cap x URDF effort, within hand_force_cap
+        cap_torque(hand, cfg.finger_torque_cap)
     return hand
 
 
@@ -239,12 +242,10 @@ def add_gso_geoms(spec: mujoco.MjSpec, body, j: int, obj: LibObject, root: Path,
         vis.material, vis.rgba = f"{key}_mat", [1, 1, 1, 1]
     for k in range(n_hulls or own):
         p = min(k, own - 1)  # an unused slot geom copies the last piece's values (it never touches anything)
-        g = body.add_geom(name=f"obj{j}_{k}", type=mujoco.mjtGeom.mjGEOM_MESH, density=0.0, group=3,
-                          meshname=f"{key}_hull{k}" if k < own else NULL_MESH, rgba=RGBA[j % len(RGBA)],
-                          contype=OBJECT, conaffinity=ROBOT | STATIC | OBJECT, condim=6, priority=GSO_PRIORITY,
-                          friction=b.friction[p].tolist())
-        if b.solref is not None:  # softness on: the piece's proposed contact softness
-            g.solref, g.solimp = b.solref[p].tolist(), b.solimp[p].tolist()
+        body.add_geom(name=f"obj{j}_{k}", type=mujoco.mjtGeom.mjGEOM_MESH, density=0.0, group=3,
+                      meshname=f"{key}_hull{k}" if k < own else NULL_MESH, rgba=RGBA[j % len(RGBA)],
+                      contype=OBJECT, conaffinity=ROBOT | STATIC | OBJECT, condim=6, priority=GSO_PRIORITY,
+                      friction=b.friction[p].tolist())
 
 
 def add_null_mesh(spec: mujoco.MjSpec) -> None:

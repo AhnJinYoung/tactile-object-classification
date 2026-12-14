@@ -26,16 +26,19 @@ from tacfind.envs.object_sets import draw_sets, object_rows, paint, world_fields
 from tacfind.envs.objects import build_library, split_indices
 from tacfind.envs.packing import ShelfPacker
 from tacfind.envs.privileged import ObjectGeometry, actor_priv_dim, rot6d
+from tacfind.envs.proprio import HandTorque
 from tacfind.envs.randomize import Randomizer
 from tacfind.envs.scene import ARM_JOINTS, HAND, build_scene, park_position, torque_limit
 from tacfind.envs.sim import BAD_OVERFLOW, make_sim
+from tacfind.envs.softness import Softness
 from tacfind.envs.tactile import N_TIPS, Tactile
 from tacfind.spec import EnvSpec
 
 REPO = Path(__file__).resolve().parents[2]
 N_ARM, N_HAND = 6, 22
 GROUP_SIZES = {"arm_q": 6, "arm_qd": 6, "hand_q": 22, "hand_qd": 22, "q_target": 28, "tcp_pose": 9, "tcp_wrench": 6,
-               "tip_wrench": 30, "tip_force": 5, "tip_contact": 5, "tip_point": 15, "tip_normal": 15, "prev_action": 28}
+               "tip_wrench": 30, "tip_force": 5, "tip_contact": 5, "tip_point": 15, "tip_normal": 15, "prev_action": 28,
+               "hand_tau": 22, "hand_err": 22}  # options: joint torque / vendor effort (proprio.py), target - angle
 GRID = (3, 4)  # cells of the object zone (x, y): one object per cell, so up to 12 objects never overlap
 PRIV_PER_SLOT = 10  # object position relative to the tcp (3), 6-D rotation (6), is-target flag (1)
 # priv is padded to cfg.n_slots slots: empty slots are all zeros (their is-target flag included)
@@ -84,6 +87,8 @@ class BinEnv:
         else:  # every split object in some set (when there are enough worlds: each set needs one for its bank states)
             n_sets = min(max(cfg.objects.n_sets, -(-len(self.split_objects) // self.k)), n_envs)
             self.object_sets = draw_sets(len(self.split_objects), self.k, n_sets, seed)  # (V, K) split positions
+        if getattr(cfg.objects, "twin", False):  # softness evaluation: slot body 1 holds body 0's object (softness.py)
+            self.object_sets[:, 1] = self.object_sets[:, 0]
         n_sets = len(self.object_sets)
         world_objs = self.object_sets[np.arange(n_envs) % n_sets]  # (N, K) split object of each slot body
         self.fields = world_fields(self.mjm, object_rows(
@@ -120,6 +125,9 @@ class BinEnv:
         self.xfrc_park, self.xfrc_extra = z(self.mjm.nbody, 6), z(self.mjm.nbody, 6)  # parking + `perturb` wrenches
         self.xfrc_shake = z(self.mjm.nbody, 6)  # collect task: shake pulses on carried objects (clamp.py)
         self.randomizer = Randomizer(self)
+        self.softness = Softness(self, cfg.objects) if getattr(cfg.objects, "softness", False) else None
+        self.hand_tau = HandTorque(self.mjm, np.arange(N_ARM, N_ARM + N_HAND), tuple(getattr(
+            cfg, "hand_tau_noise", (0.0, 0.0))), dev)  # joint torque observation (`hand_tau`)
         self.geometry = ObjectGeometry(self)  # object boxes: teacher input (`actor_priv`) and the reach reward
         mem = getattr(cfg, "memory", None)
         self.memory = TouchMemory(self) if mem and mem.enabled else None  # structured policy: touch memory in space
@@ -607,6 +615,8 @@ class BinEnv:
         n_act = self.slot_valid.sum(1)
         tgt = (torch.rand(self.n, generator=self.gen, device=self.device) * n_act).long().clamp(max=self.k - 1)
         self.target = torch.where(mask, tgt, self.target)
+        if self.softness:  # per-part contact stiffness of this episode (twin mode: the target is body 0 or 1)
+            self.softness.reset(mask)
         if self.target_absent:  # the target encoder gets a split object that is none of the scene's objects
             on = (self.lib_of(self.active)[..., None] == self.lib_ids) & self.slot_valid[..., None]  # (N, K, L)
             u = torch.rand(self.n, len(self.lib_ids), generator=self.gen, device=self.device)
@@ -688,6 +698,8 @@ class BinEnv:
             "height": height * valid,  # (N, K) lowest point of each object above the table, m
             "priv": priv.flatten(1),
         }
+        if self.softness:
+            info["tip_rig"] = self.softness.tip_rig(r)  # (N, 5) rigidity of the part under each pad, -1 none
         return info, new_off.sum(1).float()
 
     def _obs(self, r: dict, first: torch.Tensor) -> dict:
@@ -717,8 +729,13 @@ class BinEnv:
             "tip_point": lambda: r["point_tip"].flatten(1) / 0.02,
             "tip_normal": lambda: r["normal_tip"].flatten(1),
             "prev_action": lambda: self.prev_action,
+            "hand_tau": lambda: self.hand_tau(self.q_target[:, n_a:], q[:, n_a:], qd[:, n_a:], self.gen) /
+            self.hand_tau.scale,
+            "hand_err": lambda: (self.q_target[:, n_a:] - q[:, n_a:]) / self.q_scale[n_a:],
         }
         out = {"priv_actor": self.geometry.actor_obs(r, self.cfg.n_slots)} if self.spec.actor_priv_dim else {}
+        if self.softness:
+            out["target_rig"] = self.softness.target_rig()  # (N, P) rigidity of each target cloud point
         if self.memory:
             out["mem"], out["mem_valid"], out["grid"] = self.memory.view(self.t)
         if self.arm_jac:

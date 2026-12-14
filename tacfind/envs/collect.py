@@ -44,6 +44,7 @@ import torch
 from tacfind.envs.clamp import Shake, held_tight, pad_clamp, part_contacts, relaxed_clamp, tip_contacts
 from tacfind.envs.grab import Grab
 from tacfind.envs.novelty import Novelty
+from tacfind.envs.press import Press
 from tacfind.envs.target_gate import TargetGate
 
 TERMS = ("sense", "grab", "lift", "action_rate")
@@ -84,6 +85,8 @@ class CollectTask:
         self.prev_grip = torch.zeros(env.n, device=env.device)  # grab primitive: grip of the previous step
         self.novel = getattr(c, "sense_mode", "per_step") == "novel"
         self.novelty = Novelty(env)
+        pr = getattr(c, "press", None)
+        self.press = Press(env, pr) if pr is not None and pr.w else None  # softness: slow bounded press (press.py)
         tg = getattr(c, "target", None)
         self.gate = TargetGate(env, tg) if tg is not None and tg.enabled else None  # target finding (target_gate.py)
         self.obj_episodes, self.obj_success = z(len(env.clouds)), z(len(env.clouds))  # per library object, see `count`
@@ -107,6 +110,8 @@ class CollectTask:
         for k, v in self.paid.items():
             self.paid[k] = torch.where(mask, 0, v)
         self.novelty.reset(mask)
+        if self.press:
+            self.press.reset(mask)
         if self.gate:
             self.gate.reset(mask)
 
@@ -170,6 +175,8 @@ class CollectTask:
                                    env.k)
             on = (env.grab.s > gc.min_grip) & ((dig.sum(1) >= 2) & env.slot_valid).any(1)
             terms["r/grab_contact"] = gc.w * self._budget("grab", on, self.grab_cap).float()
+        if self.press:
+            terms["r/press"] = self.press(raw, touch, up)
         if getattr(c, "w_success", 0.0):
             terms["r/success"] = c.w_success * success.float()
         reach = {}

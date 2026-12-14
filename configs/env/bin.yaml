@@ -85,6 +85,8 @@ hand_mount_quat: [1, 0, 0, 0]  # extra rotation hand <- flange (w x y z); identi
                                # locating pin allows only this yaw on the ISO 9409-1-50-4-M6 tool flange)
 hand_force_cap: null           # fraction: hand actuator force ranges +-cap x the real Sharpa Wave torque limits
                                # (scene.TORQUE_LIMIT); null: the MJCF's (no force range: kp x max_lead bounds it)
+finger_torque_cap: null        # a second, tighter hand limit: servo torque <= this x the joint's vendor URDF effort
+                               # (envs/proprio.py), within hand_force_cap; 0.7 in the softness runs
 finger_gains: mjcf             # mjcf: official Sharpa MJCF gains | torque_limit: kp = real torque limit / 0.01 rad
                                # (YCB lift check, mjcf: 51/63 trials; palm along y: mjcf 23/63, torque_limit 15/63)
 
@@ -120,8 +122,11 @@ objects:
                                # (`ycb.MASS_FIX`: marbles, two toy airplane parts, two Duplo bricks)
   # gso67 set only (inertia and mass_fix do not apply: explicit inertial from the asset build)
   gso_dir: data/gso67          # built objects (python -m tacfind.assets.build), relative to the repository root
-  softness: false              # true: per-piece contact softness from the materials' rigidity (an unvalidated
-                               # proposal, configs/objects/materials.yaml `softness`); false: rigid pieces
+  softness: false              # per-part contact stiffness from configs/objects/k5.yaml, drawn per episode, and the
+                               # target's per-point rigidity (obs "target_rig"; envs/softness.py)
+  softness_swap: 0.3           # with softness: share of objects whose parts get one rigidity ~ U(0, 1) instead
+  twin: false                  # with softness (evaluation): slot body 1 = body 0's object at another softness,
+                               # target one of the two (same shape, different softness)
   inside_table: false          # true: spawn centres moved so each bounding circle lies on the table top
   packing: random              # random: shuffled grid, random 3-D orientation, bounding circles | shelf: resting faces,
                                # real footprints packed on shelves (envs/packing.py; the GSO set)
@@ -181,6 +186,11 @@ stagger_start: false           # true: the first reset gives every world a rando
 # tip_point      15  5 x contact point / 0.02 m, tip frame (0 if none)                Sharpa deformation map
 # tip_normal     15  5 x outward object normal, tip frame (0 if none)                 Sharpa deformation map
 # prev_action    28  last action in [-1, 1]                                           the policy's own output
+# options (envs/proprio.py; the Sharpa SDK's get_states() gives angles, velocities and torques at 500 Hz):
+# hand_tau       22  hand servo torque / the joint's vendor URDF effort                Sharpa SDK joint torque
+#                    (estimated from motor current), noise `hand_tau_noise`
+# hand_err       22  hand target - angle, same scaling as hand_q (a torque proxy under the position servo)
+hand_tau_noise: [0.0, 0.0]     # std of the hand_tau noise: [N m, fraction of the reading] (sensor spec 0.003, 0.05)
 obs_groups: [arm_q, arm_qd, hand_q, hand_qd, q_target, tcp_pose, tcp_wrench, tip_wrench, tip_contact, tip_point,
              tip_normal, prev_action]
 memory:                        # touch memory in space (envs/memory.py; switched on by policy=structured)
@@ -287,6 +297,11 @@ collect:                       # task collect: per-step weights, sense < lift < 
   w_new_cell: 0.0              # per table cell a fingertip visits for the first time (pad centre below cell_height)
   cell_size: 0.05              # m, grid over the object zone + 5 cm
   cell_height: 0.02            # m above the table top
+  press:                       # softness: a slow, bounded press and hold (envs/press.py; w 0: off)
+    w: 0.0                     # per step while a pad pushes on an object not carried within `force`, steadily ...
+    force: [2.0, 8.0]          # N: raw pad force band (soft_decode: no softness signal in windows below 2 N)
+    max_rate: 20.0             # N/s: largest force change per step that still counts as steady (1 N per step)
+    budget: 1.0                # ... at most this many s per episode
   w_overforce: 0.0             # (<= 0) x N above the limits below, per step (0: off)
   pad_force_limit: 30.0        # N per pad (the real sensor's range)
   link_force_limit: 50.0       # N, hand-link (non-pad) contact force on objects, per world
