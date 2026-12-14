@@ -537,7 +537,8 @@ class BinEnv:
             self.sim.step(round(cfg.settle_time / cfg.timestep))
             pose, vel = self._obj_rows(self.sim.qpos, self.obj_qadr, 7), self._obj_rows(self.sim.qvel, self.obj_vadr, 6)
             rest = (pose[..., 2] > self.table_z) & (vel.abs().amax(-1) < 0.2)
-            ok = (rest | ~self.slot_valid).all(1)
+            # a settle that overflowed a buffer dropped contacts / constraint rows: objects may sink, so it is not kept
+            ok = (rest | ~self.slot_valid).all(1) & ((self.sim.overflow_flags().to(self.device) & BAD_OVERFLOW) == 0)
             self.sim.forward()
             top = (self._extent_z(largest=True) * self.slot_valid).amax(1)  # tallest object top above the table
             poses.append(pose[ok]), actives.append(self.active[ok]), valids.append(self.slot_valid[ok])
