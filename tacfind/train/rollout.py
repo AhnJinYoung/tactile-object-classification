@@ -12,7 +12,7 @@ import torch
 from torch import Tensor
 
 
-END_FIELDS = ("apriv", "mem", "mem_valid", "grid", "jinv", "scene", "contact_s")  # read at the window's last step only
+END_FIELDS = ("apriv", "mem", "mem_valid", "grid", "jinv", "scene", "contact_s", "target_rig", "touch_rig")  # read at the window's last step only
 
 
 class Rollout:

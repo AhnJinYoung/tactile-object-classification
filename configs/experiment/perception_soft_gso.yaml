@@ -1,0 +1,32 @@
+# @package _global_
+# v27: v25 with softness. Stage 1 perception on touch data of the frozen v24 collector (v24c's policy and touch
+# encoder, sampled actions) in GSO scenes whose parts have per-episode contact stiffness (env.objects.softness:
+# configs/objects/k5.yaml, 30 % of objects swapped to a rigidity from the whole scale), the hand servos capped at
+# 0.7 x the vendor URDF effort, and joint torque (hand_tau, with the force-sensor noise) appended to o_t.
+# Perception changes (each starts as v25's and is shape-only at step 0):
+# - target encoder: a fourth per-point channel, the part's rigidity (zero-initialised input weights);
+# - the matcher reads its own touch encoder (perception_touch: own), copied from v24c's, which trains here: the
+#   actor's encoder stays frozen and gives the new hand_tau columns zero weights, so the collection is v24c's;
+# - rig_probe: a linear probe of the touched part's rigidity from the matcher's touch feature (diagnostic curve).
+defaults:
+  - perception_latent_gso       # v25: v14 on GSO (latent matcher, contrastive then confidence)
+  - _self_
+name: perception_soft_gso
+version: v27
+description: v27 stage 1 perception with softness - rigidity channel on the target cloud, joint torque in the touch, frozen v24 collector.
+init_from: runs/V24C_RUN/ckpt/last.pt   # placeholder (fails to load): v24c's run directory once it exists
+init_only: [touch_encoder, touch_encoder_m, policy]   # touch_encoder_m: copied from touch_encoder at load
+perception_touch: own
+rig_probe: true
+target_encoder: {in_extra: 1}
+env:
+  finger_torque_cap: 0.7
+  hand_tau_noise: [0.003, 0.05]   # the force sensors' spec (envs/proprio.py); current-estimated torque is noisier
+  obs_groups: [arm_q, arm_qd, hand_q, hand_qd, q_target, tcp_pose, tcp_wrench, tip_wrench, tip_contact, tip_point,
+               tip_normal, prev_action, hand_tau]   # hand_tau last: the checkpoint's columns keep their places
+  objects: {softness: true}
+train:
+  stages:
+    contrastive:
+      train: [target_encoder, matcher.embed, touch_encoder_m, rig_probe]
+      loss: {contrastive: 1.0, uniform: 1.0, rig_probe: 1.0}

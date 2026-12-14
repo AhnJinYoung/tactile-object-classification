@@ -31,6 +31,10 @@ runs_dir: runs  # run directories are created under this path (relative to the r
 n_envs: 4096           # parallel worlds on the one GPU of this run (size it to the GPU with the smoke test)
 rollout_steps: 32      # T: env steps per world and iteration
 perceive_chunk: 1024   # worlds per matcher call when acting (bounds the cross-attention's memory)
+perception_touch: shared  # shared: the matcher reads the actor's z_touch | own: its own touch encoder (same class,
+                          # copied from the actor's at init, trainable while the actor stays frozen; softness runs)
+rig_probe: false       # a linear probe regressing the touched part's rigidity from the matcher's (detached) touch
+                       # feature: a diagnostic curve (loss term rig_probe; softness runs)
 optim:
   epochs: 4            # passes over each rollout (a stage may set its own `epochs`)
   batch_size:          # samples per minibatch (a stage may set its own `batch_size`); sized for a 40 GB GPU:

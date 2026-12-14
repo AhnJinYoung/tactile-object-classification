@@ -28,10 +28,12 @@ from tacfind.train.losses import chamfer_loss, confidence_loss, contrastive_loss
 from tacfind.train.metrics import object_share, perception_metrics, scene_mask
 from tacfind.train import structured_loss as aux_loss
 from tacfind.train.rollout import END_FIELDS, Rollout, future_flag, gae
+from tacfind.train.soft_target import (TargetCache, library_clouds, rig_probe_terms, sample_clouds, store_fields,
+                                       widen_obs)
 from tacfind.train.stages import Stage, matcher_inputs, overlaps, parse_stages
 from tacfind.train.viz import BARS, DATA_OBJECT, PER_OBJECT, Clip, memory_inset, plot_curves, plot_per_object
 
-PERCEPTION = ("contrastive", "confidence", "chamfer")
+PERCEPTION = ("contrastive", "confidence", "chamfer", "rig_probe")
 
 
 def resolve_device(device: str) -> str:
@@ -78,7 +80,9 @@ class Trainer:
         if self.world > 1:
             dist.broadcast_module(self.model)
         # contrastive library = this split's objects only: zero-shot shapes are never seen in training
-        self.clouds = env.clouds[env.lib_ids]
+        self.in_extra = self.model.target_encoder.in_extra  # softness: rigidity channel of the target cloud
+        self.clouds = library_clouds(env, self.in_extra)
+        self.tcache = TargetCache() if self.in_extra else None  # per-world target code with the drawn rigidity
         self.lib_pos = torch.full((len(env.clouds),), -1, dtype=torch.long, device=self.dev)
         self.lib_pos[env.lib_ids] = torch.arange(len(env.lib_ids), device=self.dev)
         pg = getattr(cfg.env.start, "pregrasp", None)
@@ -131,6 +135,7 @@ class Trainer:
         """Load `init_from` weights: all of them (strict), or only the sub-modules named in `only` (dotted names; e.g.
         a frozen pretrained actor, while the other modules start fresh). `policy.from_blind`: the checkpoint's blind
         policy is widened into this sighted one first (`ActorCritic.widen_blind`)."""
+        state = widen_obs(state, self.model)  # fewer observation columns (before hand_tau); perception's own encoder
         if self.cfg.policy.get("from_blind"):  # a blind policy's weights: zero columns for z_diff and the confidence
             state = self.model.policy.widen_blind(state)
         if only:
@@ -289,7 +294,8 @@ class Trainer:
                          target=obs["target"], obj=torch.where(keep[:, None], info["tip_obj"], -1).long(),
                          conf_gt=(info["conf_gt"] * keep).float(), priv=(info["priv"] * keep[:, None]).float(),
                          scene=torch.where(env.slot_valid, env.lib_of(env.active), -1),
-                         contact_s=self.contact_steps * (env.cfg.timestep * env.cfg.substeps), **self._end_fields(obs))
+                         contact_s=self.contact_steps * (env.cfg.timestep * env.cfg.substeps), **self._end_fields(obs),
+                         **store_fields(obs, info))
 
     @staticmethod
     def _end_fields(obs: dict) -> dict:
@@ -303,8 +309,8 @@ class Trainer:
         """Perceive + act for worlds `idx` at step t (t = T: the observation after the last step)."""
         w = self.buf.window(torch.full_like(idx, t), idx)
         cand = candidates(w, self.lib_pos, code) if self.model.scene_set else None
-        p = self.model.perceive(w["obs_hist"], w["hist_mask"], w["touch_pts"], w["touch_mask"],
-                                None if code is None else code[self.lib_pos[w["target"]]], cand)
+        rows = None if code is None else self.tcache[idx] if self.tcache else code[self.lib_pos[w["target"]]]
+        p = self.model.perceive(w["obs_hist"], w["hist_mask"], w["touch_pts"], w["touch_mask"], rows, cand)
         spatial = None
         if self.memory is not None:  # this observation's confidence enters the grid before the actor reads it
             self.memory.feel(idx, p.conf)
@@ -348,6 +354,8 @@ class Trainer:
                                                            "contact", "touch_target", "bad")}
         out = {}
         for t in range(self.T):
+            if self.tcache is not None and code is not None:  # target codes of the worlds that just started
+                self.tcache.refresh(self.model, env, self.obs, self.cfg.perceive_chunk)
             out = self._act_all(t, code) if policy else {}
             action = out.get("env_action", out.get("action")) if policy else self.explorer.act(self.obs)
             if self.clip:
@@ -439,7 +447,9 @@ class Trainer:
         """World i's window at step t through the matcher: confidence, top-1 library object, touched object (names)."""
         w = self.buf.window(torch.tensor([t], device=self.dev), torch.tensor([i], device=self.dev))
         z = self.model.touch_encoder(w["obs_hist"], w["hist_mask"])
-        m = self.model.matcher(z, w["touch_pts"], w["touch_mask"], code[self.lib_pos[w["target"]]])
+        z = self.model.touch_match(w["obs_hist"], w["hist_mask"], z)
+        rows = self.tcache[torch.tensor([i], device=self.dev)] if self.tcache else code[self.lib_pos[w["target"]]]
+        m = self.model.matcher(z, w["touch_pts"], w["touch_mask"], rows)
         top1 = int((torch.nn.functional.normalize(m["e_touch"], dim=-1)
                     @ torch.nn.functional.normalize(code.z, dim=-1).T).argmax(1))
         touched, names = int(w["touched"][0]), [o.name for o in self.env.split_objects]
@@ -540,7 +550,7 @@ class Trainer:
         if not self.augment:
             return clouds
         rot_t = random_rotation(len(clouds), self.dev).transpose(1, 2)
-        return torch.cat([clouds[..., :3] @ rot_t, clouds[..., 3:] @ rot_t], -1)
+        return torch.cat([clouds[..., :3] @ rot_t, clouds[..., 3:6] @ rot_t, clouds[..., 6:]], -1)
 
     def losses(self, stage: Stage, t: torch.Tensor, n: torch.Tensor, adv: torch.Tensor | None,
                ret: torch.Tensor | None) -> tuple[torch.Tensor, dict]:
@@ -562,9 +572,11 @@ class Trainer:
             assert not model.scene_set, "policy=scene_set reads stored scene statistics: perception must stay frozen"
             z = model.touch_encoder(w["obs_hist"], w["hist_mask"])
             with torch.set_grad_enabled(torch.is_grad_enabled() and grad_match):
-                rows = code[self.lib_pos[w["target"]]]
-                p = Percept(z, **model.matcher(z if grad_match else z.detach(), w["touch_pts"], w["touch_mask"],
-                                               rows), z_target=rows.z)
+                rows = model.encode_target(self._augment(sample_clouds(self.env, w["target"], w["target_rig"]))) if \
+                    self.in_extra else code[self.lib_pos[w["target"]]]
+                z_m = model.touch_match(w["obs_hist"], w["hist_mask"], z)
+                p = Percept(z, **model.matcher(z_m if grad_match else z_m.detach(), w["touch_pts"], w["touch_mask"],
+                                               rows), z_target=rows.z, z_match=z_m)
         elif st:
             z = model.touch_encoder(w["obs_hist"], w["hist_mask"]) if new_z else st["z_touch"]
             p = Percept(z, st["z_diff"], st["conf_logit"], None, z_target=st.get("z_target"), rel=st.get("rel"))
@@ -580,6 +592,8 @@ class Trainer:
         if "chamfer" in L:  # only the latent_head matcher estimates contact points; otherwise the term is zero
             terms["loss/chamfer"] = total if p.est_points is None else chamfer_loss(
                 p.est_points, w["touch_pts"][..., :3], w["touch_mask"], model.matcher.embed.tokenizer.pos_scale)
+        if "rig_probe" in L:
+            terms |= rig_probe_terms(model, p, w)
         for k in L:
             if k != "ppo":
                 total = total + L[k] * terms[f"loss/{k}"]

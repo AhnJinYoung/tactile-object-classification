@@ -1,0 +1,21 @@
+# @package _global_
+# v28: v26 with softness. Target finding with the frozen v27 perception (rigidity-aware target code, the matcher's
+# own touch encoder reading joint torque): v24c's actor (from the v27 checkpoint) also reads v27's z_diff and
+# confidence (new input columns start at zero), target-gated reward, 20 s episodes; the env as v27 (softness on,
+# hand servos capped at 0.7 x URDF effort, hand_tau in o_t with zero weights in the actor).
+defaults:
+  - find_perception_gso         # v26: v15 on GSO
+  - _self_
+name: find_soft_gso
+version: v28
+description: v28 target finding with softness - v24 actor reading the frozen v27 z_diff and confidence.
+init_from: runs/V27_RUN/ckpt/last.pt   # placeholder (fails to load): v27's run directory once it exists
+perception_touch: own
+rig_probe: true
+target_encoder: {in_extra: 1}
+env:
+  finger_torque_cap: 0.7
+  hand_tau_noise: [0.003, 0.05]
+  obs_groups: [arm_q, arm_qd, hand_q, hand_qd, q_target, tcp_pose, tcp_wrench, tip_wrench, tip_contact, tip_point,
+               tip_normal, prev_action, hand_tau]
+  objects: {softness: true}

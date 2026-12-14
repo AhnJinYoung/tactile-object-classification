@@ -7,3 +7,4 @@ k: 16               # kNN neighbourhood size
 pos_scale: 0.1      # metres per network coordinate unit (brings object coordinates to ~1)
 groups: ${attn_groups}     # vector-attention weight groups (scale group)
 rel_dim: ${attn_rel_dim}   # attention relation width (scale group)
+in_extra: 0         # per-point channels after xyz + normal: 1 = the part's rigidity (softness experiment)

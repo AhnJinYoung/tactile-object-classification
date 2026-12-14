@@ -19,11 +19,12 @@ from tacfind.envs.bin_env import BinEnv
 from tacfind.envs.explorer import Explorer
 from tacfind.train.logger import rates
 from tacfind.train.rollout import Rollout
+from tacfind.train.soft_target import TargetCache, library_clouds
 from tacfind.train.stages import Stage
 from tacfind.train.viz import DATA_OBJECT, HELDOUT_OBJECT
 
 SWAPPED = ("env", "N", "buf", "obs", "clouds", "lib_pos", "explorer", "ep_ret", "ep_len", "contact_steps", "clip",
-           "live", "augment", "memory")  # trainer state that belongs to one set of worlds
+           "live", "augment", "memory", "tcache")  # trainer state that belongs to one set of worlds
 
 
 class HeldoutProbe:
@@ -41,9 +42,9 @@ class HeldoutProbe:
         lib_pos[env.lib_ids] = torch.arange(len(env.lib_ids), device=tr.dev)
         zeros = lambda dt=torch.float32: torch.zeros(cfg.n_envs, dtype=dt, device=tr.dev)  # noqa: E731
         self.state = dict(env=env, N=cfg.n_envs, buf=Rollout(cfg.n_envs, tr.T, tr.H, len(env.clouds), tr.dev),
-                          obs=env.reset(), clouds=env.clouds[env.lib_ids], lib_pos=lib_pos, explorer=Explorer(env, seed),
+                          obs=env.reset(), clouds=library_clouds(env, tr.in_extra), lib_pos=lib_pos, explorer=Explorer(env, seed),
                           ep_ret=zeros(), ep_len=zeros(), contact_steps=zeros(torch.long), clip=None, live=None,
-                          augment=False, memory=tr.new_memory(env))
+                          augment=False, memory=tr.new_memory(env), tcache=TargetCache() if tr.in_extra else None)
         with self.lent(tr):
             tr._store_obs(tr.T + tr.H - 1, tr.obs, None)  # the "next" slot, as in the trainer
 

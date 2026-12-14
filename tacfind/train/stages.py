@@ -10,7 +10,7 @@ from omegaconf import DictConfig
 from tacfind.networks.matcher import PointTokenizer
 from tacfind.networks.model import TacFind
 
-LOSS_TERMS = ("ppo", "contrastive", "uniform", "confidence", "chamfer")
+LOSS_TERMS = ("ppo", "contrastive", "uniform", "confidence", "chamfer", "rig_probe")
 
 
 @dataclass
@@ -60,7 +60,8 @@ def overlaps(trainable: list[str], modules: list[str]) -> bool:
 
 def matcher_inputs(model: TacFind) -> list[str]:
     """Sub-modules the matcher outputs (z_diff, confidence) depend on."""
-    return ["matcher", "target_encoder"] + ["touch_encoder"] * matcher_reads_z_touch(model)
+    own = ["touch_encoder_m"] if getattr(model, "touch_encoder_m", None) is not None else []  # perception_touch: own
+    return ["matcher", "target_encoder"] + own + ["touch_encoder"] * matcher_reads_z_touch(model)
 
 
 def parse_stages(train_cfg: DictConfig, model: TacFind, optim: DictConfig, only: list[str] | None = None,

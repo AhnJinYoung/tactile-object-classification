@@ -6,6 +6,10 @@ policy (`policy=direct`) gets the target's shape code z_target in place of (z_di
 (`policy=scene_set`) also gets the target's scene-relative statistics: the matcher's confidence head is run on the same
 touch against every other object on the table (`scene_set.py`). A memory policy (`policy=memory`) also gets the
 spatial memory block (`envs/spatial_memory.py`), kept by the trainer and passed in `extra`.
+Softness experiment (both off by default): `perception_touch: own` gives the matcher its own touch encoder (same
+class, initialised from the actor's, trainable while the actor's stays frozen), so perception can learn to read
+proprioception such as joint torque; `rig_probe: true` adds a linear probe that regresses the touched part's rigidity
+from the matcher's touch feature (detached: a diagnostic, it never trains the networks).
 Each module is built by Hydra from its config group, so swapping an architecture is a config change.
 """
 
@@ -35,6 +39,7 @@ class Percept:
         z_target: (B, dim) the target's shape code (TargetCode.z), or None (no target given).
         rel: (B, 4) scene statistics of the target (`scene_set.STATS`), or None (not a scene-set policy).
         cand_logit: (B, S) confidence logit per scene slot (-inf: empty or the target), or None (as rel).
+        z_match: (B, dim) the touch feature the matcher read (z_touch, or the perception encoder's), or None.
     """
 
     z_touch: Tensor
@@ -45,6 +50,7 @@ class Percept:
     z_target: Tensor | None = None
     rel: Tensor | None = None
     cand_logit: Tensor | None = None
+    z_match: Tensor | None = None
 
     @property
     def conf(self) -> Tensor:
@@ -64,7 +70,15 @@ class TacFind(nn.Module):
         mem = {"mem_spec": (spec.mem_k, spec.mem_dim, spec.grid_shape)} if spec.mem_k else {}  # structured policy
         self.policy = instantiate(cfg.policy, obs_dim=spec.obs_dim, act_dim=spec.act_dim, priv_dim=spec.priv_dim,
                                   actor_priv_dim=spec.actor_priv_dim, **mem)
+        own = cfg.get("perception_touch", "shared") == "own"
+        self.touch_encoder_m = instantiate(cfg.touch_encoder, obs_dim=spec.obs_dim, history=cfg.history) if own \
+            else None  # the matcher's own touch encoder
+        self.rig_probe = nn.Linear(cfg.dim, 1) if cfg.get("rig_probe") else None  # touched rigidity, diagnostic
         self.trainable: list[str] | None = None  # set by `set_trainable`; None = everything trains
+
+    def touch_match(self, obs_hist: Tensor, hist_mask: Tensor, z_touch: Tensor) -> Tensor:
+        """(B, dim) the touch feature the matcher reads: z_touch, or its own encoder's (`perception_touch: own`)."""
+        return z_touch if self.touch_encoder_m is None else self.touch_encoder_m(obs_hist, hist_mask)
 
     def encode_target(self, cloud: Tensor) -> TargetCode:
         """Args: cloud (B, N, 6) = [xyz object frame (m), unit normal]. Returns: TargetCode."""
@@ -104,11 +118,12 @@ class TacFind(nn.Module):
             assert self.blind, "a sighted policy needs the target"
             zero = torch.zeros_like(z_touch)
             return Percept(z_touch, zero, zero[:, 0], zero)
+        z_m = self.touch_match(obs_hist, hist_mask, z_touch)
         if not self.scene_set:
-            return Percept(z_touch, **self.matcher(z_touch, touch_pts, touch_mask, target), z_target=target.z)
+            return Percept(z_touch, **self.matcher(z_m, touch_pts, touch_mask, target), z_target=target.z, z_match=z_m)
         assert cand is not None, "a scene-set policy needs the scene's candidates"
         m = self.matcher  # its two stages by hand: the touch tokens are shared by the target and the candidates
-        tokens, mask, e_touch, est_points = m.embed(z_touch, touch_pts, touch_mask)
+        tokens, mask, e_touch, est_points = m.embed(z_m, touch_pts, touch_mask)
         z_diff, conf_logit = m.confidence(target, tokens, mask)
         cand_logit = candidate_logits(m.confidence, tokens, mask, cand)
         rel = scene_stats(conf_logit, cand_logit, e_touch, cand, self.policy.scene_temp)
