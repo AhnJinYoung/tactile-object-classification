@@ -18,7 +18,8 @@ READ_FIELDS = ("qpos", "qvel", "xpos", "xmat", "geom_xpos", "site_xpos", "site_x
 # model fields that can differ per world (domain randomisation); MuJoCo Warp batches them with put_model(batch_sizes)
 WORLD_FIELDS = ("body_mass", "body_subtreemass", "body_inertia", "body_ipos", "body_iquat", "body_invweight0",
                 "geom_friction", "geom_dataid", "geom_pos", "geom_quat", "geom_size", "geom_aabb", "geom_rbound",
-                "dof_invweight0")  # per-world model fields: randomisation and each world's objects (object_sets.py)
+                "geom_solref", "geom_solimp", "dof_invweight0")  # randomisation and each world's objects
+# (object_sets.py; solref / solimp: GSO pieces with `objects.softness` on)
 
 
 class CpuSim:

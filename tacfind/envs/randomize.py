@@ -8,6 +8,10 @@ its longest extent by a fraction of its length - a number: that fraction, sign d
 [lo, hi]: a fraction drawn uniformly in it per object and reset (`configs/physics/realistic.yaml`) - and
 `friction_per_part` draws one friction factor per collision hull instead of one per object. Their draws come from a
 separate generator, so the default draws are untouched (scenes still differ: the settled-state bank settles under the changed physics).
+`ranges: material` (GSO objects): mass and friction factors come from each object's own ranges instead of
+`mass_scale` / `friction_scale`: mass in the asset build's [lo, hi] of that object, each piece's sliding friction in its
+material's [lo, hi] (`configs/objects/materials.yaml`), one uniform quantile per object (all its pieces move together;
+per piece with `friction_per_part`).
 """
 
 import torch
@@ -30,6 +34,10 @@ class Randomizer:
         self.obj_geom = torch.isin(torch.as_tensor(m.geom_bodyid, device=dev), body)  # (ngeom,) object geoms
         self.geom_obj = torch.searchsorted(body, torch.as_tensor(m.geom_bodyid, device=dev).clamp(max=int(body.max())))
         n = env.n
+        if getattr(self.cfg, "ranges", "config") == "material":  # per-object / per-piece factor ranges (N, K[, G])
+            self.mass_lo, self.mass_hi, self.fr_lo, self.fr_hi = material_ranges(env)
+        else:  # the config's ranges for every object
+            (self.mass_lo, self.mass_hi), (self.fr_lo, self.fr_hi) = self.cfg.mass_scale, self.cfg.friction_scale
         self.mass = self.mass0.clone()  # (N, nbody) current masses (parking weights use them)
         self.threshold = torch.full((n,), env.cfg.force_threshold, device=dev)  # (N,) tactile threshold, N
         self.shift = getattr(self.cfg, "com_axis_shift", 0.0)
@@ -47,13 +55,13 @@ class Randomizer:
         env, c, n, k = self.env, self.cfg, self.env.n, len(self.env.obj_body)
         u = lambda *s: torch.rand(n, *s, generator=env.gen, device=env.device)
         body = env.obj_body
-        scale = c.mass_scale[0] + (c.mass_scale[1] - c.mass_scale[0]) * u(k)  # (N, K_obj) per object body
+        scale = self.mass_lo + (self.mass_hi - self.mass_lo) * u(k)  # (N, K_obj) per object body
         mass, inertia, ipos = (x.clone() for x in (self.mass0, self.inertia0, self.ipos0))
         mass[:, body] = self.mass0[:, body] * scale
         inertia[:, body] = self.inertia0[:, body] * scale[..., None]  # same shape, scaled mass
         ipos[:, body] = self.ipos0[:, body] + (u(k, 3) * 2 - 1) * c.com_offset
-        fr = c.friction_scale[0] + (c.friction_scale[1] - c.friction_scale[0]) * u(k)
-        fr_geom = fr[:, self.geom_obj[self.obj_geom]]  # (N, n_obj_geoms) the object's factor on each of its geoms
+        fr = u(k)[:, self.geom_obj[self.obj_geom]]  # (N, n_obj_geoms) the object's quantile on each of its geoms
+        fr_geom = self.fr_lo + (self.fr_hi - self.fr_lo) * fr
         thr = c.force_threshold[0] + (c.force_threshold[1] - c.force_threshold[0]) * u()
         if self.shift or self.per_part:
             g = lambda *s: torch.rand(n, *s, generator=self.gen_gap, device=env.device)
@@ -62,7 +70,7 @@ class Randomizer:
             else:  # a range: uniform fraction per object and reset
                 frac = self.shift[0] + (self.shift[1] - self.shift[0]) * g(k)
             ipos[:, body] += frac[..., None] * self.long_axis
-            part = c.friction_scale[0] + (c.friction_scale[1] - c.friction_scale[0]) * g(fr_geom.shape[1])
+            part = self.fr_lo + (self.fr_hi - self.fr_lo) * g(fr_geom.shape[1])
             fr_geom = part if self.per_part else fr_geom
         friction = self.friction0.clone()
         friction[:, self.obj_geom, 0] *= fr_geom  # sliding friction of object geoms
@@ -73,3 +81,17 @@ class Randomizer:
             env.sim.set_model(mask, name, value)
         self.mass = torch.where(mask[:, None], mass, self.mass)
         self.threshold = torch.where(mask, thr, self.threshold)
+
+
+def material_ranges(env) -> tuple[torch.Tensor, ...]:
+    """Factor ranges of `ranges: material` per world: mass lo / hi (N, K) and sliding friction lo / hi (N, K x G) of
+    every object geom (G = geoms per slot; the visual and unused geoms get 1). Objects without a `body` (YCB) get 1."""
+    k, g = len(env.obj_body), int(env.mjm.body_geomnum[int(env.obj_body[0])])
+    mass, fr = torch.ones(len(env.split_objects), 2), torch.ones(len(env.split_objects), g, 2)
+    for o, obj in enumerate(env.split_objects):
+        if obj.body is not None:
+            b = obj.body
+            mass[o] = torch.as_tensor(b.mass_range / b.mass)
+            fr[o, 1:1 + len(b.pieces)] = torch.as_tensor(b.friction_range / b.friction[:, :1])
+    mass, fr = mass.to(env.device)[env.world_objs], fr.to(env.device)[env.world_objs].reshape(env.n, k * g, 2)
+    return mass[..., 0], mass[..., 1], fr[..., 0], fr[..., 1]

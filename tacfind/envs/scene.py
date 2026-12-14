@@ -2,9 +2,10 @@
 
 Two layouts. Plain (`slots=None`): every given object is its own free body `obj{j}` (single-object checks, the
 gallery). Slot model (`slots=K`, the env): K free bodies `obj0..obj{K-1}` and the meshes of every library object as
-assets; each slot body has one visual geom and `MAX_HULLS` collision geoms (unused ones point to a tiny `null`
-mesh hidden inside the first hull), so any object fits any slot and each world gets its own objects through
-per-world model fields (`object_sets.py`). Bodies not on the table wait at parking spots far from the robot, their
+assets; each slot body has one visual geom and as many collision geoms as the library's largest decomposition
+(`MAX_HULLS` for YCB, up to 64 GSO pieces; unused ones point to a tiny `null` mesh hidden inside the first hull),
+so any object fits any slot and each world gets its own objects through per-world model fields (`object_sets.py`).
+Bodies not on the table wait at parking spots far from the robot, their
 weight cancelled by an applied force (set by `BinEnv`), so they never touch anything and add no constraints.
 """
 
@@ -38,6 +39,10 @@ GEOM_TYPE = {
 TORQUE_LIMIT = (("thumb_CMC", 5.0), ("thumb_MCP_FE", 2.8), ("thumb_MCP_AA", 2.6), ("pinky_CMC", 0.5), ("MCP_FE", 2.15),
                 ("MCP_AA", 2.0), ("_(PIP|IP)$", 1.06), ("_DIP$", 0.21))
 MAX_HULLS = 5  # CoACD hulls per YCB object (at most; see ycb.py)
+# GSO pieces rank above the hand (2): a finger-object contact takes the piece's friction (its material's coefficient
+# against a rubber-like fingertip), condim and solref / solimp, by MuJoCo's rule that the higher-priority geom's contact
+# parameters are used (MuJoCo docs, Modeling > Contact parameters; mujoco_warp collision_core.contact_material_params).
+GSO_PRIORITY = 3
 NULL_MESH = "null"  # 1 mm tetrahedron for the unused hull geoms of a slot
 RGBA = ((0.85, 0.35, 0.25, 1), (0.25, 0.55, 0.85, 1), (0.95, 0.75, 0.2, 1), (0.6, 0.4, 0.8, 1), (0.9, 0.5, 0.7, 1))
 
@@ -129,9 +134,26 @@ def add_table_legs(spec: mujoco.MjSpec, cfg) -> None:
                           pos=[t.edge_x - dx, dy, cfg.floor_z + leg], rgba=[0.45, 0.36, 0.27, 1])
 
 
+def n_pieces(obj: LibObject, root: Path) -> int:
+    """Collision hulls (YCB) or pieces (GSO) of a mesh object."""
+    return len(obj.body.pieces) if obj.body else len(list((root / ycb.MESH_DIR / obj.mesh).glob(
+        "textured_coacd_*.stl")))
+
+
 def add_object_assets(spec: mujoco.MjSpec, key: str, obj: LibObject, root: Path, textured: bool) -> int:
-    """Meshes `{key}_visual`, `{key}_hull{k}` (and texture / material `{key}_mat`) of a YCB object; returns the number
-    of hulls."""
+    """Meshes `{key}_visual`, `{key}_hull{k}` (and texture / material `{key}_mat`) of a YCB or GSO object (a GSO
+    object without its scan file gets no visual mesh); returns the number of hulls."""
+    if obj.body:
+        b = obj.body
+        if b.visual:
+            spec.add_mesh(name=f"{key}_visual", file=b.visual)
+        if textured and b.texture:
+            spec.add_texture(name=f"{key}_tex", type=mujoco.mjtTexture.mjTEXTURE_2D, file=b.texture)
+            mat = spec.add_material(name=f"{key}_mat")
+            mat.textures[mujoco.mjtTextureRole.mjTEXROLE_RGB] = f"{key}_tex"
+        for k, v in enumerate(b.pieces):
+            spec.add_mesh(name=f"{key}_hull{k}", uservert=v.ravel().tolist())
+        return len(b.pieces)
     d = root / ycb.MESH_DIR / obj.mesh
     spec.add_mesh(name=f"{key}_visual", file=str(d / "textured.obj"))
     if textured:
@@ -160,6 +182,9 @@ def add_object(spec: mujoco.MjSpec, j: int, obj: LibObject, root: Path, textured
     """
     body = spec.worldbody.add_body(name=f"obj{j}", pos=park_position(j))
     body.add_freejoint(name=f"obj{j}")
+    if obj.body:
+        add_gso_geoms(spec, body, j, obj, root, textured, key, n_hulls)
+        return
     col = dict(contype=OBJECT, conaffinity=ROBOT | STATIC | OBJECT, condim=6, priority=1,
                friction=[obj.friction, 0.01, 0.002])
     if obj.mesh:
@@ -187,6 +212,30 @@ def add_object(spec: mujoco.MjSpec, j: int, obj: LibObject, root: Path, textured
             body.add_geom(name=f"obj{j}_{k}", size=list(part.size) + [0] * (3 - len(part.size)), **kw)
 
 
+def add_gso_geoms(spec: mujoco.MjSpec, body, j: int, obj: LibObject, root: Path, textured: bool, key: str | None,
+                  n_hulls: int | None) -> None:
+    """A GSO object in body `obj{j}`: the explicit inertial, a massless visual geom (the scan, or the `null` mesh
+    when the scan file is absent) and one collision geom per piece with that piece's contact values (`n_hulls` geoms
+    in the slot model, the extra ones on the `null` mesh). See `add_object` for the arguments."""
+    b = obj.body
+    body.mass, body.ipos, body.fullinertia, body.explicitinertial = b.mass, b.com, b.inertia, True
+    own = add_object_assets(spec, f"obj{j}", obj, root, textured) if key is None else len(b.pieces)
+    key = key or f"obj{j}"
+    vis = body.add_geom(name=f"obj{j}_visual", type=mujoco.mjtGeom.mjGEOM_MESH, pos=-b.offset,
+                        meshname=f"{key}_visual" if b.visual else NULL_MESH, density=0.0, contype=0, conaffinity=0,
+                        group=0, rgba=[0.8, 0.8, 0.8, 1])
+    if textured and b.texture:
+        vis.material, vis.rgba = f"{key}_mat", [1, 1, 1, 1]
+    for k in range(n_hulls or own):
+        p = min(k, own - 1)  # an unused slot geom copies the last piece's values (it never touches anything)
+        g = body.add_geom(name=f"obj{j}_{k}", type=mujoco.mjtGeom.mjGEOM_MESH, density=0.0, group=3,
+                          meshname=f"{key}_hull{k}" if k < own else NULL_MESH, rgba=RGBA[j % len(RGBA)],
+                          contype=OBJECT, conaffinity=ROBOT | STATIC | OBJECT, condim=6, priority=GSO_PRIORITY,
+                          friction=b.friction[p].tolist())
+        if b.solref is not None:  # softness on: the piece's proposed contact softness
+            g.solref, g.solimp = b.solref[p].tolist(), b.solimp[p].tolist()
+
+
 def add_null_mesh(spec: mujoco.MjSpec) -> None:
     """The 1 mm tetrahedron of unused hull geoms."""
     spec.add_mesh(name=NULL_MESH, uservert=[0, 0, 0, 1e-3, 0, 0, 0, 1e-3, 0, 0, 0, 1e-3])
@@ -202,7 +251,7 @@ def build_scene(cfg, root: Path, objects: list[LibObject], textured: bool = Fals
         objects: plain layout: object j becomes free body `obj{j}`. Slot model: the library whose meshes are assets
             (`lib{o}_*`); slot body j starts with object j mod len(objects) (per-world fields replace it).
         textured: add the YCB textures (render-only model: same bodies, joints and geoms, so a physics qpos fits it).
-        slots: K slot bodies (YCB objects only), or None for the plain layout.
+        slots: K slot bodies (YCB or GSO objects), or None for the plain layout.
         field: render-only extras of the many-robot field view (`add_table`; offscreen buffer `render.field.size`).
         hull_holders: slot model: keep every library hull's convex-hull data (False only to show the old fault).
 
@@ -218,27 +267,35 @@ def build_scene(cfg, root: Path, objects: list[LibObject], textured: bool = Fals
         cfg.render.width, cfg.render.height)
     add_table(spec, cfg, field)
     if slots is None:
+        if any(o.body for o in objects):
+            add_null_mesh(spec)
         for j, obj in enumerate(objects):
             add_object(spec, j, obj, root, textured)
         return contact_preset(spec.compile(), cfg)
-    assert all(o.mesh for o in objects), "the slot model needs YCB (mesh) objects"
+    assert all(o.mesh or o.body for o in objects), "the slot model needs mesh (YCB or GSO) objects"
     add_null_mesh(spec)
     for o, obj in enumerate(objects):
         add_object_assets(spec, f"lib{o}", obj, root, textured)
+    hulls = slot_hulls(objects, root)
     for j in range(slots):
-        add_object(spec, j, objects[j % len(objects)], root, textured, f"lib{j % len(objects)}", MAX_HULLS)
+        add_object(spec, j, objects[j % len(objects)], root, textured, f"lib{j % len(objects)}", hulls)
     # MuJoCo builds a mesh's convex-hull data (graph, polygons) only for meshes that a colliding geom uses; without it
     # a mesh swapped into a slot collides with one point and the wrong depth (objects sank ~5 mm into the table and
     # more under the hand). One geom per library hull, in a collision class nothing collides with, keeps it; they sit
     # just under the floor (not far away: the model extent sets the cameras' near clipping plane).
     for o, obj in enumerate(objects if hull_holders else []):
-        for k in range(len(list((root / ycb.MESH_DIR / obj.mesh).glob("textured_coacd_*.stl")))):
+        for k in range(n_pieces(obj, root)):
             spec.worldbody.add_geom(type=mujoco.mjtGeom.mjGEOM_MESH, meshname=f"lib{o}_hull{k}", group=5,
                                     contype=HULL_HOLDER, conaffinity=0, rgba=[0, 0, 0, 0],
                                     pos=[cfg.table.edge_x - cfg.table.size[0] / 2, 0, cfg.floor_z - 0.3])
     if field:
         add_table_legs(spec, cfg)
     return contact_preset(spec.compile(), cfg)
+
+
+def slot_hulls(objects: list[LibObject], root: Path) -> int:
+    """Collision geoms per slot body: `MAX_HULLS` for YCB, the most pieces of any object for GSO."""
+    return max(n_pieces(o, root) for o in objects) if any(o.body for o in objects) else MAX_HULLS
 
 
 def contact_preset(m: mujoco.MjModel, cfg) -> mujoco.MjModel:

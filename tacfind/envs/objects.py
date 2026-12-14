@@ -1,4 +1,5 @@
-"""Object library: YCB scans (`objects.set: ycb`, see `ycb.py`) or seeded procedural shapes (unions of primitives).
+"""Object library: YCB scans (`objects.set: ycb`, see `ycb.py`), the GSO dataset (`objects.set: gso67`, see `gso.py`)
+or seeded procedural shapes (unions of primitives).
 
 The library is the source of both the simulated objects (`scene.py` turns each entry into geoms) and the target point
 clouds the networks match touches against (`clouds`, one `(N, 6)` cloud with outward normals per object).
@@ -9,7 +10,7 @@ from pathlib import Path
 
 import numpy as np
 
-from tacfind.envs import ycb
+from tacfind.envs import gso, ycb
 
 REPO = Path(__file__).resolve().parents[2]
 _CACHE = {}
@@ -43,7 +44,8 @@ class LibObject:
         cloud: (N, 6) float32 surface points (m) and outward unit normals, object (= body) frame.
         mesh: YCB object name (its mesh directory), "" for procedural objects.
         material: material class (friction source), "procedural" for procedural objects.
-        friction: sliding friction of the object's geoms (object vs table / other objects).
+        friction: sliding friction of the object's geoms (object vs table / other objects; GSO: of its first piece).
+        body: GSO objects: pieces, per-piece contact values and explicit inertial (`gso.GsoBody`); None otherwise.
     """
 
     family: str
@@ -53,6 +55,7 @@ class LibObject:
     mesh: str = ""
     material: str = "procedural"
     friction: float = 0.8
+    body: gso.GsoBody | None = None
 
 
 def prism_vertices(side: float) -> np.ndarray:
@@ -207,19 +210,28 @@ def build_library(cfg, root: Path = REPO / "third_party") -> list[LibObject]:
     """Build the object library (cached per configuration).
 
     Args:
-        cfg: `env.objects` config node (set, n_points, seed, mass_fix; procedural: n_objects, families, extent,
-            thickness, density, max_mass, friction).
+        cfg: `env.objects` config node (set, n_points, seed, mass_fix; gso67: gso_dir, softness; procedural:
+            n_objects, families, extent, thickness, density, max_mass, friction).
         root: fetched assets (YCB meshes).
 
     Returns:
-        YCB: the objects of `ycb.OBJECTS` in table order. Procedural: n_objects objects, families cycled in config
-        order, sizes drawn uniformly from the config ranges.
+        YCB: the objects of `ycb.OBJECTS` in table order. GSO: the 67 of `gso67.yaml` in its order. Procedural:
+        n_objects objects, families cycled in config order, sizes drawn uniformly from the config ranges.
     """
     key = (getattr(cfg, "set", "procedural"), cfg.seed, cfg.n_points, getattr(cfg, "n_objects", 0), str(root),
            bool(getattr(cfg, "mass_fix", False)))
+    if key[0] == "gso67":
+        key += (cfg.gso_dir, bool(getattr(cfg, "softness", False)))
     if key not in _CACHE:
-        _CACHE[key] = _build_ycb(cfg, root) if key[0] == "ycb" else _build_procedural(cfg)
+        build = {"ycb": _build_ycb, "gso67": lambda c, _: _build_gso(c)}.get(key[0], lambda c, _: _build_procedural(c))
+        _CACHE[key] = build(cfg, root)
     return _CACHE[key]
+
+
+def _build_gso(cfg) -> list[LibObject]:
+    """GSO library (`gso.library`): explicit physics per object, clouds from the build's scan samples."""
+    return [LibObject(name, (), body.mass, cloud, material="gso", friction=float(body.friction[0, 0]), body=body)
+            for name, body, cloud in gso.library(cfg, REPO)]
 
 
 def ycb_object(root: Path, name: str, mass: float, material: str, n_points: int,
@@ -274,10 +286,14 @@ def _build_procedural(cfg) -> list[LibObject]:
 
 
 def split_indices(cfg, split: str) -> np.ndarray:
-    """Library indices of the "train" or "heldout" split. YCB: the split column of `ycb.OBJECTS`; procedural: a
-    seeded permutation whose first `heldout_frac` share is the zero-shot split."""
+    """Library indices of the "train" or "heldout" split. YCB: the split column of `ycb.OBJECTS`; GSO: the lockfile
+    lists of `gso67.yaml` (`gso_split.py`); procedural: a seeded permutation whose first `heldout_frac` share is the
+    zero-shot split."""
     if getattr(cfg, "set", "procedural") == "ycb":
         return np.array([i for i, (*_, s) in enumerate(ycb.OBJECTS.values()) if s == split])
+    if cfg.set == "gso67":
+        chosen = set(gso.split_names(split))
+        return np.array([i for i, n in enumerate(gso.names()) if n in chosen])
     perm = np.random.default_rng(cfg.seed + 1).permutation(cfg.n_objects)
     n_held = int(round(cfg.heldout_frac * cfg.n_objects))
     return np.sort(perm[:n_held] if split == "heldout" else perm[n_held:])

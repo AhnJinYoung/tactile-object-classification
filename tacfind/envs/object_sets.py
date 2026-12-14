@@ -7,7 +7,8 @@ and coverage is even. World i holds set i mod V for the whole run; its episodes 
 fields of each object (mesh ids, geom frames and bounds, mass, inertia, inverse weights) come from compiling the
 object alone in a one-body model with the slot layout (MuJoCo computes them as in the full model); `world_fields`
 stacks them per world for `sim.set_model` (MuJoCo Warp batches these fields per world; CPU MuJoCo keeps one model
-per world).
+per world). Objects with fewer collision pieces than the slot holds are padded with `null` geoms. GSO objects with
+`objects.softness` on also carry their pieces' solref / solimp (`SOFT_FIELDS`).
 """
 
 from pathlib import Path
@@ -21,7 +22,13 @@ from tacfind.envs.scene import MAX_HULLS, NULL_MESH, add_null_mesh, add_object, 
 BODY_FIELDS = ("body_mass", "body_subtreemass", "body_inertia", "body_ipos", "body_iquat", "body_invweight0")
 GEOM_FIELDS = ("geom_dataid", "geom_pos", "geom_quat", "geom_size", "geom_aabb", "geom_rbound", "geom_friction")
 SLOT_FIELDS = (*BODY_FIELDS, *GEOM_FIELDS, "dof_invweight0")
-GEOMS_PER_SLOT = 1 + MAX_HULLS  # visual + hulls
+SOFT_FIELDS = ("geom_solref", "geom_solimp")  # GSO softness on: per-piece contact softness
+GEOMS_PER_SLOT = 1 + MAX_HULLS  # visual + hulls (YCB); `slot_geoms` gives a model's own count
+
+
+def slot_geoms(base: mujoco.MjModel) -> int:
+    """Geoms per slot body of a slot model (visual + collision pieces)."""
+    return int(base.body_geomnum[base.body("obj0").id])
 
 
 def draw_sets(n_objects: int, k: int, n_sets: int, seed: int) -> np.ndarray:
@@ -46,7 +53,7 @@ _ROWS = {}  # compiled once per process and object list (the env tests build man
 
 def object_rows(root: Path, objects: list[LibObject], base: mujoco.MjModel,
                 inertia: str = "legacy") -> dict[str, np.ndarray]:
-    """Field rows of every object in slot layout: {field: (n_objects, rows, ...)}; rows = 1 body, GEOMS_PER_SLOT
+    """Field rows of every object in slot layout: {field: (n_objects, rows, ...)}; rows = 1 body, `slot_geoms(base)`
     geoms or 6 dofs. Mesh ids refer to `base` (any model of the same object list); an unused hull sits at the first
     hull's centre (inside that hull).
 
@@ -56,36 +63,42 @@ def object_rows(root: Path, objects: list[LibObject], base: mujoco.MjModel,
             inertia are off the uniform solid's (`diagnostics/physics_audit.py`); "exact": the uniform solid;
             "shell": a thin uniform shell on the surface, same mass (a hollow object). Geometry rows stay the legacy
             compile's (the base model's mesh vertices are centred in its frames); a render model painted with other
-            rows draws the visual mesh in their inertial frame, a few mm off the collision hulls.
+            rows draws the visual mesh in their inertial frame, a few mm off the collision hulls. GSO objects have
+            an explicit inertial: `inertia` does not apply.
     """
-    key = (str(root), tuple((o.family, o.mass) for o in objects), inertia)  # masses: `objects.mass_fix`
+    n = slot_geoms(base)
+    key = (str(root), tuple((o.family, o.mass) for o in objects), inertia, n)  # masses: `objects.mass_fix`
     if key not in _ROWS:
-        _ROWS[key] = _compile_rows(root, objects, base, inertia)
+        _ROWS[key] = _compile_rows(root, objects, base, inertia, n)
     return _ROWS[key]
 
 
-def _one_body(root: Path, obj: LibObject, inertia: str) -> mujoco.MjModel:
+def _one_body(root: Path, obj: LibObject, inertia: str, n_geoms: int) -> mujoco.MjModel:
     spec = mujoco.MjSpec()
     add_null_mesh(spec)
     add_object_assets(spec, "o", obj, root, False)
-    spec.mesh("o_visual").inertia = getattr(mujoco.mjtMeshInertia, f"mjMESH_INERTIA_{inertia.upper()}")
-    add_object(spec, 0, obj, root, False, "o", MAX_HULLS)
+    if not obj.body:
+        spec.mesh("o_visual").inertia = getattr(mujoco.mjtMeshInertia, f"mjMESH_INERTIA_{inertia.upper()}")
+    add_object(spec, 0, obj, root, False, "o", n_geoms - 1)
     return spec.compile()
 
 
-def _compile_rows(root: Path, objects: list[LibObject], base: mujoco.MjModel, inertia: str) -> dict[str, np.ndarray]:
+def _compile_rows(root: Path, objects: list[LibObject], base: mujoco.MjModel, inertia: str,
+                  n: int) -> dict[str, np.ndarray]:
     assert inertia in ("legacy", "exact", "shell"), inertia
-    out = {f: [] for f in SLOT_FIELDS}
+    soft = any(o.body is not None and o.body.solref is not None for o in objects)
+    out = {f: [] for f in SLOT_FIELDS + (SOFT_FIELDS if soft else ())}
     for o, obj in enumerate(objects):
-        m = _one_body(root, obj, "legacy")
-        mi = _one_body(root, obj, inertia) if inertia != "legacy" else m  # body and dof fields only
-        geoms = slice(m.body_geomadr[1], m.body_geomadr[1] + GEOMS_PER_SLOT)
+        m = _one_body(root, obj, "legacy", n)
+        mi = _one_body(root, obj, inertia, n) if inertia != "legacy" and not obj.body else m  # body, dof fields
+        geoms = slice(m.body_geomadr[1], m.body_geomadr[1] + n)
         names = [m.mesh(int(i)).name for i in m.geom_dataid[geoms]]
         dataid = [base.mesh(NULL_MESH if n == NULL_MESH else f"lib{o}{n[1:]}").id for n in names]
         null = np.array([n == NULL_MESH for n in names])
+        null[0] = False  # the visual geom keeps its place (a GSO object without its scan file shows nothing there)
         pos = m.geom_pos[geoms].copy()
         pos[null] += pos[1]  # inside hull 0 (a convex hull contains its centroid): never touched from outside
-        for f in SLOT_FIELDS:
+        for f in out:
             v = (getattr(mi, f)[1:2] if f.startswith("body") else pos if f == "geom_pos" else dataid if
                  f == "geom_dataid" else getattr(m, f)[geoms] if f.startswith("geom") else mi.dof_invweight0[:6])
             out[f].append(np.array(v))
@@ -96,13 +109,13 @@ def world_fields(base: mujoco.MjModel, rows: dict, world_objects: np.ndarray) ->
     """Per-world model fields {field: (N, ...)} for worlds holding `world_objects` (N, K) (object indices) in the
     slot bodies obj0..obj{K-1} of `base`."""
     n, k = world_objects.shape
-    out = {f: np.repeat(getattr(base, f)[None], n, 0) for f in SLOT_FIELDS}
+    out, n_geom = {f: np.repeat(getattr(base, f)[None], n, 0) for f in rows}, slot_geoms(base)
     for j in range(k):
         body = base.body(f"obj{j}").id
         g0, d0 = base.body_geomadr[body], base.jnt_dofadr[base.body_jntadr[body]]
         o = world_objects[:, j]
-        for f in SLOT_FIELDS:
-            lo, size = (body, 1) if f.startswith("body") else (g0, GEOMS_PER_SLOT) if f.startswith("geom") else (d0, 6)
+        for f in rows:
+            lo, size = (body, 1) if f.startswith("body") else (g0, n_geom) if f.startswith("geom") else (d0, 6)
             out[f][:, lo:lo + size] = rows[f][o]
     return out
 

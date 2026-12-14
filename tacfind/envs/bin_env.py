@@ -22,7 +22,7 @@ from tacfind.control.grab import GrabHand, digit_forces
 from tacfind.envs.collect import CollectTask
 from tacfind.envs.ik import lattice_q, solve_lattice
 from tacfind.envs.memory import MEM_DIM, TouchMemory
-from tacfind.envs.object_sets import SLOT_FIELDS, draw_sets, object_rows, paint, world_fields
+from tacfind.envs.object_sets import draw_sets, object_rows, paint, world_fields
 from tacfind.envs.objects import build_library, split_indices
 from tacfind.envs.privileged import ObjectGeometry, actor_priv_dim, rot6d
 from tacfind.envs.randomize import Randomizer
@@ -94,8 +94,8 @@ class BinEnv:
         for m in getattr(self.sim, "models", []):  # CPU MuJoCo: its per-body bounding-volume trees are compiled
             m.opt.disableflags |= mujoco.mjtDisableBit.mjDSBL_MIDPHASE  # from the first objects; test all geom pairs
         everywhere = torch.ones(n_envs, dtype=torch.bool, device=dev)
-        for f in SLOT_FIELDS:  # each world's objects in the slot bodies (fixed for the run)
-            self.sim.set_model(everywhere, f, torch.as_tensor(self.fields[f], device=dev))
+        for f, v in self.fields.items():  # each world's objects in the slot bodies (fixed for the run)
+            self.sim.set_model(everywhere, f, torch.as_tensor(v, device=dev))
         self.world_set = torch.arange(n_envs, device=dev) % n_sets
         self.world_objs = torch.as_tensor(world_objs, device=dev)
         self.clouds = torch.as_tensor(np.stack([o.cloud for o in lib]), device=dev)  # (n_lib, N_pts, 6)
@@ -382,7 +382,8 @@ class BinEnv:
         """Masked worlds: draw n_active distinct objects and place them at random poses just above the table, one per
         cell of a grid over the zone (cells shuffled). Objects larger than a cell (bounding sphere) would overlap a
         neighbour: an object whose bounding circle meets that of an earlier slot is left out, so a world with large
-        objects holds fewer than n_active (at least one)."""
+        objects holds fewer than n_active (at least one). `objects.inside_table`: each centre is first moved so that
+        its bounding circle lies on the table top (large objects never hang over an edge)."""
         cfg, n, k, dev = self.cfg, self.n, self.k, self.device
         keys = torch.rand(n, k, generator=self.gen, device=dev)  # a random order of the world's slot bodies
         self.active = torch.where(mask[:, None], keys.argsort(1)[:, :k], self.active)
@@ -396,6 +397,11 @@ class BinEnv:
         room = (size / ncell / 2 - radius[..., None]).clamp(min=0)
         xy = (torch.tensor(cfg.zone.center, device=dev) - size / 2 + cxy * size / ncell
               + (torch.rand(n, k, 2, generator=self.gen, device=dev) * 2 - 1) * room)
+        if getattr(cfg.objects, "inside_table", False):
+            t = cfg.table
+            lo = torch.tensor([t.edge_x - t.size[0], -t.size[1] / 2], device=dev) + radius[..., None]
+            xy = torch.maximum(torch.minimum(xy, torch.tensor([t.edge_x, t.size[1] / 2], device=dev)
+                                             - radius[..., None]), lo)
         both = self.slot_valid[:, :, None] & self.slot_valid[:, None, :] & mask[:, None, None]
         meet = (torch.cdist(xy, xy) < radius[:, :, None] + radius[:, None, :]) & both  # (N, K, K)
         self.slot_valid &= ~(meet & torch.ones(k, k, dtype=torch.bool, device=dev).tril(-1)).any(2)

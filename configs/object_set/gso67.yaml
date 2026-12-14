@@ -1,0 +1,14 @@
+# @package env
+# The GSO dataset in the scene instead of the YCB objects (tacfind/envs/gso.py): the 67 objects of
+# tacfind/envs/gso67.yaml with the asset build's physics (up to 64 convex pieces each, per-piece material friction,
+# explicit mass, centre of mass and full inertia from the part model), 50 training / 17 zero-shot objects (the seeded
+# lockfile split of gso67.yaml). Add it with `+object_set=gso67` or in an experiment's defaults
+# (`- /object_set: gso67`); the default stays YCB. Rigid pieces: `objects.softness` stays off.
+objects:
+  set: gso67
+  gso_dir: data/gso67          # built objects (git-ignored), relative to the repository root
+  n_sets: 7                    # >= 50 training objects / 8 slots, so every object is in some set
+  softness: false
+  inside_table: true           # large objects (up to 442 mm) never hang over a table edge at spawn
+randomize:
+  ranges: material             # mass in each object's range, friction in each piece's material range
