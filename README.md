@@ -140,6 +140,7 @@ _Updated after every change or finished experiment. Last update: 2026-12-15._
 | Squeeze test of the softness map | Press a pad into soft and rigid objects and compare the indentation with the material values | a decision |
 | Verify GSO masses | Weigh or look up the masses estimated from material x volume (15 objects) | access to the objects |
 | GSO dataset review | Decide on the 67 objects that need attention (51 too long for the hand, loose-piece scans, packs, mislabelled scans, look-alike pairs); the page now groups them under four headings | the user's review |
+| Softness per point (v27 / v28) | Prepared on `exp/softness-points`: `+experiment=perception_soft_gso`, then `find_soft_gso` (softness on, rigidity channel on the target cloud, joint torque in the touch, 0.7 x URDF torque cap). Rigidity decoded from 1.5 s touch windows of the explorer: tactile 0.40, proprioception 0.27, chance 0.20 (5 classes, unseen objects) | v24c, the user's go |
 
 ## Runs
 
@@ -150,6 +151,8 @@ page's Reports tab.
 <!-- runs:begin (generated from docs/report/runs.yaml) -->
 | Version | Name | Date | Reward | Physics | Env steps | Status | Outcome |
 |---|---|---|---|---|---|---|---|
+| v28 | find with softness on the GSO dataset | 2026-12-15 |  |  | n/a | planned |  |
+| v27 | perception with softness on the GSO dataset | 2026-12-15 |  |  | n/a | planned |  |
 | v26 | find on the GSO dataset | 2026-12-15 |  |  | n/a | planned |  |
 | v25 | perception on the GSO dataset | 2026-12-15 |  |  | n/a | planned |  |
 | v24c | blind pinch, continued on the GSO dataset (v24, stage 3) | 2026-12-15 |  |  | n/a | planned |  |

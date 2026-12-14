@@ -330,3 +330,23 @@
   model: "GSO dataset as v24a"
   changes: "v15 (v24c's actor reading the frozen v25 z_diff and confidence, target-gated reward, 20 s episodes, 300 M env steps on 2 GPUs) on the GSO objects and scenes as v24 (about 1.4x the search distance of v15's scenes). Prepared, not started."
   outcome: ""
+
+- version: v27
+  name: "perception with softness on the GSO dataset"
+  date: 2026-12-15
+  run: "*_v27_perception_soft_gso"
+  compare_with: v25
+  status: planned
+  model: "GSO dataset as v24a, plus per-part contact stiffness drawn per episode (configs/objects/k5.yaml: estimated fingertip stiffness at 5 N, 30 % of objects swapped to a rigidity from the whole scale) and hand servo torques capped at 0.7 x the vendor URDF effort"
+  changes: "v25 with softness (branch exp/softness-points, preset perception_soft_gso). The target cloud gets a fourth per-point channel, the part's rigidity (zero-initialised input weights, so it starts shape-only); joint torque (hand_tau, with the force-sensor noise) is appended to the observation with zero weights in the frozen v24c actor; the matcher reads its own touch encoder, copied from v24c's and trained here; a linear probe of the touched part's rigidity is logged as a curve. Same stages, steps and GPUs as v25. Needs v24c. Prepared, not started."
+  outcome: ""
+
+- version: v28
+  name: "find with softness on the GSO dataset"
+  date: 2026-12-15
+  run: "*_v28_find_soft_gso"
+  compare_with: v26
+  status: planned
+  model: "GSO dataset with softness as v27"
+  changes: "v26 on v27's frozen perception (branch exp/softness-points, preset find_soft_gso): v24c's actor also reads v27's z_diff and confidence (zero-initialised columns), target-gated reward, 20 s episodes, softness and the 0.7 torque cap as v27. Needs v27. Prepared, not started."
+  outcome: ""
