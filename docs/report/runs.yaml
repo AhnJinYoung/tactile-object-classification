@@ -313,7 +313,7 @@
 
 - version: v25
   name: "perception on the GSO dataset"
-  date: 2026-12-14
+  date: 2026-12-15
   run: "*_v25_perception_latent_gso"
   compare_with: v14
   status: planned
@@ -323,7 +323,7 @@
 
 - version: v26
   name: "find on the GSO dataset"
-  date: 2026-12-14
+  date: 2026-12-15
   run: "*_v26_find_perception_gso"
   compare_with: v15
   status: planned

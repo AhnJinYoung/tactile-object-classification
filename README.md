@@ -150,8 +150,8 @@ page's Reports tab.
 <!-- runs:begin (generated from docs/report/runs.yaml) -->
 | Version | Name | Date | Reward | Physics | Env steps | Status | Outcome |
 |---|---|---|---|---|---|---|---|
-| v26 | find on the GSO dataset | 2026-12-14 |  |  | n/a | planned |  |
-| v25 | perception on the GSO dataset | 2026-12-14 |  |  | n/a | planned |  |
+| v26 | find on the GSO dataset | 2026-12-15 |  |  | n/a | planned |  |
+| v25 | perception on the GSO dataset | 2026-12-15 |  |  | n/a | planned |  |
 | v24c | blind pinch, continued on the GSO dataset (v24, stage 3) | 2026-12-15 |  |  | n/a | planned |  |
 | v24b | blind pinch, pregrasp curriculum on the GSO dataset (v24, stage 2) | 2026-12-15 |  |  | n/a | planned |  |
 | v24a | blind touch + lift on the GSO dataset (v24, stage 1) | 2026-12-15 |  |  | n/a | planned |  |
