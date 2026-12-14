@@ -110,3 +110,28 @@ YCB_DIGEST = {"clouds": "63629d469b712df2", "geom_priority": "9ac94b860fe92a3a",
               "geom_solref": "4057653fb6b230cf", "mesh_vert": "44b00efee97ca45f",
               "rows.body_inertia": "7644fd4fe0d394b6", "rows.geom_pos": "bb8dd1ea009a0ac6",
               "rows.geom_friction": "45772462ca7f22cd"}
+
+
+def test_gso_env_spawns_steps_and_randomises_in_material_ranges():
+    """CPU env on the GSO set (heavy: run on the server): every settled state rests on the table inside its edges,
+    steps stay finite, and the drawn masses / piece frictions lie in each object's own ranges."""
+    import torch
+
+    from tacfind.envs.bin_env import BinEnv
+    c = OmegaConf.create(OmegaConf.to_container(OmegaConf.load(REPO / "configs" / "env" / "bin.yaml")))
+    c.merge_with(OmegaConf.load(REPO / "configs" / "object_set" / "gso67.yaml"))
+    c.objects.gso_dir = env_cfg("gso67").objects.gso_dir
+    c.sim, c.bank_size, c.contact = "cpu", 8, "stiff"
+    e = BinEnv(c, 4, history=30, device="cpu", seed=0)
+    e.reset()
+    for _ in range(5):
+        obs, _, _, info = e.step(torch.rand(4, 28) * 2 - 1)
+    assert torch.isfinite(obs["o"]).all() and not info["bad"].any()
+    assert (info["height"][e.slot_valid] > -0.002).all()  # resting on (not in) the table
+    r, body = e.randomizer, e.obj_body
+    scale = r.mass[:, body] / r.mass0[:, body]
+    assert ((scale >= r.mass_lo - 1e-5) & (scale <= r.mass_hi + 1e-5)).all()
+    fr = torch.stack([torch.as_tensor(m.geom_friction[:, 0]) for m in e.sim.models]) / r.friction0[..., 0]
+    fr = fr[:, r.obj_geom]
+    assert ((fr >= r.fr_lo - 1e-5) & (fr <= r.fr_hi + 1e-5)).all()
+    e.sim.pool.shutdown()
