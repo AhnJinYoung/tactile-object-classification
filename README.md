@@ -14,49 +14,77 @@ the page holds no data URIs, which would keep the shared page from opening outsi
 
 ## Current state
 
-_Updated after every change or finished experiment. Last update: 2026-12-14._
+_Updated after every change or finished experiment. Last update: 2026-12-15._
 
 ### Previous work done
 
-- **What:** the GSO dataset of 67 objects is in the simulation as a config choice, `env.objects.set: gso67`
-  (`configs/object_set/gso67.yaml`; the default stays YCB). Each object keeps its asset-build physics: up to 64
-  convex pieces, each with its part's material friction (sliding coefficient against a rubber-like fingertip), and an
-  explicit mass, centre of mass and full inertia from the part model (`tacfind/envs/gso.py`; slot rows pad the pieces
-  with a null mesh as tensors, `tacfind/envs/object_sets.py`). The pieces have contact priority 3, above the hand (2):
-  MuJoCo then takes the higher-priority geom's friction, condim and solref in a finger-object contact instead of the
-  element-wise maximum, so the object's material friction acts on the fingers (MuJoCo docs, Modeling > Contact
-  parameters; `contact_material_params` in mujoco_warp; `tests/test_gso_scene.py` checks it on a small scene).
-  Domain randomisation `randomize.ranges: material` draws mass in each object's range and friction in each piece's
-  material range. Softness switch `objects.softness`, off. Spawn: `objects.inside_table` keeps a bounding circle on the
-  table top; a settle that overflowed a buffer is not kept in the bank; `njmax` 2048 for this set. Target cloud: 512
-  of the 4096 scan samples, seeded, in the body frame (box centre of the scan). Split: 50 training / 17 zero-shot,
-  seed 0, stratified by hand size (4 of the 16 hand-size objects zero-shot), no look-alike pair inside one set, written
-  as a lockfile at the end of `tacfind/envs/gso67.yaml` (`python -m tacfind.envs.gso_split`, `tests/test_gso_split.py`).
-  Presets v24 / v25 / v26 (`blind_pinch_lift_gso`, `perception_latent_gso`, `find_perception_gso`) repeat v12 / v14 /
-  v15 on this set.
-- **Why:** the user chose the GSO set with realistic per-part physics and asked to rerun the v12 -> v14 -> v15
-  pipeline on it for a comparison with v15.
-- **Results** (measured): YCB unchanged bit for bit (model fields, object rows, clouds, settled bank and four CPU
-  steps before / after; digest test in `tests/test_gso_scene.py`). Server CPU: full suite 325 passed, 3 skipped.
-  Speed on one H100 with nothing else on it, v24's collector loop (`python -m tacfind.train.bench`, 1024 worlds,
-  rollout env steps/s): YCB 6,188; GSO 3,561 with `njmax` 640 (buffer overflows while settling the bank) and 3,197
-  with 2,048 (none), i.e. GSO about 0.52x YCB; peak torch memory 14.0 GB for both; scene build 71 s (YCB) vs 214 s.
-  The 2,048-8,192-world measurements are pending (the GPU was shared). Spawn before settling (20,000
-  scenes, 3-8 objects asked): training set 2.29 objects on average, about 20 % of scenes with a single object;
-  zero-shot set 2.91 (YCB 3.5); every object fits the zone alone.
-- **Not done:** no training or data collection.
+- **What:** GSO scenes reorganised, the hand's force capped, and v24 rebuilt from random weights; then the overnight
+  chain v24a -> v24b -> v24c -> v25 -> v26 started (see Ongoing).
+  - Zone: a reachability sweep of the table (`python -m tacfind.diagnostics.reach_map`: the env's own IK within
+    `arm_range`, fingers down and tilted pinch, tcp from the touch height 4.5 cm to the pull height 29 cm, no arm link
+    on the table, 5 cm grid) gives the reachable table top; the GSO zone is the largest rectangle 5 cm inside it:
+    0.40 x 1.05 m centred at (-0.55, 0.025) m, 0.42 m^2 (YCB zone 0.45 x 0.60 m, 0.27 m^2, unchanged and selectable
+    with `env.zone.center=[-0.625,-0.05] env.zone.size=[0.45,0.60] env.explorer.lattice=[7,11,8]`).
+  - Packing (`objects.packing: shelf`, `tacfind/envs/packing.py`): each object rests on a face of its principal box
+    (chosen by face area) with a random quarter-turn yaw +-15 deg; the axis-aligned footprints of the turned clouds are
+    packed largest first on shelves across the zone, 3 cm apart (a distal phalanx with its pad, ~2 cm, fits between two
+    neighbours with 1 cm play); leftover room is spread at random between objects and shelves and the layout mirrored
+    at random. The bank keeps only scenes with at least two objects (`objects.min_objects: 2`). YCB keeps the old
+    random spawn (`packing: random`).
+  - Hand force cap (`hand_force_cap: 0.8` for gso67): every hand actuator's force range is +-0.8 x the real Sharpa Wave
+    joint torque limit (`scene.TORQUE_LIMIT`, the repo's table of the real limits; the vendor MJCF has no force range).
+    Before, the servos could reach kp x max lead (0.4 rad): up to 1.71x the real limit at the DIP joints (0.36 vs
+    0.21 N m), 1.32x at finger MCP abduction, 1.10x pinky CMC, 1.06x thumb CMC. New per-step metrics
+    `rollout/hand_torque_peak`, `_p99` (relative to the real limit) and `_capped` (share of actuators at the cap).
+  - v24 = v24a (v6 design: touch + lift, blind, 1 B steps) -> v24b (v10: pregrasp curriculum, 500 M) -> v24c (v12 as
+    launched, 500 M), each from the previous stage's last weights; v8 / v9 left out (stopped without a success, their
+    kept terms are in v10's reward); v12's extension to 1 B not repeated. Video captions show the plain GSO names.
+- **Why:** the user asked for v24 from scratch "as designed in v12", more objects per scene on the big table with an
+  organised layout (20 % of GSO training scenes held a single object), and hand press power below 80 % of the real
+  hand's maximum for sim-to-real safety.
+- **Results** (measured): objects per scene before settling, 20,000 scenes, 3-8 objects asked:
+
+  | Set | Packing | Mean | 1 | 2 | 3 | 4+ | Laptop / keyboard / coffee maker placed | Start -> target |
+  |---|---|---|---|---|---|---|---|---|
+  | GSO training | old (bounding circles, YCB zone) | 2.28 | 20.1 % | 42.1 % | 28.7 % | 9.1 % | 31 / 26 / 28 % | 0.27 m |
+  | GSO training | shelf, new zone | 4.55 | 0 | 0 | 22.2 % | 77.8 % | 100 / 98 / 100 % | 0.39 m |
+  | GSO zero-shot | old | 2.93 | 7.9 % | 29.5 % | 34.7 % | 27.9 % | - | 0.27 m |
+  | GSO zero-shot | shelf, new zone | 5.13 | 0 | 0 | 17.5 % | 82.5 % | - | 0.38 m |
+
+  Lowest placement rates with shelves: mug 0.53, light bulb box 0.55 (small objects go last when large ones fill the
+  zone); old: keyboard 0.26. "Start -> target": mean horizontal distance from the random hand start to the target, so
+  search covers about 1.4x the distance. YCB unchanged bit for bit (digest test, and the settled bank and four CPU
+  steps hashed before / after). Server CPU tests: packing, GSO scene, env and collect suites pass. Smoke test on one idle H100, 4096
+  worlds (v24a 4 iterations, resumed to 6, then v24b 2 iterations from its last.pt): no buffer overflow in any
+  iteration (`sim/overflow_worlds` 0, bad worlds 0, `nefc_max` 476-922 of `njmax` 2048), GPU memory 21 GB (nvidia-smi;
+  torch 3.6 GB), 4,540-5,090 env steps/s and 26-30 s per iteration (v24a), 4,060-4,130 steps/s and 33 s (v24b, with
+  the pregrasp bank: 3,203 of 3,229 states kept, 262 s), three-view videos and curves written, resume and hand-off
+  work. Hand torque with the cap (random policy): peak 0.80 of the real limit (the cap), 99th percentile 0.29-0.80,
+  0.02-0.7 % of actuator-steps at the cap.
+- **Not done:** the zone's traverse time against the 15 s / 20 s horizons is estimated, not measured (Ongoing).
 
 ### Ongoing
 
-- **What:** v24 / v25 / v26 prepared, **not started** (wait for the user's approval and GPUs): v12 -> v14 -> v15
-  repeated on the GSO set. `+experiment=blind_pinch_lift_gso gpus=[0,1,2,3] n_envs=4096`, then
-  `+experiment=perception_latent_gso init_from=runs/<v24 run>/ckpt/last.pt gpus=[0,1] n_envs=4096`, then
-  `+experiment=find_perception_gso init_from=runs/<v25 run>/ckpt/last.pt gpus=[0,1] n_envs=4096`. v24 starts from
-  v12's final weights; 954 iterations = 500 M env steps.
-- **Why:** to compare finding on realistic, more varied objects with v15.
-- **Predictions (not results):** at about 0.52x YCB speed, v24 takes about 7 h on 4 H100 (v12: 7.5 h for 1 B steps),
-  v25 about 5 h and v26 about 9 h on 2 H100 (v14 2.6 h, v15 4.75 h). Success below v15's, mostly from large or flat
-  objects the pinch cannot hold.
+- **What:** the chain v24a -> v24b -> v24c -> v25 -> v26 runs unattended on the H100 server (a runner script kept in
+  the server's `logs/`, not in the repo): before each stage it waits until GPUs 0-3 have been idle for 10 minutes
+  (after 20 more minutes it starts with those that are, keeping the env-step budget by scaling the iterations), then
+  launches the stage with the previous stage's `ckpt/last.pt` as `init_from`, checks the stage's gate at half way and
+  at the end and stops the chain below it; after v25 it runs the v14 probe (`scripts/evaluate.py --probe`), after v26
+  the v15 evaluation (seed 0, 128 worlds x 32 mean-action + 8 sampled-action episodes, target present / absent,
+  training / zero-shot objects, CPU MuJoCo). Gates (mean of the last 10 iterations; the original's value in
+  brackets): v24a success >= 0.20 and contact share >= 0.08 (v6 0.85 / 0.25), half way success >= 0.03; v24b success
+  >= 0.25 and clamp share >= 0.5 (v10 0.78 / 0.95), half way >= 0.10; v24c success >= 0.40 and clamp share >= 0.6 (v12
+  0.95 / 0.97), half way >= 0.20; v25 confidence AUROC >= 0.70 and scene top-1 >= 1.3x chance (v14 0.93 / 2.7x).
+- **Why:** the user approved running the planned GSO experiments overnight, v24 from scratch as designed in v12.
+- **Predictions (not results):** wall time from the smoke test's 27-33 s per iteration (about 0.4x v6's per-GPU
+  speed: larger scenes, realistic pieces): v24a 1908 iterations about 15 h, v24b and v24c 954 iterations about 9 h each
+  on 4 H100 (2 H100: double); v25 about 5 h and v26 about 9-10 h on 2 H100 (v14 2.6 h, v15 4.75 h, scaled by the
+  speed ratio): about 47 h in all. v24a slower to learn than v6 (heavier and larger objects, force cap), passing its
+  gate; v24c success below v12's 0.95 (large and flat objects the pinch cannot hold); v26 success below v15's 0.69,
+  because search covers about 1.4x the distance and scenes hold about 4.5 objects instead of 3.5. The 15 s collector
+  episodes cover the 1.05 m zone (the arm's joints move at most 0.6 rad/s, about 0.35 m/s at the tcp: 3 s for the
+  zone's length); v26's 20 s may be short for 4-5 candidates (v15 needed 8.0 s on average for about 3.5) - a 30 s
+  horizon is the proposal if v26 times out often.
 
 - **What:** three runs prepared and tested, **not started**: they wait for the user's choice and approval.
   - **v21 `find_physics`**: v18 trained under realistic object physics (`configs/physics/realistic.yaml`, also
@@ -106,7 +134,9 @@ _Updated after every change or finished experiment. Last update: 2026-12-14._
 | Catalogue variant | v18 with candidates = the whole object library instead of the scene's objects | a decision |
 | Physics speed-up | Sweep-and-prune broadphase, larger timestep | a decision |
 | GSO speed at 2048-8192 worlds | Rerun the bench sweep (`tacfind.train.bench`, YCB and GSO on the same idle GPU) | an idle GPU |
-| Single-object GSO scenes | About 20 % of training scenes hold one object (large objects crowd the zone): a minimum of 2 in the bank, upright spawn, or a larger zone | a decision |
+| Shorter v24a | Cut v24a to 500 M steps (v6 reached 0.53 there) if the chain must finish sooner: saves about 7 h | a decision |
+| v26 horizon | 30 s episodes if v26 times out often in the larger zone | v26's first results |
+| Like-for-like zone | v24-v26 on the old 0.45 x 0.60 m zone with shelf packing, to separate the zone's effect | a decision |
 | Squeeze test of the softness map | Press a pad into soft and rigid objects and compare the indentation with the material values | a decision |
 | Verify GSO masses | Weigh or look up the masses estimated from material x volume (15 objects) | access to the objects |
 | GSO dataset review | Decide on the 67 objects that need attention (51 too long for the hand, loose-piece scans, packs, mislabelled scans, look-alike pairs); the page now groups them under four headings | the user's review |
@@ -122,7 +152,9 @@ page's Reports tab.
 |---|---|---|---|---|---|---|---|
 | v26 | find on the GSO dataset | 2026-12-14 |  |  | n/a | planned |  |
 | v25 | perception on the GSO dataset | 2026-12-14 |  |  | n/a | planned |  |
-| v24 | blind pinch on the GSO dataset | 2026-12-14 |  |  | n/a | planned |  |
+| v24c | blind pinch, continued on the GSO dataset (v24, stage 3) | 2026-12-15 |  |  | n/a | planned |  |
+| v24b | blind pinch, pregrasp curriculum on the GSO dataset (v24, stage 2) | 2026-12-15 |  |  | n/a | planned |  |
+| v24a | blind touch + lift on the GSO dataset (v24, stage 1) | 2026-12-15 |  |  | n/a | planned |  |
 | v23 | find, dwell + realistic physics | 2026-12-08 |  |  | n/a | planned |  |
 | v22 | find, dwell + clean map | 2026-12-08 |  |  | n/a | planned |  |
 | v21 | find, realistic physics | 2026-12-08 |  |  | n/a | planned |  |
