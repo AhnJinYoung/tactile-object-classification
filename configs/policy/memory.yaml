@@ -5,6 +5,7 @@
 # and the offset to its cell, the searched fraction and the time left. Fed flat (no encoder): its first-layer columns
 # start at zero like z_diff's (`from_blind`, set by the experiment), so the policy starts exactly as the blind one.
 _target_: tacfind.networks.policy.ActorCritic
+actor_obs: true          # false: o_t only in the critic, the actor acts from the touch code (ablation)
 dim: ${dim}
 hidden: ${policy_hidden}
 init_log_std: -1.0

@@ -12,6 +12,8 @@ well the touch fits the target compared with the other objects on the table), ap
 A memory policy (`memory`, v19) also reads the spatial memory block (`envs/spatial_memory.py`: a table grid of where
 the hand searched, what it felt and how confident the matcher was there), appended after those; it widens from a
 blind policy with zero columns as well.
+`actor_obs` false (ablation) removes o_t from the ACTOR's input only: the actor then acts from the touch code (and the
+target inputs); the critic keeps o_t, as it is a training-time aid and may see more than the actor (as it sees `priv`).
 """
 
 from collections.abc import Sequence
@@ -32,7 +34,7 @@ class ActorCritic(nn.Module):
                  init_log_std: float = 0.0, blind: bool = False, actor_priv_dim: int = 0,
                  reset_log_std: float | None = None, floor_log_std: float | None = None, split_norm: bool = False,
                  from_blind: bool = False, direct: bool = False, scene_set: bool = False, scene_temp: float = 1.0,
-                 memory: dict | None = None):
+                 memory: dict | None = None, actor_obs: bool = True):
         """Args:
             obs_dim: D_o. act_dim: action size. priv_dim: privileged state size (0 = none).
             dim: width of z_touch and z_diff. hidden: hidden widths of both MLPs. init_log_std: initial log std.
@@ -48,6 +50,7 @@ class ActorCritic(nn.Module):
             scene_temp: softmax temperature of the statistic p_target (read by `TacFind.perceive`).
             memory: (split_norm, not direct) the spatial memory's config (`policy.memory`, its `grid` G sets the
                 width 5 G^2 + 7 of the extra input `spatial`); None = no memory.
+            actor_obs: the actor reads o_t (default); False: only the critic does (module docstring).
         """
         super().__init__()
         self.priv_dim, self.blind, self.actor_priv_dim = priv_dim, blind, actor_priv_dim
@@ -65,7 +68,8 @@ class ActorCritic(nn.Module):
         elif self.split:
             self.norm_diff = nn.LayerNorm(dim)
         in_dim = obs_dim + dim + self.n_target + actor_priv_dim
-        self.actor, self.critic = mlp(in_dim, *hidden, act_dim), mlp(in_dim + priv_dim, *hidden, 1)
+        self.skip = 0 if actor_obs else obs_dim  # leading o_t columns the actor does not read
+        self.actor, self.critic = mlp(in_dim - self.skip, *hidden, act_dim), mlp(in_dim + priv_dim, *hidden, 1)
         self.log_std = nn.Parameter(torch.full((act_dim,), init_log_std))
         with torch.no_grad():
             self.actor[-1].weight.mul_(0.01)  # near-zero initial actions
@@ -94,7 +98,7 @@ class ActorCritic(nn.Module):
             x = torch.cat([obs, self.norm(torch.cat([z_touch, z_diff], -1)), conf[:, None]], -1)
         if self.actor_priv_dim:
             x = torch.cat([x, apriv], -1)
-        dist = Normal(self.actor(x), self.log_std.exp().expand(x.shape[0], -1))
+        dist = Normal(self.actor(x[:, self.skip:]), self.log_std.exp().expand(x.shape[0], -1))
         if self.priv_dim:
             x = torch.cat([x, priv], -1)
         return dist, self.critic(x).squeeze(-1)
@@ -112,10 +116,11 @@ class ActorCritic(nn.Module):
             the state dict with the policy entries replaced.
         """
         assert self.split, "widen_blind needs a sighted policy with split_norm"
-        cut, extra = self.obs_dim + self.dim, self.n_target  # blind input: [o_t, LN(z_touch), apriv?]
+        extra = self.n_target  # blind input: [o_t (not in the actor without `actor_obs`), LN(z_touch), apriv?]
         name = "norm_target" if self.direct else "norm_diff"
         out = dict(state)
         for net in ("actor", "critic"):
+            cut = self.obs_dim + self.dim - (self.skip if net == "actor" else 0)
             w = state[f"{prefix}{net}.0.weight"]  # (hidden, in_blind)
             out[f"{prefix}{net}.0.weight"] = torch.cat([w[:, :cut], w.new_zeros(w.shape[0], extra), w[:, cut:]], 1)
         out |= {f"{prefix}{name}.{k}": v.detach().clone() for k, v in getattr(self, name).state_dict().items()}

@@ -2,6 +2,7 @@
 # policy and z_diff by its own LayerNorm (`split_norm`), so a blind policy's weights load with zero columns for the
 # new inputs (`from_blind`, set by the experiment) and the policy starts exactly as the blind one.
 _target_: tacfind.networks.policy.ActorCritic
+actor_obs: true          # false: o_t only in the critic, the actor acts from the touch code (ablation)
 dim: ${dim}
 hidden: ${policy_hidden}
 init_log_std: -1.0

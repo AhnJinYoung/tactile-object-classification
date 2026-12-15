@@ -4,6 +4,7 @@
 # the margin of cos(e_touch, z_k). The frozen matcher is run on the same touch against every candidate. A blind
 # policy's weights load with zero columns for all target-side inputs (`from_blind`, set by the experiment).
 _target_: tacfind.networks.policy.ActorCritic
+actor_obs: true          # false: o_t only in the critic, the actor acts from the touch code (ablation)
 dim: ${dim}
 hidden: ${policy_hidden}
 init_log_std: -1.0
