@@ -46,6 +46,7 @@
       box.append(h('p', {}, `No run files fetched yet: python scripts/milestone.py ${v.version}`));
       return box;
     }
+    if (v.story) box.append(...root.TF.story.render(v.story, h, plot));  // the visual summary first
     box.append(h('h4', {}, 'What defines this version'), h('div', { class: 'scroll-x' }, h('table', { class: 'defs' },
       h('tbody', {}, v.defines.map(([k, val]) => h('tr', {}, h('th', { scope: 'row' }, k), h('td', {}, val)))))));
     box.append(h('h4', {}, 'Status at the last log (measured)'), h('ul', {}, v.lines.map((l) => h('li', {}, l))));

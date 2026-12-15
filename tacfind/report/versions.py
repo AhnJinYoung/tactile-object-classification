@@ -22,6 +22,7 @@ from tacfind.report.probe import probe_data
 from tacfind.report.progress import object_rates, status
 from tacfind.report.ranking import TOP_N, best, hold_key, rank
 from tacfind.report.showcase import showcase_data
+from tacfind.report.story import story_data
 from tacfind.report.trace import trace_data
 from tacfind.report.version_figs import compare_figures, version_figures
 
@@ -32,13 +33,15 @@ README_BEGIN, README_END = "<!-- runs:begin (generated from docs/report/runs.yam
 
 
 def version_key(entry: dict) -> tuple:
-    """Sort key, oldest first: date, then version number and suffix (v2 < v10 < v10b)."""
+    """Sort key, oldest first: planned versions (never run) before the others, so that newest first lists them
+    last; then date, version number and suffix (v2 < v10 < v10b)."""
     m = re.match(r"v?(\d+)(.*)", str(entry["version"]))
-    return str(entry.get("date", "")), int(m.group(1)) if m else 0, m.group(2) if m else str(entry["version"])
+    return (entry.get("status") != "planned", str(entry.get("date", "")), int(m.group(1)) if m else 0,
+            m.group(2) if m else str(entry["version"]))
 
 
 def load_versions(path: Path = VERSIONS) -> list[dict]:
-    """Entries of runs.yaml, newest first (empty when the file is missing)."""
+    """Entries of runs.yaml, newest first, planned (never run) versions last (empty when the file is missing)."""
     entries = yaml.safe_load(path.read_text()) if path.is_file() else []
     return sorted(entries or [], key=version_key, reverse=True)
 
@@ -180,6 +183,10 @@ def collect_versions(path: Path = VERSIONS, store: Path = STORE, top_n: int = TO
         if (store / v / "latest.mp4").is_file() and run is not None:
             data["video"] = f"reports/{v}/latest.mp4"
             files[data["video"]] = store / v / "latest.mp4"
+        told = story_data(store / v / "story", f"reports/{v}/story", v)
+        if told:
+            data["story"], side = told
+            files |= side
         show = showcase_data(store / v / "showcase", f"reports/{v}/showcase")
         if show:
             data["showcase"], side = show

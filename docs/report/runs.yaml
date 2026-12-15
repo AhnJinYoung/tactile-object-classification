@@ -283,13 +283,13 @@
 
 - version: v24a
   name: "blind touch + lift on the GSO dataset (v24, stage 1)"
-  date: 2026-12-15
-  run: "*_v24a_blind_touch_lift_gso"
+  date: 2026-12-14
+  run: 20261214-192129_v24a_blind_touch_lift_gso
   compare_with: v12
-  status: planned
+  status: stopped
   model: "GSO dataset (configs/object_set/gso67.yaml): up to 64 convex pieces per object, per-piece material friction (pieces above the hand in contact priority), explicit per-part mass, centre of mass and inertia; rigid pieces; stiff contacts; shelf-packed scenes on a 0.40 x 1.05 m zone (at least two objects); hand actuator torques capped at 0.8 x the real Sharpa Wave limits"
-  changes: "v24 rebuilds v12's design from random weights (no YCB weights) on the 50 GSO training objects, in three chained stages. v12 came from v10 <- v9 <- v8 <- v6, and v6 was the first blind run from scratch; v8 and v9 were stopped without a single success and v10's reward already holds the terms they added, so v24 repeats v6 -> v10 -> v12. This stage is v6: the v5 touch + lift task (novel touch 0.03 per new point, 0.2 per new object, carried lift 5.0 x sqrt(min(h / 0.1 m, 1)), success = carried 0.5 s at 10 cm), blind policy, 1908 iterations = 1 B env steps on 4 GPUs x 4096 worlds. Gate to v24b: success at least 0.20 and contact share at least 0.08 at the end (v6: 0.85 / 0.25). Prepared, not started."
-  outcome: ""
+  changes: "v24 rebuilds v12's design from random weights (no YCB weights) on the 50 GSO training objects, in three chained stages. v12 came from v10 <- v9 <- v8 <- v6, and v6 was the first blind run from scratch; v8 and v9 were stopped without a single success and v10's reward already holds the terms they added, so v24 repeats v6 -> v10 -> v12. This stage is v6: the v5 touch + lift task (novel touch 0.03 per new point, 0.2 per new object, carried lift 5.0 x sqrt(min(h / 0.1 m, 1)), success = carried 0.5 s at 10 cm), blind policy, 1908 iterations = 1 B env steps on 4 GPUs x 4096 worlds. Gate to v24b: success at least 0.20 and contact share at least 0.08 at the end (v6: 0.85 / 0.25). Commit 4c32b86 (dirty: the chain's working tree)."
+  outcome: "Stopped by the user at 494 M of 1 B env steps (941 of 1908 iterations, 2026-12-14 19:21 to 2026-12-15 02:16 UTC, 4 H100 x 4096 worlds). It avoided contact until about 330 M steps (contact share 0.05-0.2 %), then touched objects (12-16 % of steps, first touch within 5 s in about half of the episodes), and from about 430 M touched less (contact 2-4 %) while success began to rise: 1.8 % over the last 10 iterations (v6 at the same steps: 56 %). Below its gate (success 0.20, contact 0.08); v24b to v26 did not run."
 
 - version: v24b
   name: "blind pinch, pregrasp curriculum on the GSO dataset (v24, stage 2)"
@@ -298,7 +298,7 @@
   compare_with: v10
   status: planned
   model: "GSO dataset as v24a"
-  changes: "v10 (pregrasp reverse curriculum 70 % -> 15 % of episodes at 60 % of the run, tilted pre-pinch starts, coupled fingers, relaxed clamp pays the full lift and the success, 2 s shaken hold) from v24a's final weights, 954 iterations = 500 M env steps on 4 GPUs. Gate to v24c: success at least 0.25 and clamp share of lifted steps at least 0.5 at the end (v10: 0.78 / 0.95). Prepared, not started."
+  changes: "v10 (pregrasp reverse curriculum 70 % -> 15 % of episodes at 60 % of the run, tilted pre-pinch starts, coupled fingers, relaxed clamp pays the full lift and the success, 2 s shaken hold) from v24a's final weights, 954 iterations = 500 M env steps on 4 GPUs. Gate to v24c: success at least 0.25 and clamp share of lifted steps at least 0.5 at the end (v10: 0.78 / 0.95). Prepared, not started: the chain stopped with v24a."
   outcome: ""
 
 - version: v24c
@@ -308,7 +308,7 @@
   compare_with: v12
   status: planned
   model: "GSO dataset as v24a"
-  changes: "v12 as launched (pregrasp starts 15 % -> 5 % at 60 % of the run, action noise reset to std 0.37) from v24b's final weights, 954 iterations = 500 M env steps on 4 GPUs; v12's extension to 1 B steps (flat success from about 500 M on) is not repeated. The v24 collector for v25 / v26. Gate to v25: success at least 0.40 and clamp share at least 0.6 at the end (v12 at 500 M: 0.95 / 0.97). Prepared, not started."
+  changes: "v12 as launched (pregrasp starts 15 % -> 5 % at 60 % of the run, action noise reset to std 0.37) from v24b's final weights, 954 iterations = 500 M env steps on 4 GPUs; v12's extension to 1 B steps (flat success from about 500 M on) is not repeated. The v24 collector for v25 / v26. Gate to v25: success at least 0.40 and clamp share at least 0.6 at the end (v12 at 500 M: 0.95 / 0.97). Prepared, not started: the chain stopped with v24a."
   outcome: ""
 
 - version: v25
@@ -318,7 +318,7 @@
   compare_with: v14
   status: planned
   model: "GSO dataset as v24a"
-  changes: "v14 (target encoder + latent matcher, contrastive then confidence, 150 M env steps on 2 GPUs) on touch data of the frozen v24c collector instead of v12, GSO objects and scenes as v24 (50 training, 17 zero-shot probed every 10 iterations). Gate to v26: confidence AUROC target vs distractor at least 0.70 and top-1 among the scene objects at least 1.3x chance at the end (v14: 0.93, 2.7x). Prepared, not started."
+  changes: "v14 (target encoder + latent matcher, contrastive then confidence, 150 M env steps on 2 GPUs) on touch data of the frozen v24c collector instead of v12, GSO objects and scenes as v24 (50 training, 17 zero-shot probed every 10 iterations). Gate to v26: confidence AUROC target vs distractor at least 0.70 and top-1 among the scene objects at least 1.3x chance at the end (v14: 0.93, 2.7x). Prepared, not started: the chain stopped with v24a."
   outcome: ""
 
 - version: v26
@@ -328,7 +328,7 @@
   compare_with: v15
   status: planned
   model: "GSO dataset as v24a"
-  changes: "v15 (v24c's actor reading the frozen v25 z_diff and confidence, target-gated reward, 20 s episodes, 300 M env steps on 2 GPUs) on the GSO objects and scenes as v24 (about 1.4x the search distance of v15's scenes). Prepared, not started."
+  changes: "v15 (v24c's actor reading the frozen v25 z_diff and confidence, target-gated reward, 20 s episodes, 300 M env steps on 2 GPUs) on the GSO objects and scenes as v24 (about 1.4x the search distance of v15's scenes). Prepared, not started: the chain stopped with v24a."
   outcome: ""
 
 - version: v27
