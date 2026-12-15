@@ -1,0 +1,31 @@
+# @package _global_
+# v24d, the corrected v24: v12's FINAL design (preset blind_pinch_lift with v12's launch values) trained from random
+# weights on the GSO dataset, made learnable by a curriculum instead of ancestor runs (v6 -> v8 -> v9 -> v10 -> v12).
+# v12's hand biases are all in (blind_pinch_lift): the four fingers move as one jaw (coupling claw), the pre-pinch
+# hand posture and the tilted wrist on half of the starts, the relaxed clamp (thumb opposing a fingertip >= 100 deg)
+# pays the full lift and the success, carries without it pay 0.15 for at most 1 s and end the episode after 2 s, the
+# thumb ladder, the 2 s shaken hold, the pad force penalty. Differences from v12 (each a config value):
+#  - from random weights: init_from null (v12: v10's weights), action noise std 0.37 from the start;
+#  - pregrasp starts 70 % -> 5 % over the first 60 % of the run (v10 70 % -> 15 %, then v12 15 % -> 5 %, both at 60 %
+#    of 500 M steps): the policy learns to close, clamp, lift and hold before it has to search;
+#  - pad force penalty above 16 N per pad (v12: 30 N): 0.8 x the vendor's 20 N maximum active fingertip force;
+#  - hand servo torques capped at 0.8 x the LOWER of the repo table and the vendor URDF effort per joint
+#    (hand_force_cap 0.8 from gso67 and finger_torque_cap 0.8);
+#  - the start fix from gso67 (lattice to 0.5 m, start.skip_tall): v24a started 0.7 % of its episodes with the hand
+#    inside a tall object (coffee maker), which paid lift without any touch;
+#  - 1908 iterations = 1 B env steps on 4 GPUs x 4096 worlds (v10 500 M + v12's first 500 M).
+defaults:
+  - blind_pinch_lift            # v10 / v12 env, reward, blind policy and network sizes
+  - /object_set: gso67
+  - _self_
+name: blind_pinch_lift_gso_scratch
+version: v24d
+description: v24d blind pinch (v12's final design) from random weights on the GSO dataset - pregrasp curriculum 70 % -> 5 %, 16 N pad penalty, lower torque table x 0.8.
+init_from: null
+policy: {init_log_std: -1.0, reset_log_std: null}
+env:
+  finger_torque_cap: 0.8
+  start: {pregrasp: {p_start: 0.7, p_end: 0.05, anneal: 0.6}}
+  collect: {pad_force_limit: 16.0}
+train: {stages: {collector: {iters: 1908}}}   # 1908 x 4 GPUs x 4096 worlds x 32 steps = 1 B env steps
+ckpt_every: 96

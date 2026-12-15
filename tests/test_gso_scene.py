@@ -135,3 +135,25 @@ def test_gso_env_spawns_steps_and_randomises_in_material_ranges():
     fr = fr[:, r.obj_geom]
     assert ((fr >= r.fr_lo - 1e-5) & (fr <= r.fr_hi + 1e-5)).all()
     e.sim.pool.shutdown()
+
+
+def test_gso_random_starts_begin_clear_of_every_object():
+    """v24a's fault: with random starts and the 0.33 m lattice top, 28 % of GSO scenes held an object too tall to start
+    above, and some resets put the fingers up to 63 mm inside it. With gso67's settings (lattice to 0.5 m,
+    `start.skip_tall`) the bank keeps only scenes the hand can start above, and no reset begins with a hand-object
+    contact (heavy: run on the server)."""
+    import torch
+
+    from tacfind.envs.bin_env import BinEnv
+    c = OmegaConf.create(OmegaConf.to_container(OmegaConf.load(REPO / "configs" / "env" / "bin.yaml")))
+    c.merge_with(OmegaConf.load(REPO / "configs" / "object_set" / "gso67.yaml"))
+    c.objects.gso_dir = env_cfg("gso67").objects.gso_dir
+    c.sim, c.bank_size, c.contact, c.start.random, c.start.tilt_prob = "cpu", 32, "stiff", True, 0.5
+    e = BinEnv(c, 16, history=30, device="cpu", seed=0)
+    assert (e.bank_top + e._start_room() <= float(e.start_axes[2][-1]) + 1e-6).all()
+    for _ in range(4):
+        e.reset_worlds(torch.ones(e.n, dtype=torch.bool))
+        g = e.sim.contacts()["geom"]  # (K, 2) geom ids of every contact in every world
+        hand, obj = e.hand_geom[g], e.obj_geom[g]
+        assert not ((hand[:, 0] & obj[:, 1]) | (hand[:, 1] & obj[:, 0])).any()
+    e.sim.pool.shutdown()

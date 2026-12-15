@@ -503,6 +503,11 @@ class BinEnv:
         p = torch.cat([center + (u[:, :2] - 0.5) * size, (low + u[:, 2] * (high - low))[:, None]], 1)
         return lattice_q(self.start_axes, self.start_q, p, None if tilted is None else tilted.long())
 
+    def _start_room(self) -> float:
+        """Height a random start needs between the tallest object's top and the tcp: `start.clearance` plus the tcp's
+        height above the hand's lowest point (the larger of the straight and the tilted wrist), m."""
+        return self.cfg.start.clearance + max(self.hand_below_tcp, getattr(self, "below_tilt", 0.0))
+
     def _below_tcp(self, arm_q, hand_q) -> float:
         """Height of the tcp above the hand's lowest point (collision bounding spheres) at these joints, m."""
         m, d = self.mjm, mujoco.MjData(self.mjm)
@@ -578,6 +583,8 @@ class BinEnv:
             ok &= self.slot_valid.sum(1) >= getattr(cfg.objects, "min_objects", 1)  # e.g. 2: something to tell apart
             self.sim.forward()
             top = (self._extent_z(largest=True) * self.slot_valid).amax(1)  # tallest object top above the table
+            if cfg.start.random and getattr(cfg.start, "skip_tall", False):  # a random start fits above every object
+                ok &= top + self._start_room() <= float(self.start_axes[2][-1])
             poses.append(pose[ok]), actives.append(self.active[ok]), valids.append(self.slot_valid[ok])
             tops.append(top[ok]), sets.append(self.world_set[ok])
             if torch.bincount(torch.cat(sets), minlength=n_sets).min() * n_sets >= size:

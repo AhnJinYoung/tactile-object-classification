@@ -296,19 +296,39 @@
   date: 2026-12-15
   run: "*_v24b_blind_pinch_lift_gso"
   compare_with: v10
-  status: planned
+  status: withdrawn
   model: "GSO dataset as v24a"
-  changes: "v10 (pregrasp reverse curriculum 70 % -> 15 % of episodes at 60 % of the run, tilted pre-pinch starts, coupled fingers, relaxed clamp pays the full lift and the success, 2 s shaken hold) from v24a's final weights, 954 iterations = 500 M env steps on 4 GPUs. Gate to v24c: success at least 0.25 and clamp share of lifted steps at least 0.5 at the end (v10: 0.78 / 0.95). Prepared, not started: the chain stopped with v24a."
-  outcome: ""
+  changes: "v10's stage of the v6 -> v10 -> v12 chain from v24a's weights. Withdrawn, superseded by v24d (v12's final design from random weights in one stage)."
+  outcome: "Never started."
 
 - version: v24c
   name: "blind pinch, continued on the GSO dataset (v24, stage 3)"
   date: 2026-12-15
   run: "*_v24c_blind_pinch_lift_gso_b"
   compare_with: v12
-  status: planned
+  status: withdrawn
   model: "GSO dataset as v24a"
-  changes: "v12 as launched (pregrasp starts 15 % -> 5 % at 60 % of the run, action noise reset to std 0.37) from v24b's final weights, 954 iterations = 500 M env steps on 4 GPUs; v12's extension to 1 B steps (flat success from about 500 M on) is not repeated. The v24 collector for v25 / v26. Gate to v25: success at least 0.40 and clamp share at least 0.6 at the end (v12 at 500 M: 0.95 / 0.97). Prepared, not started: the chain stopped with v24a."
+  changes: "v12's stage of the chain from v24b's weights. Withdrawn, superseded by v24d."
+  outcome: "Never started."
+
+- version: v24d
+  name: "blind pinch from scratch on the GSO dataset (corrected v24)"
+  date: 2026-12-15
+  run: "*_v24d_blind_pinch_lift_gso_scratch"
+  compare_with: v12
+  status: planned
+  model: "GSO dataset as v24a, with the start fix: the IK lattice reaches 0.5 m (was 0.33 m) and scenes with an object too tall to start above are dropped from the bank (start.skip_tall; 2 % of scenes). Hand torques capped at 0.8 x the lower of the repo table and the vendor URDF effort (hand_force_cap and finger_torque_cap both 0.8)"
+  changes: "v12's final design (relaxed clamp, q_low 0.15, carry budget 1 s, wedge timeout 2 s, thumb ladder, 2 s shaken hold, coupled fingers, tilted pre-pinch starts) trained from random weights in one stage (preset blind_pinch_lift_gso_scratch), action noise std 0.37 (log std -1.0). Pregrasp reverse curriculum: 70 % of episodes start at a pregrasp state, annealed linearly to 5 % at 60 % of the run. Over-force penalty above 16 N per pad (the 20 N fingertip maximum x 0.8). 1908 iterations = 1 B env steps on 4 GPUs x 4096 worlds. Gates: half-way (advisory) success 0.10 and clamp share 0.50; end success 0.40 and clamp share 0.60. First queue item, started together with v24e on half of the idle GPUs each. Prepared, not started."
+  outcome: ""
+
+- version: v24e
+  name: "blind pinch from scratch on the GSO dataset, actor without o_t"
+  date: 2026-12-15
+  run: "*_v24e_blind_pinch_lift_gso_scratch_noobs"
+  compare_with: v24d
+  status: planned
+  model: "GSO dataset as v24d"
+  changes: "v24d with policy.actor_obs false (preset blind_pinch_lift_gso_scratch_noobs): the actor reads only the touch code z_touch (the touch encoder's mean-pooled code of the last 30 steps, current step included), the critic keeps o_t. Asks whether the current observation is needed by the actor. Same budget and gates as v24d; runs beside it (2 + 2 GPUs with four idle, 1 + 1 with two, before v24d on one GPU). Prepared, not started."
   outcome: ""
 
 - version: v25
@@ -318,7 +338,7 @@
   compare_with: v14
   status: planned
   model: "GSO dataset as v24a"
-  changes: "v14 (target encoder + latent matcher, contrastive then confidence, 150 M env steps on 2 GPUs) on touch data of the frozen v24c collector instead of v12, GSO objects and scenes as v24 (50 training, 17 zero-shot probed every 10 iterations). Gate to v26: confidence AUROC target vs distractor at least 0.70 and top-1 among the scene objects at least 1.3x chance at the end (v14: 0.93, 2.7x). Prepared, not started: the chain stopped with v24a."
+  changes: "v14 (target encoder + latent matcher, contrastive then confidence, 150 M env steps on 2 GPUs) on touch data of the frozen v24d collector instead of v12 (or v24e with the runner's --downstream v24e), GSO objects and scenes as v24 (50 training, 17 zero-shot probed every 10 iterations). Gate to v26: confidence AUROC target vs distractor at least 0.70 and top-1 among the scene objects at least 1.3x chance at the end (v14: 0.93, 2.7x). Prepared, not started: queued after v24d / v24e."
   outcome: ""
 
 - version: v26
@@ -328,7 +348,7 @@
   compare_with: v15
   status: planned
   model: "GSO dataset as v24a"
-  changes: "v15 (v24c's actor reading the frozen v25 z_diff and confidence, target-gated reward, 20 s episodes, 300 M env steps on 2 GPUs) on the GSO objects and scenes as v24 (about 1.4x the search distance of v15's scenes). Prepared, not started: the chain stopped with v24a."
+  changes: "v15 (v24d's actor reading the frozen v25 z_diff and confidence, target-gated reward, 20 s episodes, 300 M env steps on 2 GPUs) on the GSO objects and scenes as v24 (about 1.4x the search distance of v15's scenes). Prepared, not started: queued after v24d / v24e."
   outcome: ""
 
 - version: v27
@@ -338,7 +358,7 @@
   compare_with: v25
   status: planned
   model: "GSO dataset as v24a, plus per-part contact stiffness drawn per episode (configs/objects/k5.yaml: estimated fingertip stiffness at 5 N, 30 % of objects swapped to a rigidity from the whole scale) and hand servo torques capped at 0.7 x the vendor URDF effort"
-  changes: "v25 with softness (branch exp/softness-points, preset perception_soft_gso). The target cloud gets a fourth per-point channel, the part's rigidity (zero-initialised input weights, so it starts shape-only); joint torque (hand_tau, with the force-sensor noise) is appended to the observation with zero weights in the frozen v24c actor; the matcher reads its own touch encoder, copied from v24c's and trained here; a linear probe of the touched part's rigidity is logged as a curve. Same stages, steps and GPUs as v25. Needs v24c. Prepared, not started."
+  changes: "v25 with softness (branch exp/softness-points, preset perception_soft_gso). The target cloud gets a fourth per-point channel, the part's rigidity (zero-initialised input weights, so it starts shape-only); joint torque (hand_tau, with the force-sensor noise) is appended to the observation with zero weights in the frozen v24d actor; the matcher reads its own touch encoder, copied from v24d's and trained here; a linear probe of the touched part's rigidity is logged as a curve. Same stages, steps and GPUs as v25. Needs v24d. Prepared, not started."
   outcome: ""
 
 - version: v28
@@ -348,5 +368,5 @@
   compare_with: v26
   status: planned
   model: "GSO dataset with softness as v27"
-  changes: "v26 on v27's frozen perception (branch exp/softness-points, preset find_soft_gso): v24c's actor also reads v27's z_diff and confidence (zero-initialised columns), target-gated reward, 20 s episodes, softness and the 0.7 torque cap as v27. Needs v27. Prepared, not started."
+  changes: "v26 on v27's frozen perception (branch exp/softness-points, preset find_soft_gso): v24d's actor also reads v27's z_diff and confidence (zero-initialised columns), target-gated reward, 20 s episodes, softness and the 0.7 torque cap as v27. Needs v27. Prepared, not started."
   outcome: ""

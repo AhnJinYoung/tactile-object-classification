@@ -1,0 +1,11 @@
+# @package _global_
+# v24e: v24d with the actor reading no o_t (policy.actor_obs false): the actor acts from the touch code z_touch
+# alone, the critic still reads o_t. Everything else identical, so v24d and v24e run side by side (2 + 2 GPUs) and
+# compare at equal env steps: success, clamp share of lifted steps, lift per object, pinch / thumb-touch shares.
+defaults:
+  - blind_pinch_lift_gso_scratch
+  - _self_
+name: blind_pinch_lift_gso_scratch_noobs
+version: v24e
+description: v24e = v24d without o_t in the actor (touch code only; the critic keeps o_t).
+policy: {actor_obs: false}

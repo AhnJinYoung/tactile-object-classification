@@ -18,81 +18,54 @@ _Updated after every change or finished experiment. Last update: 2026-12-15._
 
 ### Previous work done
 
-- **What:** the night of 2026-12-14/15 and its visual report (Reports tab, v24a).
-  - Scenes for the 67 GSO objects: shelf packing (`objects.packing: shelf`, 3 cm gaps, quarter-turn yaw +-15 deg, at
-    least two objects) in a reachable zone of 0.40 x 1.05 m at (-0.55, 0.025) m found by `tacfind.diagnostics.reach_map`.
-  - Hand force cap `hand_force_cap: 0.8`: every hand actuator at most 0.8 x the repo's table of real torque limits.
-  - The chain v24a -> v24b -> v24c -> v25 -> v26 started; the user stopped it during v24a at 494 M of 1 B steps.
-  - Softness checks (diagnostics only, nothing trained): rigidity decodability, a one-finger press, the contact
-    stiffness calibration and the new rigidity scale.
-  - Failure cases of v24a: all 39 training videos watched and sorted by type; three diagnosis videos on the page
-    (timeline, one chapter per type, v24a against v6), built with CPU ffmpeg from the recorded clips (no simulation).
-- **Why:** the user asked for v24 from scratch on the GSO objects with organised scenes and a sim-to-real force limit,
-  then to see the night's results and the failure cases in video.
-- **Results** (measured):
-  - Scenes (20,000 per set): GSO training scenes hold 4.55 objects on average instead of 2.28, none with a single
-    object; laptop, keyboard and coffee maker placed in 98-100 % of scenes (old 26-31 %).
-  - v24a stopped at 493.9 M steps (iteration 941 of 1908, 4 H100 x 4096 worlds, 7 h). Mean of the last 10 logs:
-    success 1.8 %, time in contact 2.7 % (v6 at the same steps: 55.6 % / 16.8 %). Contact share 0.05-0.2 % from about
-    9 M to 330 M steps, 12-16 % from 330 M, 2-4 % from about 430 M while success began to rise.
-  - The reward of v24a equals v6's (new point, new object, carried lift; over-force weight 0, sense 0 in both): nothing
-    punishes contact. The settings that differ: GSO objects, shelf packing, zone, `hand_force_cap` 0.8, `njmax` 2048,
-    explorer lattice, material randomisation.
-  - When v24a touched before 330 M, 54-57 % of hand-object contacts were deeper than 5 mm and 81-84 % of pad readings
-    above 30 N (v6 over the same steps: under 0.3 % and 27-41 %).
-  - Failure types in the 39 clips (world 0 only, a small sample): before 320 M, 15 stay high, 10 leave the table
-    (1 random start); after 320 M, 5 touch without closing (headset, square dish, woven basket), 4 come close without a
-    touch, 3 leave the table, 1 near miss (the headset rises on the fingers, no grasp). No clip shows a closed grasp.
-  - Softness: rigidity class (5 classes, unseen objects) decoded from touch at 0.40 balanced accuracy with the scripted
-    explorer, joint angles and torque 0.27 (chance 0.20); with the v12 policy 0.25-0.26. Fingertip readings above 16 N:
-    31 % with the 0.7 x URDF torque cap (new objects), 27 % without a cap (old objects).
-  - Tests: `tests/test_report.py` and `tests/test_story.py` 60 passed; `node --test tests/js/*.test.js` 64 passed.
-- **Not done:** no new simulation or GPU work (the user's rule for this report); the finger-press numbers come from
-  the diagnostic run's log in the session, not from a saved file.
+- **What:** why v24a's contacts were violent and why it stayed away from the objects; the corrected v24 (v24d) and
+  its no-o_t twin (v24e) prepared; the queue runner for the GPUs. CPU only (server CPU, no GPU, no training).
+- **Why:** v24a (v6's reward on the GSO set) logged 54-57 % of hand-object contacts deeper than 5 mm and 81-84 % of
+  pad readings above 30 N, and avoided contact for 330 M steps. The user asked for the cause, for v12's final design
+  from random weights, and for a test of the actor without o_t.
+- **Results** (measured, `tacfind.diagnostics.deep_contact`, 24-48 CPU worlds):
+  - Cause: **the hand started inside tall objects.** Random starts put the tcp at most at the lattice top, 0.33 m;
+    28 % of GSO scenes hold an object too tall to start above (coffee maker 0.36 m; YCB at most 0.13 m, 0 %).
+    Resets alone (no action, 1,920 resets): 548 hand-object contacts, 75 % deeper than 5 mm, up to 63 mm, median
+    force 1.9 kN, in 0.7 % of resets (coffee maker 305 of the deep ones, pitcher 55); YCB 0 contacts. Three-view
+    frames show the fingers inside the coffee maker's lid.
+  - Not the cause: CPU MuJoCo with random actions (300 steps) or the scripted explorer gives no contact deeper than
+    5 mm on GSO (max 1.6 mm, 25,000 contacts); MuJoCo Warp on the CPU with the explorer the same (max 0.8 mm, no
+    overflow, 37,838 contacts). v24a's own logs: 0 overflowing and 0 bad worlds.
+  - Why it stayed away (inference from v24a's logs, not tested): while it avoided contact (330 iterations) it still
+    logged success 0.17 % and lift 0.0014 per step with pad contact 0.1 %: objects stuck on a hand that started inside
+    them paid the carried lift when the hand rose. Rising high paid; touching paid little (novelty 0.03 per point).
+    v12's carry limits (clamp, carries without it 0.15 for 1 s, ended after 2 s) cut that payment.
+  - Fix (gso67 only, YCB bit-identical: fingerprint test passes): lattice to 0.5 m and `start.skip_tall` (the bank
+    drops scenes the hand cannot start above; about 2 %). After it: 0 hand-object contacts in 2,880 resets.
+  - Pregrasp starts of v24d (`tacfind.diagnostics.pregrasp_check`, 288 starts, 1 s hold): 42 % have the thumb pad
+    and another pad on the aimed object with no deep contact and the object still (v12's YCB setting: 28 %); no start
+    deeper than 5 mm after the hold; object pushed more than 2 cm in 1 %.
+  - Force at 16 N per pad (two-pad pinch, static, nominal friction): only the coffee maker (2.3 kg) needs more
+    (22.6 N); with the shake also the pitcher, laptop, an Ortho, the file sorter and the puzzle. So 16 N is a penalty
+    (`collect.pad_force_limit`), not a clip.
+  - `policy.actor_obs` (default true, outputs unchanged): false removes o_t from the actor only. Tests: the actor
+    ignores o_t and the critic reads it; a widened blind no-o_t checkpoint acts as the blind one.
+  - Tests (server CPU): gso scene (YCB fingerprint and the new start test), pregrasp, env, collect, networks,
+    actor_obs: 85 passed. Runner dry runs (4 GPUs, 1 GPU, failed gate, `--downstream v24e`) behave as intended.
+- **Not done:** no GPU work and no training (the user's rule). Warp's collision on the GPU was checked only through
+  Warp's CPU device.
 
 ### Ongoing
 
-- **What:** nothing runs. Three decisions wait for the user (also listed on the page):
-  1. resume v24a from its last weights, or first change how hard touches are handled;
-  2. which torque table is the real maximum (repo table or vendor URDF), and whether to cap the fingertip force at
-     16 N;
-  3. softness with touch as the main cue and a press-and-hold collection behaviour.
-- **Why:** v24a learned far more slowly than v6 and the chain's gate (success 0.20) was out of reach.
-- **Predictions (not results):** a scripted touch on the new scenes will show where the deep contacts come from
-  (packed neighbours or thin and soft parts); with that fixed, v24a should touch early as v6 did.
-
-- **What:** three runs prepared and tested, **not started**: they wait for the user's choice and approval.
-  - **v21 `find_physics`**: v18 trained under realistic object physics (`configs/physics/realistic.yaml`, also
-    `+physics=realistic` on any run): exact inertia; the four masses corrected (`env.objects.mass_fix`; estimates
-    from scan volume x material density, to be replaced by weighed values); friction x0.5-1.2 (was 0.8-1.2); mass
-    x0.7-2.0 (was 0.85-1.15); centre of mass moved along the object's longest axis by a uniform -25 % to +25 % of its
-    length at every reset (new range form of `com_axis_shift`), plus the usual +-4 mm.
-  - **v22 `find_dwell`**: v20 with two memory fixes (`policy.memory.clean_map`, `policy.memory.dwell`; nominal
-    physics). Clean map: the grid records contacts and confidences only while nothing is carried; when a carry ends,
-    its highest confidence and the "rejected" mark go to the cell where its pinch began. Dwell bonus instead of the
-    new-cell bonus: 0.01 per step while a pad touches an object in a cell that is not rejected and has been touched
-    for less than 1.5 s, never while carrying, never once the target was held; at most 1.0 per episode (5 s of such
-    contact), against +10 for success and -5 for a wrong pick. A cell stands in for "an object" because the robot
-    only knows its own contacts and the grid. New metric for every find run: `rollout/target_contact_before_lift_s`
-    (seconds of pad contact on the target before its first lift).
-  - **v23 `find_dwell_physics`**: both changes.
-  Start weights for all three as v18 / v20: v12's actor and touch encoder with v14's perception, new input columns
-  zero, so step 0 acts as v12. Budget unchanged: 1145 iterations x 4096 worlds x 2 GPUs = 300 M env steps each. The
-  frozen perception (touch encoder v12, matcher v14) was trained under the legacy physics; the stress test showed
-  its confidence unchanged under exact physics. The default config is unchanged, so every earlier run reproduces
-  (tested). Tests (server CPU): all new unit tests pass (defaults identical, range shift, mass fix, clean map on
-  hand-made carries, dwell window and bound, contact-before-lift metric), and the existing env, physics-gap,
-  collect, object, memory-trace and find-training suites; the 5 failures of `tests/test_report.py` were there before
-  this change. A CPU smoke of each run from the real v14 checkpoint (8 worlds, 4 iterations) logged the task metrics,
-  `reward/mem_dwell` and the new metric, and wrote the three-view video; in v22's video the inset keeps its contact
-  cells where an object was picked up while the hand carries it away (no trail). Smoke outputs deleted.
-- **Why:** v21 asks whether training under the conditions that hurt v15 / v18 makes the policy robust to them, at
-  what cost in the nominal evaluation. v22 asks whether paying the hand to stay on an object until the matcher has
-  had its 1.5 s turns v20's "touched, never lifted" episodes into successes. v23 asks whether the two add up.
-- **Predictions (not results):** v22 success 3-5 points above v20 (0.68 / 0.60 -> about 0.71-0.73 / 0.63-0.65),
-  with fewer class B episodes and precision unchanged; v21 near v18 in the nominal evaluation (0.68 / 0.61, within
-  about 2 points) but losing less under friction x0.5, mass x2 and a 30 % centre-of-mass shift; v23 about v22's
-  success with v21's robustness. Each run about 5 h on 2 H100, as v18 / v20.
+- **What:** nothing runs. Queue prepared, **not started**, waiting for the user's go and free GPUs:
+  [v24e + v24d side by side] -> v25 -> v26 -> evaluation as v15, by the server runner (`chain_v24.py`, outside the
+  repo).
+  - **v24d** `+experiment=blind_pinch_lift_gso_scratch`: v12's final design from random weights on gso67, pregrasp
+    starts 70 % -> 5 % over 60 % of the run, 16 N pad penalty, torques 0.8 x the lower table, 1 B env steps.
+  - **v24e** `+experiment=blind_pinch_lift_gso_scratch_noobs`: v24d with the actor reading only z_touch.
+  - Gates: half-way (advisory) success 0.10 and clamp share 0.50; end success 0.40 and clamp share 0.60. v25 / v26
+    follow v24d (`--downstream v24e` to follow the twin) only if it passed.
+- **Why:** v24a's start fault is fixed, and v12's carry rules end the no-touch payment; the reverse curriculum
+  replaces the v6 -> v8 -> v9 -> v10 chain.
+- **Predictions (not results):** first pregrasp successes within 50-100 M steps (v10: about 40 M from v9's
+  weights); v24d success 0.4-0.7 at 1 B steps; v24e lower early (o_t carries the joint targets the actor acts on)
+  and within 0.1 of v24d by the end. About 28 h for the pair on 2 + 2 GPUs, v25 about 5 h and v26 about 10 h on 2.
 
 ### Future works
 
@@ -109,14 +82,16 @@ _Updated after every change or finished experiment. Last update: 2026-12-15._
 | Catalogue variant | v18 with candidates = the whole object library instead of the scene's objects | a decision |
 | Physics speed-up | Sweep-and-prune broadphase, larger timestep | a decision |
 | GSO speed at 2048-8192 worlds | Rerun the bench sweep (`tacfind.train.bench`, YCB and GSO on the same idle GPU) | an idle GPU |
-| Deep-contact check | Scripted touches on the new GSO scenes (CPU MuJoCo) to find where contacts deeper than 5 mm and pad readings above 30 N come from | a decision |
-| Resume or restart v24a | From its last weights (494 M), or after the contact fix | decision 1 |
+| Queue 1: v24e + v24d | Side by side on half of the idle GPUs each (on one GPU v24e first); advisory comparison at equal steps | the user's go, free GPUs |
+| Queue 2: v25 | Perception on v24d (or v24e) | v24d's end gate |
+| Queue 3: v26 + evaluation | Find on v25, evaluated as v15 | v25's end gate |
+| Tilted IK at height | The tilted-wrist lattice misses by up to 0.31 m in 2-8 % of cells above 0.36 m (1 % at 0.33 m before); no reset touched an object | a decision |
 | v26 horizon | 30 s episodes if v26 times out often in the larger zone | v26's first results |
 | Like-for-like zone | v24-v26 on the old 0.45 x 0.60 m zone with shelf packing, to separate the zone's effect | a decision |
 | Squeeze test of the softness map | Press a pad into soft and rigid objects and compare the indentation with the material values | a decision |
 | Verify GSO masses | Weigh or look up the masses estimated from material x volume (15 objects) | access to the objects |
 | GSO dataset review | Decide on the 67 objects that need attention (51 too long for the hand, loose-piece scans, packs, mislabelled scans, look-alike pairs); the page now groups them under four headings | the user's review |
-| Softness per point (v27 / v28) | Prepared on `exp/softness-points`: `+experiment=perception_soft_gso`, then `find_soft_gso` (softness on, rigidity channel on the target cloud, joint torque in the touch, 0.7 x URDF torque cap). Rigidity decoded from 1.5 s touch windows of the explorer: tactile 0.40, proprioception 0.27, chance 0.20 (5 classes, unseen objects) | v24c, the user's go |
+| Softness per point (v27 / v28) | Prepared on `exp/softness-points`: `+experiment=perception_soft_gso`, then `find_soft_gso` (softness on, rigidity channel on the target cloud, joint torque in the touch, 0.7 x URDF torque cap). Rigidity decoded from 1.5 s touch windows of the explorer: tactile 0.40, proprioception 0.27, chance 0.20 (5 classes, unseen objects) | v24d, the user's go |
 
 ## Runs
 
@@ -127,6 +102,8 @@ page's Reports tab.
 <!-- runs:begin (generated from docs/report/runs.yaml) -->
 | Version | Name | Date | Reward | Physics | Env steps | Status | Outcome |
 |---|---|---|---|---|---|---|---|
+| v24c | blind pinch, continued on the GSO dataset (v24, stage 3) | 2026-12-15 |  |  | n/a | withdrawn | Never started. |
+| v24b | blind pinch, pregrasp curriculum on the GSO dataset (v24, stage 2) | 2026-12-15 |  |  | n/a | withdrawn | Never started. |
 | v24a | blind touch + lift on the GSO dataset (v24, stage 1) | 2026-12-14 | new_point, new_object, lift | contacts stiff; arm force limit 40.0 N; staggered starts yes | 493.9 M | stopped | Stopped by the user at 494 M of 1 B env steps (941 of 1908 iterations, 2026-12-14 19:21 to 2026-12-15 02:16 UTC, 4 H100 x 4096 worlds). It avoided contact until about 330 M steps (contact share 0.05-0.2 %), then touched objects (12-16 % of steps, first touch within 5 s in about half of the episodes), and from about 430 M touched less (contact 2-4 %) while success began to rise: 1.8 % over the last 10 iterations (v6 at the same steps: 56 %). Below its gate (success 0.20, contact 0.08); v24b to v26 did not run. |
 | v20 | find, memory + scene set | 2026-12-07 | new_point, new_object, lift, overforce, target_success, wrong_pick, carry_distractor | contacts stiff; arm force limit 40.0 N; staggered starts yes | 300.2 M | done | Finished 300 M env steps (2 H100). Evaluation as v15 (4,096 + 4,096 episodes per split, mean action): success 0.68 (v18 0.68), pick precision 0.92 (0.93), correct rejection 0.81 (0.83), F1 0.72 (0.74). Zero-shot: success 0.60 (0.61), pick precision 0.83 (0.83), correct rejection 0.76 (0.75), F1 0.66 (0.66). No difference from v18 beyond the noise (success -0.003 [-0.023, +0.018] / -0.007 [-0.028, +0.014]); as in v19 the memory turns never-reached episodes (581 -> 496 / 473 -> 370) into touched-not-lifted ones (297 -> 341 / 347 -> 469). |
 | v19 | find, spatial memory | 2026-12-06 | new_point, new_object, lift, overforce, target_success, wrong_pick, carry_distractor | contacts stiff; arm force limit 40.0 N; staggered starts yes | 300.2 M | done | Finished 300 M env steps (2 H100). Evaluation as v15 (4,096 + 4,096 episodes per split, mean action): success 0.65 (v15 0.67), pick precision 0.87 (0.88), correct rejection 0.68 (0.72), F1 0.66 (0.69). Zero-shot: success 0.55 (0.54), pick precision 0.75 (0.77), correct rejection 0.66 (0.67), F1 0.59 (0.58). The memory brings the hand to the target more often (never reached 506 -> 465 / 424 -> 338) but those episodes end touched and not lifted; ablating the memory at evaluation costs at most 0.02-0.03 success. 56 % of its contact cells are painted during carries. |
@@ -151,8 +128,8 @@ page's Reports tab.
 | v27 | perception with softness on the GSO dataset | 2026-12-15 |  |  | n/a | planned |  |
 | v26 | find on the GSO dataset | 2026-12-15 |  |  | n/a | planned |  |
 | v25 | perception on the GSO dataset | 2026-12-15 |  |  | n/a | planned |  |
-| v24c | blind pinch, continued on the GSO dataset (v24, stage 3) | 2026-12-15 |  |  | n/a | planned |  |
-| v24b | blind pinch, pregrasp curriculum on the GSO dataset (v24, stage 2) | 2026-12-15 |  |  | n/a | planned |  |
+| v24e | blind pinch from scratch on the GSO dataset, actor without o_t | 2026-12-15 |  |  | n/a | planned |  |
+| v24d | blind pinch from scratch on the GSO dataset (corrected v24) | 2026-12-15 |  |  | n/a | planned |  |
 | v23 | find, dwell + realistic physics | 2026-12-08 |  |  | n/a | planned |  |
 | v22 | find, dwell + clean map | 2026-12-08 |  |  | n/a | planned |  |
 | v21 | find, realistic physics | 2026-12-08 |  |  | n/a | planned |  |

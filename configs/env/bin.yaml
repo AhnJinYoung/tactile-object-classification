@@ -38,6 +38,9 @@ start:                         # hand start pose per episode, drawn per world at
                                # is taller, up to the lattice top), home orientation (IK lattice)
   clearance: 0.03              # m between the hand's lowest point (bounding spheres, conservative) and that object
   tilt_prob: 0.0               # share of random starts with the wrist tilted as the pinch needs (explorer.grasp_tilt)
+  skip_tall: false             # true: the settled-scene bank drops scenes whose tallest object is too high for a random
+                               # start above it (top + clearance + hand below the tcp > lattice top): else the hand
+                               # starts inside that object (GSO: 28 % of scenes with the 0.33 m lattice top)
   pregrasp:                    # reverse curriculum (envs/pregrasp.py): start some episodes around an object
     enabled: false
     steps: 200                 # explorer steps (all worlds, every cycle a tilted pinch) that collect the states
