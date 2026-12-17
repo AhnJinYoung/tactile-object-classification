@@ -10,3 +10,6 @@ name: find_perception_gso
 version: v26
 description: v26 target finding (v15) on the GSO dataset - v24 actor reading the frozen v25 z_diff and confidence.
 init_from: runs/V25_RUN/ckpt/last.pt   # placeholder (fails to load): v25's run directory once it exists
+env:                          # v24d's hand limits, so the frozen / starting actor acts in the physics it learned in
+  finger_torque_cap: 0.8
+  collect: {pad_force_limit: 16.0}

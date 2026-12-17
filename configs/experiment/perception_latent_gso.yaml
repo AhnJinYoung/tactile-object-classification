@@ -11,3 +11,6 @@ name: perception_latent_gso
 version: v25
 description: v25 stage 1 perception (v14) on the GSO dataset - matcher on touch data of the frozen v24 collector.
 init_from: runs/V24D_RUN/ckpt/last.pt   # placeholder (fails to load): the runner passes the collector's run
+env:                          # v24d's hand limits, so the frozen / starting actor acts in the physics it learned in
+  finger_torque_cap: 0.8
+  collect: {pad_force_limit: 16.0}
