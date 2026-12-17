@@ -1,0 +1,24 @@
+# @package _global_
+# v32, the base-scale control of v29: v12's final design (preset blind_pinch_lift with v12's launch values) from
+# random weights on the YCB objects of the user's new train / zero-shot split (tacfind/envs/ycb.py), with v24d's
+# learnability recipe (blind_pinch_lift_gso_scratch.yaml): init_from null, action noise std 0.37 from the start,
+# pregrasp starts 70 % -> 5 % over the first 60 % of the run, 1908 iterations = 1 B env steps on 4 GPUs x 4096 worlds.
+# Differs from v12 (besides the recipe) by the user's sim-to-real rule, hand press power < 80 % of the real maximum:
+# pad force penalty above 16 N (v12: 30 N), hand torques capped at 0.8 x the repo table (hand_force_cap; v12: none)
+# and 0.8 x the vendor URDF effort (finger_torque_cap; v12: none). YCB zone and lattice (the bin defaults).
+defaults:
+  - blind_pinch_lift            # v10 / v12 env, reward, blind policy and network sizes
+  - _self_
+name: blind_pinch_lift_ycb_scratch
+version: v32
+description: v32 blind pinch (v12's final design) from random weights on YCB with the new split - v24d's recipe, 16 N pad penalty, hand torques x 0.8; base scale (control of v29).
+init_from: null
+policy: {init_log_std: -1.0, reset_log_std: null}
+env:
+  hand_force_cap: 0.8
+  finger_torque_cap: 0.8
+  start: {pregrasp: {p_start: 0.7, p_end: 0.05, anneal: 0.6}}
+  collect: {pad_force_limit: 16.0}
+  render: {field: {enabled: false}}   # v12's launch value (already the preset's)
+train: {stages: {collector: {iters: 1908}}}   # 1908 x 4 GPUs x 4096 worlds x 32 steps = 1 B env steps
+ckpt_every: 96

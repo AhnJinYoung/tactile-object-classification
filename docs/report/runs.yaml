@@ -370,3 +370,63 @@
   model: "GSO dataset with softness as v27"
   changes: "v26 on v27's frozen perception (branch exp/softness-points, preset find_soft_gso): v24d's actor also reads v27's z_diff and confidence (zero-initialised columns), target-gated reward, 20 s episodes, softness and the 0.7 torque cap as v27. Needs v27. Prepared, not started."
   outcome: ""
+
+- version: v29
+  name: "blind pinch from scratch on YCB, large networks"
+  date: 2026-12-16
+  run: "*_v29_blind_pinch_lift_ycb_scratch_large"
+  compare_with: v32
+  status: planned
+  model: "YCB objects with the user's new train / zero-shot split (tacfind/envs/ycb.py), YCB zone and scenes as v12. Hand torques capped at 0.8 x the repo table and 0.8 x the vendor URDF effort (hand_force_cap, finger_torque_cap; v12: no cap)"
+  changes: "v32 with every network at the large scale (configs/scale/large.yaml: width 256, depth 3, 16 attention groups, relation width 32, policy MLPs 512-512-256): 5.25 M parameters (touch encoder 1.17 M, actor 0.63 M, critic 0.67 M; v32 1.14 M). Preset blind_pinch_lift_ycb_scratch_large. Same gates as v24d. First queue item, side by side with v32 on 2 + 2 GPUs. Waits for the user's new YCB split and go."
+  outcome: ""
+
+- version: v30
+  name: "perception on YCB, large networks"
+  date: 2026-12-16
+  run: "*_v30_perception_latent_ycb_large"
+  compare_with: v33
+  status: planned
+  model: "YCB with the new split as v29"
+  changes: "v33 at the large scale, on touch data of the frozen v29 collector (preset perception_latent_ycb_large): target encoder 1.62 M, matcher 0.95 M parameters (v14 / v33: 0.30 M, 0.24 M). Same gates as v25. Needs v29 to pass. Waits for the user's new YCB split and go."
+  outcome: ""
+
+- version: v31
+  name: "find on YCB, large networks"
+  date: 2026-12-16
+  run: "*_v31_find_perception_ycb_large"
+  compare_with: v34
+  status: planned
+  model: "YCB with the new split as v29"
+  changes: "v34 at the large scale (preset find_perception_ycb_large): v29's actor reading the frozen v30 z_diff and confidence (actor 0.76 M, critic 0.80 M parameters), evaluated as v15. Needs v30 to pass. Waits for the user's new YCB split and go."
+  outcome: ""
+
+- version: v32
+  name: "blind pinch from scratch on YCB (base control)"
+  date: 2026-12-16
+  run: "*_v32_blind_pinch_lift_ycb_scratch"
+  compare_with: v12
+  status: planned
+  model: "YCB with the new split as v29"
+  changes: "The control of v29: v12's final design from random weights with v24d's recipe (init_from none, action noise std 0.37, pregrasp starts 70 % -> 5 % over the first 60 % of the run, 1 B env steps), on YCB with the new split; base network scale (v12's sizes). Differs from v12 also by the over-force penalty above 16 N per pad (v12: 30 N) and the 0.8 hand torque caps. Preset blind_pinch_lift_ycb_scratch. Gates as v24d. Waits for the user's new YCB split and go."
+  outcome: ""
+
+- version: v33
+  name: "perception on YCB (base control)"
+  date: 2026-12-16
+  run: "*_v33_perception_latent_ycb"
+  compare_with: v30
+  status: planned
+  model: "YCB with the new split as v29"
+  changes: "v14 (target encoder + latent matcher, contrastive then confidence, 150 M env steps on 2 GPUs) on touch data of the frozen v32 collector, with v32's hand limits (preset perception_latent_ycb). Gates as v25. Needs v32 to pass. Waits for the user's new YCB split and go."
+  outcome: ""
+
+- version: v34
+  name: "find on YCB (base control)"
+  date: 2026-12-16
+  run: "*_v34_find_perception_ycb"
+  compare_with: v31
+  status: planned
+  model: "YCB with the new split as v29"
+  changes: "v15 (the collector's actor reading the frozen matcher's z_diff and confidence, new input columns start at zero, target-gated reward, 20 s episodes, 300 M env steps on 2 GPUs) from v33, evaluated as v15 (preset find_perception_ycb). Needs v33 to pass. Waits for the user's new YCB split and go."
+  outcome: ""

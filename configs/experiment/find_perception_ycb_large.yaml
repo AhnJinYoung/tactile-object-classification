@@ -1,0 +1,11 @@
+# @package _global_
+# v31: v34 at the large network scale (configs/scale/large.yaml), from the large v30 perception run. The only
+# difference from v34.
+defaults:
+  - find_perception_ycb
+  - override /scale: large
+  - _self_
+name: find_perception_ycb_large
+version: v31
+description: v31 target finding (v15) on YCB with the new split, from the v30 perception run, at the large network scale.
+init_from: runs/V30_RUN/ckpt/last.pt   # placeholder (fails to load): the runner passes the perception run

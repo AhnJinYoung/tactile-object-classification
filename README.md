@@ -14,58 +14,59 @@ the page holds no data URIs, which would keep the shared page from opening outsi
 
 ## Current state
 
-_Updated after every change or finished experiment. Last update: 2026-12-15._
+_Updated after every change or finished experiment. Last update: 2026-12-17._
 
 ### Previous work done
 
-- **What:** why v24a's contacts were violent and why it stayed away from the objects; the corrected v24 (v24d) and
-  its no-o_t twin (v24e) prepared; the queue runner for the GPUs. CPU only (server CPU, no GPU, no training).
-- **Why:** v24a (v6's reward on the GSO set) logged 54-57 % of hand-object contacts deeper than 5 mm and 81-84 % of
-  pad readings above 30 N, and avoided contact for 330 M steps. The user asked for the cause, for v12's final design
-  from random weights, and for a test of the actor without o_t.
-- **Results** (measured, `tacfind.diagnostics.deep_contact`, 24-48 CPU worlds):
-  - Cause: **the hand started inside tall objects.** Random starts put the tcp at most at the lattice top, 0.33 m;
-    28 % of GSO scenes hold an object too tall to start above (coffee maker 0.36 m; YCB at most 0.13 m, 0 %).
-    Resets alone (no action, 1,920 resets): 548 hand-object contacts, 75 % deeper than 5 mm, up to 63 mm, median
-    force 1.9 kN, in 0.7 % of resets (coffee maker 305 of the deep ones, pitcher 55); YCB 0 contacts. Three-view
-    frames show the fingers inside the coffee maker's lid.
-  - Not the cause: CPU MuJoCo with random actions (300 steps) or the scripted explorer gives no contact deeper than
-    5 mm on GSO (max 1.6 mm, 25,000 contacts); MuJoCo Warp on the CPU with the explorer the same (max 0.8 mm, no
-    overflow, 37,838 contacts). v24a's own logs: 0 overflowing and 0 bad worlds.
-  - Why it stayed away (inference from v24a's logs, not tested): while it avoided contact (330 iterations) it still
-    logged success 0.17 % and lift 0.0014 per step with pad contact 0.1 %: objects stuck on a hand that started inside
-    them paid the carried lift when the hand rose. Rising high paid; touching paid little (novelty 0.03 per point).
-    v12's carry limits (clamp, carries without it 0.15 for 1 s, ended after 2 s) cut that payment.
-  - Fix (gso67 only, YCB bit-identical: fingerprint test passes): lattice to 0.5 m and `start.skip_tall` (the bank
-    drops scenes the hand cannot start above; about 2 %). After it: 0 hand-object contacts in 2,880 resets.
-  - Pregrasp starts of v24d (`tacfind.diagnostics.pregrasp_check`, 288 starts, 1 s hold): 42 % have the thumb pad
-    and another pad on the aimed object with no deep contact and the object still (v12's YCB setting: 28 %); no start
-    deeper than 5 mm after the hold; object pushed more than 2 cm in 1 %.
-  - Force at 16 N per pad (two-pad pinch, static, nominal friction): only the coffee maker (2.3 kg) needs more
-    (22.6 N); with the shake also the pitcher, laptop, an Ortho, the file sorter and the puzzle. So 16 N is a penalty
-    (`collect.pad_force_limit`), not a clip.
-  - `policy.actor_obs` (default true, outputs unchanged): false removes o_t from the actor only. Tests: the actor
-    ignores o_t and the critic reads it; a widened blind no-o_t checkpoint acts as the blind one.
-  - Tests (server CPU): gso scene (YCB fingerprint and the new start test), pregrasp, env, collect, networks,
-    actor_obs: 85 passed. Runner dry runs (4 GPUs, 1 GPU, failed gate, `--downstream v24e`) behave as intended.
-- **Not done:** no GPU work and no training (the user's rule). Warp's collision on the GPU was checked only through
-  Warp's CPU device.
+- **What:** the network-scale comparison on YCB prepared: two chains that differ only in network size, each trained
+  from random weights, and the queue runner's new first item. CPU only (server CPU; no GPU, no training).
+- **Why:** v14's perception reached top-1 0.53 of the 40 training objects (0.39 of the 16 zero-shot ones) with
+  1.1 M parameters in all; the user also saw actor failures, so every module scales (touch encoder, actor, critic,
+  target encoder, matcher). The user is changing the YCB train / zero-shot split, so both chains start from scratch;
+  v12 / v14 / v15 are then no longer comparable, and the base chain is the control.
+- **Results** (measured):
+  - Presets: large `blind_pinch_lift_ycb_scratch_large` (v29) -> `perception_latent_ycb_large` (v30) ->
+    `find_perception_ycb_large` (v31); base `blind_pinch_lift_ycb_scratch` (v32) -> `perception_latent_ycb` (v33)
+    -> `find_perception_ycb` (v34). Large = `scale: large` (width 256, depth 3, 16 groups, relation 32, policy MLPs
+    512-512-256). The collector is v12's resolved launch config with v24d's recipe (random weights, noise std 0.37,
+    pregrasp 70 % -> 5 % over 60 % of 1 B steps); also differs from v12 by the 16 N pad penalty and the 0.8 hand
+    torque caps (the user's sim-to-real rule). Perception = v14, find = v15, each with the collector's hand limits.
+  - Parameters (large / base): touch encoder 1,165,312 / 222,080; target encoder 1,621,344 / 295,840;
+    matcher.embed 593,152 / 149,120; matcher.confidence 357,905 / 90,249; collector actor 631,068 / 184,476, critic
+    665,089 / 201,473; find actor 762,652 / 217,500, critic 796,673 / 234,497. Totals: collector 5.25 M / 1.14 M,
+    perception 5.03 M / 1.14 M, find 5.30 M / 1.21 M.
+  - Hand-over (random large and base weights, loaded as the trainer does): collector -> perception keeps the touch
+    encoder and policy exactly; perception -> find keeps all perception modules, and the find policy's actions and
+    values equal the blind collector's. v12's checkpoint loads into the base perception config.
+  - GPU memory (CPU measurement of the activations kept for the backward pass, per update minibatch): perception
+    1.23 GB base -> 2.73 GB large (4096 samples); collector PPO 1.65 GB -> 3.90 GB (16384 samples). The runs'
+    measured PyTorch peaks were 2.96 GB (v14) and 3.48 GB (v12), so the large chain should stay below about 10 GB of
+    PyTorch memory per GPU (estimate); the physics memory does not depend on the network size.
+  - Tests (server CPU): the new chain tests, every preset composes, objects and object sets, and the report's shape
+    spec for the collector / perception / find presets: 34 passed, 1 failed - `blind_pinch_lift_gso_scratch_noobs`
+    (v24e): the spec's actor input width does not know `policy.actor_obs: false` (from before this change). Runner dry runs (4, 2, 3 and 1 GPUs; v29 failing; v33
+    failing; `--skip-ycb`; `--only-ycb`; refusal without `--split-ok`) behave as intended.
+  - Depends on the split: `tacfind/envs/ycb.py` `OBJECTS` only (library, split, object sets, probe and evaluation
+    read its split column at run time; `objects.n_sets` grows to cover all training objects). Rebuild after the
+    change: `scripts/fetch_assets.py` on the server if objects are added, the report's Objects tab
+    (`scripts/report.py --objects`). Still from v24a (the GSO queue relies on it): GSO random starts no longer begin
+    inside tall objects (lattice to 0.5 m, `start.skip_tall`).
 
 ### Ongoing
 
-- **What:** nothing runs. Queue prepared, **not started**, waiting for the user's go and free GPUs:
-  [v24e + v24d side by side] -> v25 -> v26 -> evaluation as v15, by the server runner (`chain_v24.py`, outside the
-  repo).
-  - **v24d** `+experiment=blind_pinch_lift_gso_scratch`: v12's final design from random weights on gso67, pregrasp
-    starts 70 % -> 5 % over 60 % of the run, 16 N pad penalty, torques 0.8 x the lower table, 1 B env steps.
-  - **v24e** `+experiment=blind_pinch_lift_gso_scratch_noobs`: v24d with the actor reading only z_touch.
-  - Gates: half-way (advisory) success 0.10 and clamp share 0.50; end success 0.40 and clamp share 0.60. v25 / v26
-    follow v24d (`--downstream v24e` to follow the twin) only if it passed.
-- **Why:** v24a's start fault is fixed, and v12's carry rules end the no-touch payment; the reverse curriculum
-  replaces the v6 -> v8 -> v9 -> v10 chain.
-- **Predictions (not results):** first pregrasp successes within 50-100 M steps (v10: about 40 M from v9's
-  weights); v24d success 0.4-0.7 at 1 B steps; v24e lower early (o_t carries the joint targets the actor acts on)
-  and within 0.1 of v24d by the end. About 28 h for the pair on 2 + 2 GPUs, v25 about 5 h and v26 about 10 h on 2.
+- **What:** nothing runs. Queue prepared, **not started**, waiting for the user's new YCB split, the go and free GPUs
+  (server runner `chain_v24.py`, outside the repo; it refuses the YCB item without `--split-ok`):
+  1. [v29 + v32] collectors side by side on 2 + 2 GPUs (with 2-3 GPUs one after the other, large first);
+  2. [v30 + v33] perception, then v25's probe evaluation for each;
+  3. [v31 + v34] find, then v15's evaluation for each;
+  4. unchanged: [v24e + v24d] -> v25 -> v26 -> evaluation (also if a YCB chain fails).
+  A chain continues only if its own collector / perception passed v24d's / v25's gates; an advisory large-vs-base
+  line follows every step.
+- **Why:** does network capacity limit recognition and the actor?
+- **Predictions (not results):** the large collector learns more slowly at first and reaches a similar success by
+  1 B steps (within 0.05 of v32); the large perception raises training top-1 of the library by 0.05-0.15 and
+  zero-shot top-1 by less (0-0.05); the find runs differ by less than their perception. About 15-20 h per collector
+  on 2 GPUs (v12: 7.4 h on 4), 3-4 h per perception run, about 10 h per find run.
 
 ### Future works
 
@@ -82,9 +83,12 @@ _Updated after every change or finished experiment. Last update: 2026-12-15._
 | Catalogue variant | v18 with candidates = the whole object library instead of the scene's objects | a decision |
 | Physics speed-up | Sweep-and-prune broadphase, larger timestep | a decision |
 | GSO speed at 2048-8192 worlds | Rerun the bench sweep (`tacfind.train.bench`, YCB and GSO on the same idle GPU) | an idle GPU |
-| Queue 1: v24e + v24d | Side by side on half of the idle GPUs each (on one GPU v24e first); advisory comparison at equal steps | the user's go, free GPUs |
-| Queue 2: v25 | Perception on v24d (or v24e) | v24d's end gate |
-| Queue 3: v26 + evaluation | Find on v25, evaluated as v15 | v25's end gate |
+| Queue 1: v29 + v32 | Collectors, large and base, from random weights on YCB with the new split | the user's new split and go, free GPUs |
+| Queue 2-3: v30 + v33, v31 + v34 | Perception and find of each chain, evaluated as v15 | each chain's own gates |
+| Queue 4: v24e + v24d -> v25 -> v26 | The GSO queue, unchanged | the YCB item (or `--skip-ycb`) |
+| Contrastive touch encoder | The touch encoder also trained by the contrastive loss (it is frozen in perception today) | a decision |
+| Larger v25 | v25 stays at the base size | the user's decision after v30 / v33 |
+| v24e spec | Report spec of the actor input with `policy.actor_obs: false` (its shape test fails) | a fix |
 | Tilted IK at height | The tilted-wrist lattice misses by up to 0.31 m in 2-8 % of cells above 0.36 m (1 % at 0.33 m before); no reset touched an object | a decision |
 | v26 horizon | 30 s episodes if v26 times out often in the larger zone | v26's first results |
 | Like-for-like zone | v24-v26 on the old 0.45 x 0.60 m zone with shelf packing, to separate the zone's effect | a decision |
@@ -124,6 +128,12 @@ page's Reports tab.
 | v3 | sparse grab + lift | 2026-11-30 | grab, lift | contacts stiff; arm force limit none; staggered starts yes | 18.4 M | stopped | Stopped with zero grabs. |
 | v2 | blind collector, collision fixed | 2026-11-30 | sense, grab, lift | contacts soft; arm force limit none; staggered starts no | 189.3 M | stopped | Stopped by the user; the hand sank into objects (soft contacts). |
 | v1 | blind collector | 2026-11-30 | sense, grab, lift | contacts soft; arm force limit none; staggered starts no | 113.8 M | invalid | Paused by the user when the collision fault was found. |
+| v34 | find on YCB (base control) | 2026-12-16 |  |  | n/a | planned |  |
+| v33 | perception on YCB (base control) | 2026-12-16 |  |  | n/a | planned |  |
+| v32 | blind pinch from scratch on YCB (base control) | 2026-12-16 |  |  | n/a | planned |  |
+| v31 | find on YCB, large networks | 2026-12-16 |  |  | n/a | planned |  |
+| v30 | perception on YCB, large networks | 2026-12-16 |  |  | n/a | planned |  |
+| v29 | blind pinch from scratch on YCB, large networks | 2026-12-16 |  |  | n/a | planned |  |
 | v28 | find with softness on the GSO dataset | 2026-12-15 |  |  | n/a | planned |  |
 | v27 | perception with softness on the GSO dataset | 2026-12-15 |  |  | n/a | planned |  |
 | v26 | find on the GSO dataset | 2026-12-15 |  |  | n/a | planned |  |

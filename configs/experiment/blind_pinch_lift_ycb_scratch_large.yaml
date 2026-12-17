@@ -1,0 +1,10 @@
+# @package _global_
+# v29: v32 with every network at the large scale (configs/scale/large.yaml: dim 256, depth 3, 16 attention groups,
+# relation width 32, policy MLPs [512, 512, 256]). The only difference from v32.
+defaults:
+  - blind_pinch_lift_ycb_scratch
+  - override /scale: large
+  - _self_
+name: blind_pinch_lift_ycb_scratch_large
+version: v29
+description: v29 blind pinch from random weights on YCB with the new split (v32) at the large network scale.

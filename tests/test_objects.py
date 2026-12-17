@@ -72,7 +72,7 @@ def test_ycb_clouds_masses_and_split():
     assert all(o.material == ycb.CATALOGUE[o.family][0] for o in objs)
     train, held = split_indices(cfg, "train"), split_indices(cfg, "heldout")
     assert len(set(train) & set(held)) == 0 and len(train) + len(held) == len(objs)
-    assert (len(train), len(held)) == (40, 16)
+    assert len(train) and len(held) and {s for *_, s in ycb.OBJECTS.values()} == {"train", "heldout"}  # the column
     for obj in objs[::4]:  # points on the visual scan (group 0), normals unit and outward
         assert np.allclose(np.linalg.norm(obj.cloud[:, 3:], axis=1), 1.0, atol=1e-4)
         hits = ray_hits(obj, root, group=0)

@@ -1,0 +1,11 @@
+# @package _global_
+# v30: v33 at the large network scale (configs/scale/large.yaml), from the large v29 collector. The only difference
+# from v33.
+defaults:
+  - perception_latent_ycb
+  - override /scale: large
+  - _self_
+name: perception_latent_ycb_large
+version: v30
+description: v30 stage 1 perception (v14) on YCB with the new split, from the v29 collector, at the large network scale.
+init_from: runs/V29_RUN/ckpt/last.pt   # placeholder (fails to load): the runner passes the collector's run

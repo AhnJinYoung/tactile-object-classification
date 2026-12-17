@@ -4,7 +4,7 @@ A second, smaller `BinEnv` on the zero-shot split runs beside the training world
 iterations the trainer lends it its collect / window / loss code (by swapping in the probe's env, rollout storage and
 library for the duration of `run`): the stage's actor drives the zero-shot worlds for `iters` rollouts, then every
 window of the last rollout is scored without gradients against the zero-shot library (retrieval among the scene's
-objects and among the 16 zero-shot objects, confidence loss and AUROC, data coverage). Nothing is trained on it.
+objects and among all zero-shot objects, confidence loss and AUROC, data coverage). Nothing is trained on it.
 In a target-finding PPO stage (`trainer.find`) the probe instead reports the task's rates over its `iters` rollouts
 (`logger.rates`: success, wrong pick, timeout, pick precision, confidence at the events, scene statistics, spatial
 memory) as `heldout/...`.

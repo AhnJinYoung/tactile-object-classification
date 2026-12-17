@@ -1,0 +1,15 @@
+# @package _global_
+# v34, the base-scale control of v31: v15's target finding (the collector's actor also reads the frozen matcher's
+# z_diff and confidence, new input columns start at zero; target-gated reward, 20 s episodes) on the YCB objects of
+# the new split, from the v33 perception run, with the collector's hand limits (blind_pinch_lift_ycb_scratch.yaml).
+defaults:
+  - find_perception             # v15 (find_blind + sighted policy)
+  - _self_
+name: find_perception_ycb
+version: v34
+description: v34 target finding (v15) on YCB with the new split - v32 actor reading the frozen v33 z_diff and confidence; base scale.
+init_from: runs/V33_RUN/ckpt/last.pt   # placeholder (fails to load): the runner passes the perception run
+env:
+  hand_force_cap: 0.8
+  finger_torque_cap: 0.8
+  collect: {pad_force_limit: 16.0}
