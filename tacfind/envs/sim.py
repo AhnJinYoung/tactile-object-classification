@@ -162,15 +162,18 @@ class WarpSim:
             model.opt.disableflags |= mujoco.mjtDisableBit.mjDSBL_NATIVECCD
         with wp.ScopedDevice(self.wdevice):
             self.mw = mjw.put_model(model, {f: nworld for f in WORLD_FIELDS})  # per-world copies for `set_model`
-            self.dw = mjw.put_data(model, d, nworld=nworld, nconmax=nconmax, njmax=njmax)
+            if solver_iterations is not None:
+                self.mw.opt.graph_conditional, self.mw.opt.iterations = False, int(solver_iterations)
+            data = lambda: mjw.put_data(model, d, nworld=nworld, nconmax=nconmax, njmax=njmax)  # noqa: E731
+            if solver_iterations is not None and self.wdevice.is_cuda:
+                mjw.step(self.mw, data())  # old drivers cannot load kernels inside a graph capture: load them here
+            self.dw = data()
         model.opt.disableflags = flags
-        if solver_iterations is not None:
-            self.mw.opt.graph_conditional, self.mw.opt.iterations = False, int(solver_iterations)
         t, dw = wp.to_torch, self.dw
         self.ctrl, self.xfrc_applied, self._qpos, self._qvel = t(dw.ctrl), t(dw.xfrc_applied), t(dw.qpos), t(dw.qvel)
         self._carry = [t(dw.qacc_warmstart), t(dw.cvel), t(dw.cdof_dot)]  # per-world arrays a reset must clear
         self._graphs = {}
-        self.forward()  # compiles and loads the kernels before any graph capture
+        self.forward()
 
     def __getattr__(self, name: str) -> torch.Tensor:
         """Read fields (`READ_FIELDS`) as zero-copy torch views of the current Warp arrays."""
