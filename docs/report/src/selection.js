@@ -1,26 +1,35 @@
-// Objects tab, the user's object choice: each card's three-state control (training -> evaluation -> not used), the
-// summary bar (counts, reset, copy as YAML) and its per-viewer storage. The page only records the choice: the real
-// training set stays in tacfind/envs/ycb.py. Used by gallery.js.
+// Objects tab, the user's YCB split (training / eval / out): the pending choice per card, Refresh that applies it, the
+// JSON copy and the per-viewer storage of the applied split in the artifact's db. The page only records the split: the
+// real object set stays in tacfind/envs/ycb.py. Used by gallery.js.
 (function (root) {
   'use strict';
-  const STATES = ['train', 'eval', 'unused'];  // click order, cyclic
-  const LABEL = { train: 'Training', eval: 'Evaluation', unused: 'Not used' };
-  const ARIA = { train: 'true', eval: 'mixed', unused: 'false' };
-  const DOC = 'objects_selection';  // data/users/<viewer id>/objects_selection (db capability, private per viewer)
+  const STATES = ['train', 'eval', 'out'];  // group order on the page
+  const LABEL = { train: 'Training', eval: 'Eval', out: 'Out' };
+  // data/users/<viewer id>/ycb_split = {split: {name: state}, saved: ISO time} (db capability, private per viewer)
+  const DOC = 'ycb_split';
 
-  /** Repository assignment of one object: split train / heldout / null -> train / eval / unused. */
-  const repoState = (split) => (split === 'train' ? 'train' : split === 'heldout' ? 'eval' : 'unused');
-  const next = (state) => STATES[(STATES.indexOf(state) + 1) % STATES.length];
+  /** Repository assignment of one object: split train / heldout / null -> train / eval / out. */
+  const repoState = (split) => (split === 'train' ? 'train' : split === 'heldout' ? 'eval' : 'out');
 
-  /** Plain-text YAML of the choice: three flow lists of object names in card order. */
-  function selectionYaml(cards) {
-    const names = (s) => cards.filter((c) => c.choice === s).map((c) => c.name);
-    const changed = cards.filter((c) => c.choice !== c.repo).length;
-    return [`# Objects tab selection: ${cards.length} objects, ${changed} changed from the repository assignment`,
-      ...STATES.map((s) => `${s}: [${names(s).join(', ')}]  # ${names(s).length}`)].join('\n') + '\n';
+  /** Cards whose choice differs from their applied group (they move on Refresh). */
+  const pending = (cards) => cards.filter((c) => c.choice !== c.group);
+
+  /** Applies every pending choice; returns the number of cards that moved. */
+  function refresh(cards) {
+    const moved = pending(cards).length;
+    for (const c of cards) c.group = c.choice;
+    return moved;
   }
 
-  /** Per-viewer storage of the changed objects ({name: state}) in the artifact's db; in memory when absent. */
+  /** The applied split as {name: state}, in card order. */
+  const splitOf = (cards) => Object.fromEntries(cards.map((c) => [c.name, c.group]));
+
+  /** Restores a stored split onto the cards (unknown names and states ignored). */
+  function restore(cards, split) {
+    for (const c of cards) if (split && STATES.includes(split[c.name])) c.group = c.choice = split[c.name];
+  }
+
+  /** Per-viewer storage of the applied split in the artifact's db; null store (in memory only) when absent. */
   function viewerStore() {
     const c = root.claude;
     const ref = (async () => {
@@ -30,68 +39,28 @@
       return id ? db.collection(`data/users/${id}`).doc(DOC) : null;
     })().catch(() => null);
     let want = null, busy = false;
-    const flush = async () => {  // one write at a time; the newest choice wins
+    const flush = async () => {  // one write at a time; the newest split wins
       if (busy || !want) return;
       busy = true;
-      const body = want;
+      const { body, done } = want;
       want = null;
-      try { await (await ref).set(body); } catch (e) { /* read-only viewer: the choice stays in memory */ }
+      let ok = true;
+      try { await (await ref).set(body); } catch (e) { ok = false; }  // e.g. a viewer without write access
       busy = false;
+      if (done) done(ok);
       flush();
     };
     return {
       ready: ref.then(Boolean),
-      load: async () => { const r = await ref; const s = r ? await r.get() : null; return s && s.exists ? s.data().changes : null; },
-      save: (changes) => { want = { changes }; ref.then((r) => r && flush()); },
-    };
-  }
-
-  function control(h, c, onChange) {
-    const b = h('button', 'tri', h('span', 'tribox'), h('span', 'trilabel', ''));
-    b.type = 'button';
-    b.setAttribute('role', 'checkbox');
-    b.addEventListener('click', () => onChange(c, next(c.choice)));
-    return b;
-  }
-
-  function paintControl(b, c) {
-    b.setAttribute('aria-checked', ARIA[c.choice]);
-    b.dataset.state = c.choice;
-    b.setAttribute('aria-label', `${c.title}: ${LABEL[c.choice]}. Click for ${LABEL[next(c.choice)]}.`);
-    b.lastChild.textContent = LABEL[c.choice];
-  }
-
-  /** Summary bar: counts, reset, copy. Returns {el, paint()}; `onReset` restores the repository assignment. */
-  function summaryBar(h, cards, onReset) {
-    const counts = h('span', 'selcounts'), status = h('span', 'muted', ''), store = h('span', 'muted', '');
-    status.setAttribute('role', 'status');
-    const ta = h('textarea', 'code');
-    Object.assign(ta, { readOnly: true, spellcheck: false, hidden: true, rows: 5 });
-    ta.setAttribute('aria-label', 'Selection as YAML');
-    const reset = h('button', '', 'Reset to repository assignment'), copy = h('button', 'primary', 'Copy selection');
-    reset.type = copy.type = 'button';
-    reset.addEventListener('click', onReset);
-    copy.addEventListener('click', () => {
-      const text = selectionYaml(cards);
-      const fallback = () => {
-        ta.value = text; ta.hidden = false; ta.focus(); ta.select();
-        status.textContent = 'Clipboard refused: the selection is selected below, press Ctrl+C or Cmd+C.';
-      };
-      try { root.navigator.clipboard.writeText(text).then(() => { ta.hidden = true; status.textContent = 'Copied.'; }, fallback); } catch (e) { fallback(); }
-    });
-    const el = h('div', 'panel selbar', h('div', 'row', h('strong', '', 'Your selection'), counts, reset, copy, status), store, ta);
-    return {
-      el,
-      storeNote: (saved) => { store.textContent = saved ? 'Saved for you on this page (only you see it).' : 'Kept until the page reloads (no per-viewer storage here). Copy the selection to keep it.'; },
-      paint: () => {
-        const n = (s) => cards.filter((c) => c.choice === s).length, changed = cards.filter((c) => c.choice !== c.repo).length;
-        counts.textContent = `${STATES.map((s) => `${LABEL[s]} ${n(s)}`).join(' · ')} · ${changed} changed`;
-        reset.disabled = changed === 0;
+      load: async () => { const r = await ref; const s = r ? await r.get() : null; return s && s.exists ? s.data().split : null; },
+      save: (split, done) => {
+        want = { body: { split, saved: new Date().toISOString() }, done };
+        ref.then((r) => (r ? flush() : done && done(false)));
       },
     };
   }
 
-  const api = { STATES, LABEL, repoState, next, selectionYaml, viewerStore, control, paintControl, summaryBar };
+  const api = { STATES, LABEL, DOC, repoState, pending, refresh, splitOf, restore, viewerStore };
   root.TF = root.TF || {};
   root.TF.selection = api;
   if (typeof module === 'object' && module.exports) module.exports = api;
