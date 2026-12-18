@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 from tacfind.report.configs import CONFIGS, compose_preset, config_sources
-from tacfind.report.page import ycb_objects
+from tacfind.report.page import ycb_splits
 from tacfind.report.specs import load_specs, symbol_values
 
 if __name__ == "__main__":
@@ -15,4 +15,4 @@ if __name__ == "__main__":
     for name in sources["presets"]:
         cfg, choices = compose_preset(name, configs)
         presets[name] = {"cfg": cfg, "choices": choices, "symbols": symbol_values(cfg, choices, specs)}
-    json.dump({"sources": sources, "specs": specs, "presets": presets, "ycb": ycb_objects()}, sys.stdout)
+    json.dump({"sources": sources, "specs": specs, "presets": presets, "ycb": ycb_splits()}, sys.stdout)

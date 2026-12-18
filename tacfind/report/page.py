@@ -25,6 +25,7 @@ STYLES = ("style.css", "failures.css", "gso.css", "gso_groups.css", "gso_phys.cs
 ROBOT_FRAME = "table_sanity_150.png"  # a rendered frame of our scene: arm, hand and objects on the table
 ENV_VIDEO = "table_sanity.mp4"  # scripted explorer, no learning (environment check)
 YCB_FILE = REPO / "tacfind" / "envs" / "ycb.py"
+YCB_TABLES = {"v1": "OBJECTS", "v2": "OBJECTS_V2"}  # `ycb.SPLITS` by name: the source is parsed, not imported
 MAX_FILES = 480  # files a build may hold in all: the published artifact takes at most 512
 GALLERY = "objects"  # runs/dev/objects/: written by tacfind/report/gallery.py (scripts/report.py --objects)
 SPRITE_QUALITY = 80  # WebP quality of the object sprites (their cells were saved at 60 and 70)
@@ -43,18 +44,23 @@ def page_data(runs_dir: Path, notes_path: Path, configs: Path = CONFIGS) -> dict
         "generated": date.today().isoformat(),
         "runs": runs, "planned": planned(sources, runs, notes), "config": sources, "specs": load_specs(),
         "envCheck": {"video": f"videos/dev/{ENV_VIDEO}"} if (dev / ENV_VIDEO).is_file() else None,
-        "ycb": ycb_objects(), "gallery": object_gallery(dev / GALLERY), "gso": gso,
+        "ycb": ycb_splits(), "gallery": object_gallery(dev / GALLERY), "gso": gso,
         "robotImage": f"images/{frame.name}" if frame else None,
     }
 
 
-def ycb_objects(path: Path = YCB_FILE) -> dict:
-    """{name: [mass kg, material, split]} of the YCB library, read from the source of `tacfind.envs.ycb` without
+def ycb_objects(table: str = "OBJECTS", path: Path = YCB_FILE) -> dict:
+    """{name: [mass kg, material, split]} of one YCB library table, read from the source of `tacfind.envs.ycb` without
     importing it (that would load the simulator)."""
     for node in ast.parse(path.read_text()).body:
-        if isinstance(node, ast.Assign) and any(getattr(t, "id", None) == "OBJECTS" for t in node.targets):
+        if isinstance(node, ast.Assign) and any(getattr(t, "id", None) == table for t in node.targets):
             return {k: list(v) for k, v in ast.literal_eval(node.value).items()}
     return {}
+
+
+def ycb_splits() -> dict:
+    """{split version: ycb_objects table} for `env.objects.split` (`ycb.SPLITS`)."""
+    return {v: ycb_objects(table) for v, table in YCB_TABLES.items()}
 
 
 def robot_frame(dev: Path) -> Path | None:
@@ -63,13 +69,13 @@ def robot_frame(dev: Path) -> Path | None:
 
 
 def object_gallery(cache: Path) -> dict | None:
-    """The rendered object gallery (objects.json of `tacfind.report.gallery`), its splits taken from the current
-    `ycb.OBJECTS`, its images packed into one sprite per view (`cache`/sprites/<view>.webp, published as
-    objects/<view>.webp) listed under `sprites` ({view: {"src", "cols", "rows", "w", "h"}}); each object's `images`
+    """The rendered object gallery (objects.json of `tacfind.report.gallery`), its splits taken from the latest split
+    in the code (`ycb.OBJECTS_V2`), its images packed into one sprite per view (`cache`/sprites/<view>.webp, published
+    as objects/<view>.webp) listed under `sprites` ({view: {"src", "cols", "rows", "w", "h"}}); each object's `images`
     and `grasp.images` are {view: cell index in that view's sprite}. None when it has not been rendered."""
     if not (cache / "objects.json").is_file():
         return None
-    gallery, library = json.loads((cache / "objects.json").read_text()), ycb_objects()
+    gallery, library = json.loads((cache / "objects.json").read_text()), ycb_objects(YCB_TABLES["v2"])
     cells: dict[str, list[Path]] = {}
 
     def place(name: str, views: list[str]) -> dict[str, int]:  # {view: cell} of the images that exist

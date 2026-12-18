@@ -208,6 +208,7 @@ def test_object_gallery_packs_the_images_into_one_sprite_per_view(tmp_path):
     plum, lemon, pear = gallery["objects"]
     assert plum["images"] == {"top": 0} and lemon["images"] == {} and pear["images"] == {"top": 1}
     assert plum["grasp"]["images"] == {"grasp_side": 0}
+    assert [o["split"] for o in gallery["objects"]] == [None, None, "train"]  # the latest split (v2), not the cache's
     assert gallery["sprites"] == {"top": {"src": "objects/top.webp", "cols": 2, "rows": 1, "w": 40, "h": 30},
                                   "grasp_side": {"src": "objects/grasp_side.webp", "cols": 1, "rows": 1, "w": 40,
                                                  "h": 30}}
@@ -242,7 +243,7 @@ def test_selection_rule_reasons():
     assert ycb.unused_reasons("padlock", 0.1, [0.03, 0.05, 0.07]) == ["articulated"]
     assert ycb.unused_reasons("c_toy_airplane", 0.114, [0.03, 0.03, 0.07]) == ["part of a set"]
     assert ycb.unused_reasons("apple", 0.068, None) == ["mesh missing or broken"]
-    assert set(ycb.OBJECTS) <= set(ycb.CATALOGUE) and len(ycb.CATALOGUE) == 78
+    assert set(ycb.OBJECTS) | set(ycb.OBJECTS_V2) <= set(ycb.CATALOGUE) and len(ycb.CATALOGUE) == 78
     assert {m for m, _ in ycb.CATALOGUE.values()} <= set(ycb.FRICTION)
 
 

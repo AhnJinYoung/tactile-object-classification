@@ -10,9 +10,10 @@ import argparse
 import subprocess
 from pathlib import Path
 
-from tacfind.envs.ycb import CATALOGUE, OBJECTS
+from tacfind.envs.ycb import CATALOGUE, SPLITS
 
 ROOT = Path(__file__).resolve().parents[1] / "third_party"
+LIBRARY = list(dict.fromkeys(n for table in SPLITS.values() for n in table))  # every split's objects
 
 # name: (repository, pinned commit, sparse-checkout patterns, license)
 ASSETS = {
@@ -28,11 +29,11 @@ ASSETS = {
         ["/wave_01/right_sharpa_wave/*.xml", "/wave_01/right_sharpa_wave/meshes/", "/LICENSE*"],  # no USD files
         "Apache-2.0",
     ),
-    # YCB Google-16k scans with CoACD collision hulls, only the objects of the library (about 3 MB each)
+    # YCB Google-16k scans with CoACD collision hulls, only the objects of the libraries (about 3 MB each)
     "ycb": (
         "https://github.com/elpis-lab/YCB_Dataset",
         "9e8c6488a2ff673d9aa48a91492fb89423c1b106",
-        ["/LICENSE", "/README.md", "/scripts/ycb_mass.json"] + [f"/ycb/{name}/" for name in OBJECTS],
+        ["/LICENSE", "/README.md", "/scripts/ycb_mass.json"] + [f"/ycb/{name}/" for name in LIBRARY],
         "repository MIT; YCB models CC BY 4.0 (ycbbenchmarks.com)",
     ),
 }
@@ -64,7 +65,7 @@ if __name__ == "__main__":
     parser.add_argument("--all", action="store_true",
                         help="every YCB object of the mesh repository, not only the library")
     if parser.parse_args().all:
-        ASSETS["ycb"][2].extend(f"/ycb/{name}/" for name in CATALOGUE if name not in OBJECTS)
+        ASSETS["ycb"][2].extend(f"/ycb/{name}/" for name in CATALOGUE if name not in LIBRARY)
     for name, (url, sha, patterns, license_) in ASSETS.items():
         fetch(name, url, sha, patterns)
         print(f"  license: {license_} (see {url})")

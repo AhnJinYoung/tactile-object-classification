@@ -4,8 +4,9 @@
   const m = (x) => `${Number(x.toPrecision(3))} m`;
   const range = (r, unit = '') => `${r[0]}–${r[1]}${unit}`;
 
-  // Returns [label, text] rows. env: composed cfg.env; ycb: {name: [mass kg, material, split]}.
-  function sceneFacts(env, ycb) {
+  // Returns [label, text] rows. env: composed cfg.env; splits: {split version: {name: [mass kg, material, split]}}.
+  function sceneFacts(env, splits) {
+    const ycb = splits && splits[env.objects.split || 'v1'];  // runs before the key: v1
     const rows = [];
     const t = env.table, z = env.zone;
     rows.push(['Table', `${m(t.size[0])} deep × ${m(t.size[1])} long; the robot base stands at the middle of a long edge (scene.py). No bin, no walls.`]);

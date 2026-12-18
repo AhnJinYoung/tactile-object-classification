@@ -123,6 +123,8 @@ objects:
                                # exact (uniform solid) | shell (thin shell, same mass: hollow)
   mass_fix: false              # true: four catalogue masses that contradict their scans replaced by estimates
                                # (`ycb.MASS_FIX`: marbles, two toy airplane parts, two Duplo bricks)
+  split: v1                    # YCB train / zero-shot split (`ycb.SPLITS`): v1 = 40 / 16 (runs up to v28) |
+                               # v2 = 30 / 15 (the user's 2026-12-18 choice; the YCB runs v29-v34)
   # gso67 set only (inertia and mass_fix do not apply: explicit inertial from the asset build)
   gso_dir: data/gso67          # built objects (python -m tacfind.assets.build), relative to the repository root
   softness: false              # per-part contact stiffness from configs/objects/k5.yaml, drawn per episode, and the

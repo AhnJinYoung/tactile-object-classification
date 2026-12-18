@@ -217,16 +217,17 @@ def build_library(cfg, root: Path = REPO / "third_party") -> list[LibObject]:
     """Build the object library (cached per configuration).
 
     Args:
-        cfg: `env.objects` config node (set, n_points, seed, mass_fix; gso67: gso_dir, softness; procedural:
+        cfg: `env.objects` config node (set, n_points, seed, mass_fix, split; gso67: gso_dir, softness; procedural:
             n_objects, families, extent, thickness, density, max_mass, friction).
         root: fetched assets (YCB meshes).
 
     Returns:
-        YCB: the objects of `ycb.OBJECTS` in table order. GSO: the 67 of `gso67.yaml` in its order. Procedural:
-        n_objects objects, families cycled in config order, sizes drawn uniformly from the config ranges.
+        YCB: the objects of the `split` table (`ycb.SPLITS`) in table order. GSO: the 67 of `gso67.yaml` in its
+        order. Procedural: n_objects objects, families cycled in config order, sizes drawn uniformly from the config
+        ranges.
     """
     key = (getattr(cfg, "set", "procedural"), cfg.seed, cfg.n_points, getattr(cfg, "n_objects", 0), str(root),
-           bool(getattr(cfg, "mass_fix", False)))
+           bool(getattr(cfg, "mass_fix", False)), getattr(cfg, "split", "v1"))
     if key[0] == "gso67":
         key += (cfg.gso_dir, bool(getattr(cfg, "softness", False)))
     if key not in _CACHE:
@@ -256,7 +257,12 @@ def _build_ycb(cfg, root: Path) -> list[LibObject]:
     rng = np.random.default_rng(cfg.seed)
     fix = ycb.MASS_FIX if getattr(cfg, "mass_fix", False) else {}
     return [ycb_object(root, name, fix.get(name, mass), material, cfg.n_points, rng)
-            for name, (mass, material, _) in ycb.OBJECTS.items()]
+            for name, (mass, material, _) in ycb_table(cfg).items()]
+
+
+def ycb_table(cfg) -> dict[str, tuple[float, str, str]]:
+    """The YCB library table of `env.objects.split` (`ycb.SPLITS`; v1 when the key is absent: earlier runs' configs)."""
+    return ycb.SPLITS[getattr(cfg, "split", "v1")]
 
 
 def catalogue_object(cfg, name: str, root: Path = REPO / "third_party") -> LibObject | None:
@@ -294,11 +300,11 @@ def _build_procedural(cfg) -> list[LibObject]:
 
 
 def split_indices(cfg, split: str) -> np.ndarray:
-    """Library indices of the "train" or "heldout" split. YCB: the split column of `ycb.OBJECTS`; GSO: the lockfile
-    lists of `gso67.yaml` (`gso_split.py`); procedural: a seeded permutation whose first `heldout_frac` share is the
-    zero-shot split."""
+    """Library indices of the "train" or "heldout" split. YCB: the split column of the `split` table (`ycb.SPLITS`);
+    GSO: the lockfile lists of `gso67.yaml` (`gso_split.py`); procedural: a seeded permutation whose first
+    `heldout_frac` share is the zero-shot split."""
     if getattr(cfg, "set", "procedural") == "ycb":
-        return np.array([i for i, (*_, s) in enumerate(ycb.OBJECTS.values()) if s == split])
+        return np.array([i for i, (*_, s) in enumerate(ycb_table(cfg).values()) if s == split])
     if cfg.set == "gso67":
         chosen = set(gso.split_names(split))
         return np.array([i for i, n in enumerate(gso.names()) if n in chosen])

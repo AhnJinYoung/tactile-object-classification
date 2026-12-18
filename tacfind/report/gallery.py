@@ -217,7 +217,7 @@ def object_entry(cfg, name: str, hand: tuple, lift: dict, lv, out: Path) -> dict
     """Facts, use status and lift result of one catalogue object; renders its images (and hold images if held)."""
     material, kind = ycb.CATALOGUE[name]
     mass = ycb.catalogue_masses(REPO / cfg.assets)[name]
-    split = ycb.OBJECTS[name][2] if name in ycb.OBJECTS else None
+    split = ycb.OBJECTS_V2[name][2] if name in ycb.OBJECTS_V2 else None  # the latest split
     entry = {"name": name, "split": split, "material": material, "kind": kind, "mass_g": 1000 * mass,
              "mass_estimate": ycb.CATALOGUE_MASS_NOTE.get(name) == "E"}
     obj = catalogue_object(cfg.objects, name, REPO / cfg.assets)

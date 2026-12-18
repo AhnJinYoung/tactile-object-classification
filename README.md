@@ -159,6 +159,8 @@ Status: **not started**, waiting for the user's OK after the pre-launch preview.
   ones included, e.g. bleach bottle 1.13 kg, hammer 34 cm). Soft, deformable and articulated objects (sponge, chain,
   padlock, scissors) are single rigid bodies. Scenes draw 3-8 objects; an object whose bounding circle meets an
   earlier one is left out, so scenes with large objects hold fewer.
+  This is split v1, the default (`env.objects.split`); the YCB runs v29-v34 use split v2: 30 training / 15
+  zero-shot objects, chosen by the user on 2026-12-18 (`ycb.OBJECTS_V2`).
 - **Run:** `python scripts/launch.py collector` (`configs/sweep/collector.yaml`: `+experiment=collector` with seeds
   0, 1, 2, one GPU each) or one run `python scripts/train.py +experiment=collector`. Budget: 40 iterations x 4096
   worlds x 32 steps = 5.2 M env steps per run.

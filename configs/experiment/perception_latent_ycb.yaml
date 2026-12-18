@@ -1,6 +1,6 @@
 # @package _global_
 # v33, the base-scale control of v30: v14's perception stage (target encoder + latent matcher, contrastive then
-# confidence, on touch data of the frozen collector: its policy and touch encoder) on the YCB objects of the new split,
+# confidence, on touch data of the frozen collector: its policy and touch encoder) on the YCB objects of split v2,
 # from the v32 collector, with the collector's hand limits (blind_pinch_lift_ycb_scratch.yaml).
 defaults:
   - perception_latent           # v14: v12's env and blind policy, latent matcher, stages and sizes
@@ -10,6 +10,7 @@ version: v33
 description: v33 stage 1 perception (v14) on YCB with the new split - matcher on touch data of the frozen v32 collector; base scale.
 init_from: runs/V32_RUN/ckpt/last.pt   # placeholder (fails to load): the runner passes the collector's run
 env:
+  objects: {split: v2}         # the collector's split (30 train / 15 zero-shot)
   hand_force_cap: 0.8
   finger_torque_cap: 0.8
   collect: {pad_force_limit: 16.0}

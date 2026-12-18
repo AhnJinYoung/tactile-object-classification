@@ -77,3 +77,39 @@ def test_ycb_clouds_masses_and_split():
         assert np.allclose(np.linalg.norm(obj.cloud[:, 3:], axis=1), 1.0, atol=1e-4)
         hits = ray_hits(obj, root, group=0)
         assert np.mean(np.abs(hits - 0.002) < 5e-4) > 0.95, obj.family
+
+
+def test_ycb_split_tables():
+    """Split v1 (the default: earlier runs reproduce) is 40 / 16; split v2 (the YCB runs v29-v34) is 30 / 15 with two
+    objects new to the library, the others keeping their masses and materials; masses are the catalogue's."""
+    def counts(table):
+        return [sum(s == split for *_, s in table.values()) for split in ("train", "heldout")]
+
+    assert counts(ycb.OBJECTS) == [40, 16] and counts(ycb.OBJECTS_V2) == [30, 15]
+    assert ycb.SPLITS == {"v1": ycb.OBJECTS, "v2": ycb.OBJECTS_V2} and OmegaConf.load(CFG).objects.split == "v1"
+    shared = set(ycb.OBJECTS) & set(ycb.OBJECTS_V2)
+    assert set(ycb.OBJECTS_V2) - shared == {"a_toy_airplane", "nine_hole_peg_test"}
+    assert ycb.OBJECTS_V2["a_toy_airplane"] == (0.114, "plastic", "heldout") and "a_toy_airplane" in ycb.MASS_NOTE
+    assert ycb.OBJECTS_V2["nine_hole_peg_test"] == (1.435, "wood", "heldout")
+    assert all(ycb.OBJECTS_V2[n][:2] == ycb.OBJECTS[n][:2] for n in shared)
+    assert all(ycb.CATALOGUE[n][0] == material for n, (_, material, _) in ycb.OBJECTS_V2.items())
+    if (REPO / "third_party" / "ycb" / "scripts" / "ycb_mass.json").is_file():
+        listed = ycb.catalogue_masses(REPO / "third_party")
+        assert all(listed[n] == mass for n, (mass, *_) in (ycb.OBJECTS | ycb.OBJECTS_V2).items())
+    cfg = OmegaConf.load(CFG).objects
+    v1 = [split_indices(cfg, s).tolist() for s in ("train", "heldout")]
+    cfg.split = "v2"
+    v2 = [split_indices(cfg, s).tolist() for s in ("train", "heldout")]
+    assert [len(i) for i in v1] == [40, 16] and [len(i) for i in v2] == [30, 15]
+    assert sorted(v2[0] + v2[1]) == list(range(45))
+
+
+def test_ycb_presets_select_split_v2():
+    """The six YCB presets v29-v34 train and evaluate on split v2; the presets they derive from stay on v1."""
+    from tacfind.report.configs import compose_preset
+
+    for stage in ("blind_pinch_lift_ycb_scratch", "perception_latent_ycb", "find_perception_ycb"):
+        for preset in (stage, f"{stage}_large"):
+            assert compose_preset(preset)[0]["env"]["objects"]["split"] == "v2", preset
+    for preset in ("blind_pinch_lift", "perception_latent", "find_perception"):
+        assert compose_preset(preset)[0]["env"]["objects"]["split"] == "v1", preset
