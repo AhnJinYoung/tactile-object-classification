@@ -323,12 +323,12 @@
 
 - version: v24e
   name: "blind pinch from scratch on the GSO dataset, actor without o_t"
-  date: 2026-12-15
+  date: 2026-12-18
   run: "*_v24e_blind_pinch_lift_gso_scratch_noobs"
   compare_with: v24d
-  status: planned
+  status: running
   model: "GSO dataset as v24d"
-  changes: "v24d with policy.actor_obs false (preset blind_pinch_lift_gso_scratch_noobs): the actor reads only the touch code z_touch (the touch encoder's mean-pooled code of the last 30 steps, current step included), the critic keeps o_t. Asks whether the current observation is needed by the actor. Same budget and gates as v24d; runs beside it (2 + 2 GPUs with four idle, 1 + 1 with two, before v24d on one GPU). Prepared, not started."
+  changes: "v24d with policy.actor_obs false (preset blind_pinch_lift_gso_scratch_noobs): the actor reads only the touch code z_touch (the touch encoder's mean-pooled code of the last 30 steps, current step included), the critic keeps o_t. Asks whether the current observation is needed by the actor. Same budget and gates as v24d: 1 B env steps, here 3816 iterations on 2 A100 x 4096 worlds. Runs on the A100 cluster (NVIDIA driver 535, CUDA 12.2) with the solver capped at a fixed 50 iterations (env.solver_iterations=50; in the 1-GPU test no world reached a cap of 25 or 50), started 2026-12-18 13:36 KST, alone; v24d follows it."
   outcome: ""
 
 - version: v25

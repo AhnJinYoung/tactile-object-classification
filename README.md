@@ -14,65 +14,50 @@ the page holds no data URIs, which would keep the shared page from opening outsi
 
 ## Current state
 
-_Updated after every change or finished experiment. Last update: 2026-12-17._
+_Updated after every change or finished experiment. Last update: 2026-12-18._
 
 ### Previous work done
 
-- **What:** the network-scale comparison on YCB prepared: two chains that differ only in network size, each trained
-  from random weights, and the queue runner's new first item. CPU only (server CPU; no GPU, no training).
-- **Why:** v14's perception reached top-1 0.53 of the 40 training objects (0.39 of the 16 zero-shot ones) with
-  1.1 M parameters in all; the user also saw actor failures, so every module scales (touch encoder, actor, critic,
-  target encoder, matcher). The user is changing the YCB train / zero-shot split, so both chains start from scratch;
-  v12 / v14 / v15 are then no longer comparable, and the base chain is the control.
-- **Results** (measured):
-  - Presets: large `blind_pinch_lift_ycb_scratch_large` (v29) -> `perception_latent_ycb_large` (v30) ->
-    `find_perception_ycb_large` (v31); base `blind_pinch_lift_ycb_scratch` (v32) -> `perception_latent_ycb` (v33)
-    -> `find_perception_ycb` (v34). Large = `scale: large` (width 256, depth 3, 16 groups, relation 32, policy MLPs
-    512-512-256). The collector is v12's resolved launch config with v24d's recipe (random weights, noise std 0.37,
-    pregrasp 70 % -> 5 % over 60 % of 1 B steps); also differs from v12 by the 16 N pad penalty and the 0.8 hand
-    torque caps (the user's sim-to-real rule). Perception = v14, find = v15, each with the collector's hand limits.
-  - Parameters (large / base): touch encoder 1,165,312 / 222,080; target encoder 1,621,344 / 295,840;
-    matcher.embed 593,152 / 149,120; matcher.confidence 357,905 / 90,249; collector actor 631,068 / 184,476, critic
-    665,089 / 201,473; find actor 762,652 / 217,500, critic 796,673 / 234,497. Totals: collector 5.25 M / 1.14 M,
-    perception 5.03 M / 1.14 M, find 5.30 M / 1.21 M.
-  - Hand-over (random large and base weights, loaded as the trainer does): collector -> perception keeps the touch
-    encoder and policy exactly; perception -> find keeps all perception modules, and the find policy's actions and
-    values equal the blind collector's. v12's checkpoint loads into the base perception config.
-  - GPU memory (CPU measurement of the activations kept for the backward pass, per update minibatch): perception
-    1.23 GB base -> 2.73 GB large (4096 samples); collector PPO 1.65 GB -> 3.90 GB (16384 samples). The runs'
-    measured PyTorch peaks were 2.96 GB (v14) and 3.48 GB (v12), so the large chain should stay below about 10 GB of
-    PyTorch memory per GPU (estimate); the physics memory does not depend on the network size.
-  - Tests (server CPU): the new chain tests, every preset composes, objects and object sets, and the report's shape
-    spec for the collector / perception / find presets: 34 passed, 1 failed - `blind_pinch_lift_gso_scratch_noobs`
-    (v24e): the spec's actor input width does not know `policy.actor_obs: false` (from before this change). Runner dry runs (4, 2, 3 and 1 GPUs; v29 failing; v33
-    failing; `--skip-ycb`; `--only-ycb`; refusal without `--split-ok`) behave as intended.
-  - Depends on the split: `tacfind/envs/ycb.py` `OBJECTS` only (library, split, object sets, probe and evaluation
-    read its split column at run time; `objects.n_sets` grows to cover all training objects). Rebuild after the
-    change: `scripts/fetch_assets.py` on the server if objects are added, the report's Objects tab
-    (`scripts/report.py --objects`). Still from v24a (the GSO queue relies on it): GSO random starts no longer begin
-    inside tall objects (lattice to 0.5 m, `start.skip_tall`).
+- **What:** the queued runs moved to the A100 cluster, a shared PBS cluster with an older NVIDIA driver (535,
+  CUDA 12.2). Each job builds its own environment (torch 2.14.1+cu126, warp 1.19.0 for CUDA 12, mujoco and
+  mujoco-warp 4.0.1) and renders on the GPU through EGL. One fix in `tacfind/envs/sim.py` (commit ef71f9a): when
+  `env.solver_iterations` is set, one throwaway step loads the kernels before any CUDA graph capture, because this
+  driver cannot load kernels inside a capture and has no conditional graph nodes. Also: the v25 / v26 presets now use
+  v24d's hand limits (commit e8c463b), and the report's Objects tab has a new YCB split page (Training / Eval / Out
+  boxes and a Refresh button, commit 64f5178).
+- **Why:** the H100 server was not available for these runs.
+- **Results** (measured, 1-GPU test, 4096 worlds, v24e preset):
+  - It trains, renders three-view videos, pauses and resumes.
+  - 2,500-3,000 env steps/s per A100; 46.6 GB GPU memory; about 1 CPU core and 19.9 GB RAM.
+  - Solver cap: no world reached a cap of 25 or 50 iterations; a cap of 25 was about 15 % faster than 50; a cap of
+    100 crashed with a segmentation fault. Chosen: `env.solver_iterations=50`.
 
 ### Ongoing
 
-- **What:** nothing runs. Queue prepared, **not started**, waiting for the user's new YCB split, the go and free GPUs
-  (server runner `chain_v24.py`, outside the repo; it refuses the YCB item without `--split-ok`):
-  1. [v29 + v32] collectors side by side on 2 + 2 GPUs (with 2-3 GPUs one after the other, large first);
-  2. [v30 + v33] perception, then v25's probe evaluation for each;
-  3. [v31 + v34] find, then v15's evaluation for each;
-  4. unchanged: [v24e + v24d] -> v25 -> v26 -> evaluation (also if a YCB chain fails).
-  A chain continues only if its own collector / perception passed v24d's / v25's gates; an advisory large-vs-base
-  line follows every step.
-- **Why:** does network capacity limit recognition and the actor?
-- **Predictions (not results):** the large collector learns more slowly at first and reaches a similar success by
-  1 B steps (within 0.05 of v32); the large perception raises training top-1 of the library by 0.05-0.15 and
-  zero-shot top-1 by less (0-0.05); the find runs differ by less than their perception. About 15-20 h per collector
-  on 2 GPUs (v12: 7.4 h on 4), 3-4 h per perception run, about 10 h per find run.
+- **What:** v24e (`blind_pinch_lift_gso_scratch_noobs`: the actor reads only touch) trains on 2 A100s since
+  2026-12-18 13:36 KST: 3816 iterations = 1 B env steps, `env.solver_iterations=50`. Measured in the first 40
+  iterations: about 5,300-6,000 env steps/s in total; success rate 0.03 at iteration 40.
+- **Why:** does the actor need the current observation, or is touch enough? First item of the GSO queue.
+- **Predictions (not results):** about 50 hours in all. Gates: success 0.40 and clamp fraction 0.60 at the end
+  (advisory 0.10 / 0.50 half-way).
 
 ### Future works
 
+The queue runs one job at a time on at most 2 A100s, in this order:
+
 | Step | What | Waits for |
 |---|---|---|
-| Run v21 / v22 / v23 | `+experiment=find_physics` / `find_dwell` / `find_dwell_physics`, 2 GPUs each; evaluate as v15 and re-run the stress test on the results | the user's choice and approval, free GPUs |
+| 1. v24d | Blind pinch from scratch on GSO (`blind_pinch_lift_gso_scratch`), the actor also reads the current observation | v24e |
+| 2. v25 | Perception on GSO, on the touch data of the better collector of v24d / v24e | v24d, the collector's gates |
+| 3. v26 + evaluation | Find on GSO, then the v15-style evaluation | v25's gates |
+| 4. v27, v28 | Softness per point (`exp/softness-points`): `+experiment=perception_soft_gso`, then `find_soft_gso` | v26 |
+| 5. v21-v23 | `+experiment=find_physics` / `find_dwell` / `find_dwell_physics`; evaluate as v15 and re-run the stress test | v28 |
+| 6. v29-v34 | YCB network-scale comparison: large chain v29 -> v30 -> v31, base control v32 -> v33 -> v34, each evaluated as v15 | the user's revised YCB split, chosen in the Objects tab |
+
+Other items, not queued:
+
+| Step | What | Waits for |
+|---|---|---|
 | Weighed masses | Weigh the marbles, toy airplane parts and Duplo bricks (and spot-check others) to replace the estimated `ycb.MASS_FIX` | access to the objects |
 | Contact stiffness | Add pad and object stiffness to the stress test (not tested so far) | a decision |
 | Recurrent actor | A GRU actor over z_touch / confidence so evidence accumulates across short touches without a hand-built map; a fallback if v22's dwell does not lift B | a decision |
@@ -83,9 +68,6 @@ _Updated after every change or finished experiment. Last update: 2026-12-17._
 | Catalogue variant | v18 with candidates = the whole object library instead of the scene's objects | a decision |
 | Physics speed-up | Sweep-and-prune broadphase, larger timestep | a decision |
 | GSO speed at 2048-8192 worlds | Rerun the bench sweep (`tacfind.train.bench`, YCB and GSO on the same idle GPU) | an idle GPU |
-| Queue 1: v29 + v32 | Collectors, large and base, from random weights on YCB with the new split | the user's new split and go, free GPUs |
-| Queue 2-3: v30 + v33, v31 + v34 | Perception and find of each chain, evaluated as v15 | each chain's own gates |
-| Queue 4: v24e + v24d -> v25 -> v26 | The GSO queue, unchanged | the YCB item (or `--skip-ycb`) |
 | Contrastive touch encoder | The touch encoder also trained by the contrastive loss (it is frozen in perception today) | a decision |
 | Larger v25 | v25 stays at the base size | the user's decision after v30 / v33 |
 | v24e spec | Report spec of the actor input with `policy.actor_obs: false` (its shape test fails) | a fix |
@@ -95,7 +77,6 @@ _Updated after every change or finished experiment. Last update: 2026-12-17._
 | Squeeze test of the softness map | Press a pad into soft and rigid objects and compare the indentation with the material values | a decision |
 | Verify GSO masses | Weigh or look up the masses estimated from material x volume (15 objects) | access to the objects |
 | GSO dataset review | Decide on the 67 objects that need attention (51 too long for the hand, loose-piece scans, packs, mislabelled scans, look-alike pairs); the page now groups them under four headings | the user's review |
-| Softness per point (v27 / v28) | Prepared on `exp/softness-points`: `+experiment=perception_soft_gso`, then `find_soft_gso` (softness on, rigidity channel on the target cloud, joint torque in the touch, 0.7 x URDF torque cap). Rigidity decoded from 1.5 s touch windows of the explorer: tactile 0.40, proprioception 0.27, chance 0.20 (5 classes, unseen objects) | v24d, the user's go |
 
 ## Runs
 
