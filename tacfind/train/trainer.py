@@ -75,6 +75,7 @@ class Trainer:
             self.model.load_state_dict(self.resumed["model"])
         elif cfg.init_from:  # weights (all, or the `init_only` modules); the optimiser starts fresh in run_stage
             self._init_weights(load_checkpoint(cfg.init_from, self.dev)["model"], cfg.get("init_only"))
+        self.cap_log_std()  # a fresh, loaded or resumed policy starts at or below the cap
         if self.world > 1:
             dist.broadcast_module(self.model)
         # contrastive library = this split's objects only: zero-shot shapes are never seen in training
@@ -145,6 +146,14 @@ class Trainer:
         if self.cfg.policy.get("floor_log_std") is not None:  # raise only the joints whose noise had become small
             with torch.no_grad():
                 self.model.policy.log_std.clamp_(min=self.cfg.policy.floor_log_std)
+
+    def cap_log_std(self) -> None:
+        """Clamp the policy's log std in place to `policy.max_log_std` (None: no cap). Called after loading and after
+        every optimiser step; every worker steps with the same averaged gradient and clamps, so all copies agree."""
+        cap = self.cfg.policy.get("max_log_std")
+        if cap is not None:  # v24e: the entropy bonus grew the noise std from 0.37 to 11.5
+            with torch.no_grad():
+                self.model.policy.log_std.clamp_(max=cap)
 
     # ------------------------------------------------------------------------------------------------ stages --
     def run(self) -> None:
@@ -492,6 +501,7 @@ class Trainer:
                         opt.zero_grad(set_to_none=True)
                         terms["ppo/skipped_steps"] = torch.ones((), device=self.dev)
                     opt.step()
+                    self.cap_log_std()
                 for k, v in terms.items():
                     terms_all[k].append(v.detach())
             if policy and dist.reduce_dict({"kl": torch.stack(terms_all["ppo/kl"][-len(mbs):]).mean()}, self.world,

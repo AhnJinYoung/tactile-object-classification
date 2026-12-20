@@ -32,8 +32,8 @@ class ActorCritic(nn.Module):
 
     def __init__(self, obs_dim: int, act_dim: int, priv_dim: int, dim: int, hidden: Sequence[int] = (256, 256, 128),
                  init_log_std: float = 0.0, blind: bool = False, actor_priv_dim: int = 0,
-                 reset_log_std: float | None = None, floor_log_std: float | None = None, split_norm: bool = False,
-                 from_blind: bool = False, direct: bool = False, scene_set: bool = False, scene_temp: float = 1.0,
+                 reset_log_std: float | None = None, floor_log_std: float | None = None,
+                 max_log_std: float | None = None, split_norm: bool = False, from_blind: bool = False, direct: bool = False, scene_set: bool = False, scene_temp: float = 1.0,
                  memory: dict | None = None, actor_obs: bool = True):
         """Args:
             obs_dim: D_o. act_dim: action size. priv_dim: privileged state size (0 = none).
@@ -42,6 +42,7 @@ class ActorCritic(nn.Module):
             actor_priv_dim: privileged object input of the actor (and so of the critic too); 0 = none.
             reset_log_std: log std set after loading `init_from` weights (applied by the trainer); None: keep.
             floor_log_std: lower bound put on the loaded log std (trainer; None: none): raises only small noise.
+            max_log_std: upper bound on the log std, kept after loading and every optimiser step (trainer; None: none).
             split_norm: (sighted only) LayerNorm z_touch and z_diff separately (`norm`, `norm_diff`) instead of
                 jointly, so the z_touch path equals the blind policy's.
             from_blind: `init_from` holds a blind policy: the trainer widens its weights (`widen_blind`).

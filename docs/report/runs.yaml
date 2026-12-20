@@ -318,7 +318,7 @@
   compare_with: v12
   status: planned
   model: "GSO dataset as v24a, with the start fix: the IK lattice reaches 0.5 m (was 0.33 m) and scenes with an object too tall to start above are dropped from the bank (start.skip_tall; 2 % of scenes). Hand torques capped at 0.8 x the lower of the repo table and the vendor URDF effort (hand_force_cap and finger_torque_cap both 0.8)"
-  changes: "v12's final design (relaxed clamp, q_low 0.15, carry budget 1 s, wedge timeout 2 s, thumb ladder, 2 s shaken hold, coupled fingers, tilted pre-pinch starts) trained from random weights in one stage (preset blind_pinch_lift_gso_scratch), action noise std 0.37 (log std -1.0). Pregrasp reverse curriculum: 70 % of episodes start at a pregrasp state, annealed linearly to 5 % at 60 % of the run. Over-force penalty above 16 N per pad (the 20 N fingertip maximum x 0.8). 1908 iterations = 1 B env steps on 4 GPUs x 4096 worlds. Gates: half-way (advisory) success 0.10 and clamp share 0.50; end success 0.40 and clamp share 0.60. First queue item, started together with v24e on half of the idle GPUs each. Prepared, not started."
+  changes: "v12's final design (relaxed clamp, q_low 0.15, carry budget 1 s, wedge timeout 2 s, thumb ladder, 2 s shaken hold, coupled fingers, tilted pre-pinch starts) trained from random weights in one stage (preset blind_pinch_lift_gso_scratch), action noise std 0.37 (log std -1.0). Pregrasp reverse curriculum: 70 % of episodes start at a pregrasp state, annealed linearly to 5 % at 60 % of the run. Over-force penalty above 16 N per pad (the 20 N fingertip maximum x 0.8). 1908 iterations = 1 B env steps on 4 GPUs x 4096 worlds. Gates: half-way (advisory) success 0.10 and clamp share 0.50; end success 0.40 and clamp share 0.60. First queue item, started together with v24e on half of the idle GPUs each. Prepared, not started. Action noise capped at its start value (policy.max_log_std -1.0, std 0.37) after v24e's noise runaway."
   outcome: ""
 
 - version: v24e
@@ -326,10 +326,10 @@
   date: 2026-12-18
   run: "*_v24e_blind_pinch_lift_gso_scratch_noobs"
   compare_with: v24d
-  status: running
+  status: stopped
   model: "GSO dataset as v24d"
   changes: "v24d with policy.actor_obs false (preset blind_pinch_lift_gso_scratch_noobs): the actor reads only the touch code z_touch (the touch encoder's mean-pooled code of the last 30 steps, current step included), the critic keeps o_t. Asks whether the current observation is needed by the actor. Same budget and gates as v24d: 1 B env steps, here 3816 iterations on 2 A100 x 4096 worlds. Runs on the A100 cluster (NVIDIA driver 535, CUDA 12.2) with the solver capped at a fixed 50 iterations (env.solver_iterations=50; in the 1-GPU test no world reached a cap of 25 or 50), started 2026-12-18 13:36 KST, alone; v24d follows it."
-  outcome: ""
+  outcome: "Ended 2026-12-20 at iteration 3800 of 3816 (996 M env steps, 2 A100, 52.5 h). Success peaked at 0.13 around iterations 400-700, then fell to 0 by iteration 2400 as the action noise std grew from 0.37 to 11.5; clamp fraction 0.67 at the end. Below its gate (success 0.40). The job was killed 16 iterations before the end when the cluster home directory hit its disk quota; only the final (collapsed) checkpoint was kept."
 
 - version: v25
   name: "perception on the GSO dataset"
@@ -378,7 +378,7 @@
   compare_with: v32
   status: planned
   model: "YCB objects with the user's new split v2: 30 training / 15 zero-shot objects (env.objects.split: v2, tacfind/envs/ycb.py), YCB zone and scenes as v12. Hand torques capped at 0.8 x the repo table and 0.8 x the vendor URDF effort (hand_force_cap, finger_torque_cap; v12: no cap)"
-  changes: "v32 with every network at the large scale (configs/scale/large.yaml: width 256, depth 3, 16 attention groups, relation width 32, policy MLPs 512-512-256): 5.25 M parameters (touch encoder 1.17 M, actor 0.63 M, critic 0.67 M; v32 1.14 M). Preset blind_pinch_lift_ycb_scratch_large. Same gates as v24d. First queue item, side by side with v32 on 2 + 2 GPUs. Waits for go."
+  changes: "v32 with every network at the large scale (configs/scale/large.yaml: width 256, depth 3, 16 attention groups, relation width 32, policy MLPs 512-512-256): 5.25 M parameters (touch encoder 1.17 M, actor 0.63 M, critic 0.67 M; v32 1.14 M). Preset blind_pinch_lift_ycb_scratch_large. Same gates as v24d. First queue item, side by side with v32 on 2 + 2 GPUs. Waits for go. Action noise capped at its start value (policy.max_log_std -1.0, std 0.37) after v24e's noise runaway."
   outcome: ""
 
 - version: v30
@@ -408,7 +408,7 @@
   compare_with: v12
   status: planned
   model: "YCB with the new split as v29"
-  changes: "The control of v29: v12's final design from random weights with v24d's recipe (init_from none, action noise std 0.37, pregrasp starts 70 % -> 5 % over the first 60 % of the run, 1 B env steps), on YCB with the new split; base network scale (v12's sizes). Differs from v12 also by the over-force penalty above 16 N per pad (v12: 30 N) and the 0.8 hand torque caps. Preset blind_pinch_lift_ycb_scratch. Gates as v24d. Waits for go."
+  changes: "The control of v29: v12's final design from random weights with v24d's recipe (init_from none, action noise std 0.37, pregrasp starts 70 % -> 5 % over the first 60 % of the run, 1 B env steps), on YCB with the new split; base network scale (v12's sizes). Differs from v12 also by the over-force penalty above 16 N per pad (v12: 30 N) and the 0.8 hand torque caps. Preset blind_pinch_lift_ycb_scratch. Gates as v24d. Waits for go. Action noise capped at its start value (policy.max_log_std -1.0, std 0.37) after v24e's noise runaway."
   outcome: ""
 
 - version: v33

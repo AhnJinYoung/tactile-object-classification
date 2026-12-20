@@ -14,7 +14,8 @@ name: blind_pinch_lift_ycb_scratch
 version: v32
 description: v32 blind pinch (v12's final design) from random weights on YCB with the new split - v24d's recipe, 16 N pad penalty, hand torques x 0.8; base scale (control of v29).
 init_from: null
-policy: {init_log_std: -1.0, reset_log_std: null}
+policy: {init_log_std: -1.0, reset_log_std: null,
+         max_log_std: -1.0}   # noise may shrink, never grow past std 0.37: v24e grew 0.37 -> 11.5, success 0.13 -> 0
 env:
   objects: {split: v2}
   hand_force_cap: 0.8
