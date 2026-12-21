@@ -26,7 +26,7 @@ ROBOT_FRAME = "table_sanity_150.png"  # a rendered frame of our scene: arm, hand
 ENV_VIDEO = "table_sanity.mp4"  # scripted explorer, no learning (environment check)
 YCB_FILE = REPO / "tacfind" / "envs" / "ycb.py"
 YCB_TABLES = {"v1": "OBJECTS", "v2": "OBJECTS_V2"}  # `ycb.SPLITS` by name: the source is parsed, not imported
-MAX_FILES = 480  # files a build may hold in all: the published artifact takes at most 512
+MAX_FILES = 496  # files a build may hold in all: the published artifact takes at most 512 (16 kept spare)
 GALLERY = "objects"  # runs/dev/objects/: written by tacfind/report/gallery.py (scripts/report.py --objects)
 SPRITE_QUALITY = 80  # WebP quality of the object sprites (their cells were saved at 60 and 70)
 

@@ -329,7 +329,7 @@
   status: stopped
   model: "GSO dataset as v24d"
   changes: "v24d with policy.actor_obs false (preset blind_pinch_lift_gso_scratch_noobs): the actor reads only the touch code z_touch (the touch encoder's mean-pooled code of the last 30 steps, current step included), the critic keeps o_t. Asks whether the current observation is needed by the actor. Same budget and gates as v24d: 1 B env steps, here 3816 iterations on 2 A100 x 4096 worlds. Runs on the A100 cluster (NVIDIA driver 535, CUDA 12.2) with the solver capped at a fixed 50 iterations (env.solver_iterations=50; in the 1-GPU test no world reached a cap of 25 or 50), started 2026-12-18 13:36 KST, alone; v24d follows it."
-  outcome: "Ended 2026-12-20 at iteration 3800 of 3816 (996 M env steps, 2 A100, 52.5 h). Success peaked at 0.13 around iterations 400-700, then fell to 0 by iteration 2400 as the action noise std grew from 0.37 to 11.5; clamp fraction 0.67 at the end. Below its gate (success 0.40). The job was killed 16 iterations before the end when the cluster home directory hit its disk quota; only the final (collapsed) checkpoint was kept."
+  outcome: "Ended 2026-12-20 after 3802 of 3816 iterations (997 M env steps, 2 A100, 52.5 h). Success peaked at about 0.13-0.14 around iterations 400-700 (100-185 M steps), then fell to near 0 by iteration 2400 (630 M) as the action noise std grew from 0.37 to 11.5; clamp fraction 0.67 in the final iteration (0.61 over the last 100 logged). Below its gate (success 0.40). The job was killed 14 iterations before the end when the cluster home directory hit its disk quota; the metrics log stops at iteration 3582 (939 M) and only the final (collapsed) checkpoint was kept."
 
 - version: v25
   name: "perception on the GSO dataset"

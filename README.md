@@ -8,7 +8,7 @@ one worker per GPU, gradients averaged).
 ![Architecture at training time: target encoder, touch encoder, point transformer and actor](docs/figures/architecture.png)
 
 Report page (results and interactive architecture): https://claude.ai/artifact/EpoKr3C6nwHUPQXc3pWKA3
-Built by `python scripts/report.py` into `docs/report/build/`; a build prints its file count and refuses more than 480
+Built by `python scripts/report.py` into `docs/report/build/`; a build prints its file count and refuses more than 496
 files, because the published artifact holds at most 512 (the Objects tab's images are packed into one sprite per view;
 the page holds no data URIs, which would keep the shared page from opening outside the organization).
 
@@ -87,6 +87,7 @@ page's Reports tab.
 <!-- runs:begin (generated from docs/report/runs.yaml) -->
 | Version | Name | Date | Reward | Physics | Env steps | Status | Outcome |
 |---|---|---|---|---|---|---|---|
+| v24e | blind pinch from scratch on the GSO dataset, actor without o_t | 2026-12-18 | new_point, new_object, lift, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 939.3 M | stopped | Ended 2026-12-20 after 3802 of 3816 iterations (997 M env steps, 2 A100, 52.5 h). Success peaked at about 0.13-0.14 around iterations 400-700 (100-185 M steps), then fell to near 0 by iteration 2400 (630 M) as the action noise std grew from 0.37 to 11.5; clamp fraction 0.67 in the final iteration (0.61 over the last 100 logged). Below its gate (success 0.40). The job was killed 14 iterations before the end when the cluster home directory hit its disk quota; the metrics log stops at iteration 3582 (939 M) and only the final (collapsed) checkpoint was kept. |
 | v24c | blind pinch, continued on the GSO dataset (v24, stage 3) | 2026-12-15 |  |  | n/a | withdrawn | Never started. |
 | v24b | blind pinch, pregrasp curriculum on the GSO dataset (v24, stage 2) | 2026-12-15 |  |  | n/a | withdrawn | Never started. |
 | v24a | blind touch + lift on the GSO dataset (v24, stage 1) | 2026-12-14 | new_point, new_object, lift | contacts stiff; arm force limit 40.0 N; staggered starts yes | 493.9 M | stopped | Stopped by the user at 494 M of 1 B env steps (941 of 1908 iterations, 2026-12-14 19:21 to 2026-12-15 02:16 UTC, 4 H100 x 4096 worlds). It avoided contact until about 330 M steps (contact share 0.05-0.2 %), then touched objects (12-16 % of steps, first touch within 5 s in about half of the episodes), and from about 430 M touched less (contact 2-4 %) while success began to rise: 1.8 % over the last 10 iterations (v6 at the same steps: 56 %). Below its gate (success 0.20, contact 0.08); v24b to v26 did not run. |
@@ -119,7 +120,6 @@ page's Reports tab.
 | v27 | perception with softness on the GSO dataset | 2026-12-15 |  |  | n/a | planned |  |
 | v26 | find on the GSO dataset | 2026-12-15 |  |  | n/a | planned |  |
 | v25 | perception on the GSO dataset | 2026-12-15 |  |  | n/a | planned |  |
-| v24e | blind pinch from scratch on the GSO dataset, actor without o_t | 2026-12-15 |  |  | n/a | planned |  |
 | v24d | blind pinch from scratch on the GSO dataset (corrected v24) | 2026-12-15 |  |  | n/a | planned |  |
 | v23 | find, dwell + realistic physics | 2026-12-08 |  |  | n/a | planned |  |
 | v22 | find, dwell + clean map | 2026-12-08 |  |  | n/a | planned |  |

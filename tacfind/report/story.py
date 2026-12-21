@@ -5,8 +5,9 @@ up whenever that folder holds story.json. Captions and the open decisions are th
 docs/report/notes.yaml (`story/<version>/<section id>`, `story/<version>/decision/<n>`).
 
     python -m tacfind.report.story v24a --ref v6 --soft <softness logs> --reach <reach.npz> --diag <diag dir>
+    python -m tacfind.report.story v24e
 
-Only v24a has a story so far: its sections are wired here (`build_v24a`).
+v24a's sections are wired here (`build_v24a`), v24e's in `tacfind.report.story_noise`.
 """
 
 import argparse
@@ -163,13 +164,19 @@ def build_v24a(out: Path, ref: str, soft: Path, reach: Path | None, diag: Path |
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("version", choices=["v24a"])
+    parser.add_argument("version", choices=["v24a", "v24e"])
     parser.add_argument("--ref", default="v6", help="reference version on the shared step axis")
-    parser.add_argument("--soft", type=Path, required=True, help="softness diagnostics outputs (dec_*, ps_*, sq2/)")
+    parser.add_argument("--soft", type=Path, help="softness diagnostics outputs (dec_*, ps_*, sq2/); v24a only")
     parser.add_argument("--reach", type=Path, help="reach.npz of tacfind.diagnostics.reach_map")
     parser.add_argument("--diag", type=Path, help="diagnosis videos and labels.yaml of the watched clips")
     args = parser.parse_args()
-    build_v24a(STORE / args.version / "story", args.ref, args.soft, args.reach, args.diag)
+    if args.version == "v24e":
+        from tacfind.report.story_noise import build_v24e
+        build_v24e(STORE / "v24e")
+    elif args.soft is None:
+        parser.error("v24a needs --soft")
+    else:
+        build_v24a(STORE / args.version / "story", args.ref, args.soft, args.reach, args.diag)
     print(f"story written to {STORE / args.version / 'story'}")
 
 
