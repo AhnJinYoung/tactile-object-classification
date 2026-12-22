@@ -379,7 +379,7 @@
   status: done
   model: "YCB objects with the user's new split v2: 30 training / 15 zero-shot objects (env.objects.split: v2, tacfind/envs/ycb.py), YCB zone and scenes as v12. Hand torques capped at 0.8 x the repo table and 0.8 x the vendor URDF effort (hand_force_cap, finger_torque_cap; v12: no cap)"
   changes: "v32 with every network at the large scale (configs/scale/large.yaml: width 256, depth 3, 16 attention groups, relation width 32, policy MLPs 512-512-256): 5.25 M parameters (touch encoder 1.17 M, actor 0.63 M, critic 0.67 M; v32 1.14 M). Preset blind_pinch_lift_ycb_scratch_large. Same gates as v24d. 1 B env steps = 3816 iterations on 2 A100 GPUs x 4096 worlds on the A100 cluster, solver capped at 50 iterations (env.solver_iterations=50). Action noise capped at its start value (policy.max_log_std -1.0, std 0.37) after v24e's noise runaway."
-  outcome: "Finished 1 B env steps (3816 iterations, 2 A100, 2026-12-21 01:30 to 2026-12-22 04:40 KST, 27 h 10 min). Success 0.91 (mean of the last 30 iterations; 0.52 at 300 M, 0.76 at 450 M, 0.86 at 700 M), clamp fraction 0.96: passed its gates (0.40, 0.60). Success from search starts 0.91 caught up with pregrasp starts 0.96. Holds less firm than v12: 0.63 survive the shake (v12 0.81), drop rate 0.36 (v12 0.19). Action noise std 0.37 -> 0.33 (the cap held); finger torque practically never at the cap. The dice is almost never lifted (also in v12)."
+  outcome: "Finished 1 B env steps (3816 iterations, 2 A100, 2026-12-21 01:30 to 2026-12-22 04:40 KST, 27 h 10 min). Success 0.91 (mean of the last 30 iterations; 0.52 at 300 M, 0.76 at 450 M, 0.86 at 700 M), clamp fraction 0.96: passed its gates (0.40, 0.60). Success from search starts 0.91 caught up with pregrasp starts 0.96. Holds less firm than v12: 0.63 survive the shake (v12 0.81), drop rate 0.36 (v12 0.19). Action noise std 0.37 -> 0.33 (the cap held); finger torque practically never at the cap. The dice is almost never lifted (also in v12). Correction (2026-12-23, 1,208 holds replayed on the CPU, 433 broken): the hold and drop numbers mostly count contact flicker. In 417 of the 433 broken holds the object was still carried and only the clamp rule failed, 291 times for one step; the object really left the hand in about 1 % of holds. The grip is still poor: in 35 % of the clamped carried steps the object turns more than 15 deg or shifts more than 2 cm in the hand within 1 s, with the largest pad force already at a median of 20 N."
 
 - version: v30
   name: "perception on YCB, large networks"
@@ -396,10 +396,10 @@
   date: 2026-12-22
   run: "*_v31_find_perception_ycb_large"
   compare_with: v34
-  status: running
+  status: done
   model: "YCB with the new split as v29"
-  changes: "v34 at the large scale (preset find_perception_ycb_large): v29's actor reading the frozen v30 z_diff and confidence (actor 0.76 M, critic 0.80 M parameters), evaluated as v15. 1145 iterations = 300 M env steps on 2 A100 on the A100 cluster (solver capped at 50 iterations), started 2026-12-22 09:44 KST; predicted end 18:30-19:30 KST the same day (a prediction). Then its evaluation, then v32 -> v33 -> v34, v24d -> v25 -> v26, v27 / v28, v21-v23."
-  outcome: ""
+  changes: "v34 at the large scale (preset find_perception_ycb_large): v29's actor reading the frozen v30 z_diff and confidence (actor 0.76 M, critic 0.80 M parameters), evaluated as v15. 1145 iterations = 300 M env steps on 2 A100 on the A100 cluster (solver capped at 50 iterations), 2026-12-22 09:44 to 17:54 KST."
+  outcome: "Finished 300 M env steps (1145 iterations, 2 A100, 8 h 10 min). Mean of the last 30 iterations on training objects: success 0.71, wrong pick 0.06, nothing picked 0.23, pick precision 0.93 (v15 0.69 / 0.08 / 0.22 / 0.90). Zero-shot probes during training stayed flat at about 0.3 success since 20 M steps (v15 about 0.55). The full evaluation is still to run, after v35 has its GPUs."
 
 - version: v32
   name: "blind pinch from scratch on YCB (base control)"
@@ -429,4 +429,14 @@
   status: planned
   model: "YCB with the new split as v29"
   changes: "v15 (the collector's actor reading the frozen matcher's z_diff and confidence, new input columns start at zero, target-gated reward, 20 s episodes, 300 M env steps on 2 GPUs) from v33, evaluated as v15 (preset find_perception_ycb). Needs v33 to pass. Waits for go."
+  outcome: ""
+
+- version: v35
+  name: "firm grip from scratch on YCB, 8 M network"
+  date: 2026-12-23
+  run: "*_v35_blind_firm_grip_ycb_scratch"
+  compare_with: v29
+  status: planned
+  model: "YCB with the new split as v29 (30 training objects), hand limits as v29. Finger friction uniform in 0.6-1.0 per world (v29 and all earlier YCB runs: always 1.0, because the hand's geoms outrank the objects in the contact rule)"
+  changes: "A new collector for contact-rich, tight grasps, at the user's request (2026-12-23) ahead of v32. Against v29: the lift reward of a clamped object scales with the grip quality g (0.3 + 0.7 g; envs/grip.py: squeeze margin against the weight and the off-centre lever, pads in contact, slip in the hand); a potential-based term pays firming up and charges loosening; 30 % of the pregrasp starts begin in a loosened grasp, and pregrasp starts end at 15 %, not 5 %; randomised finger friction; 8 M trained parameters (touch encoder 2.8 M with 8 layers, actor and critic 2.6 M each; v29 2.5 M). Observations, success definition, 16 N pad penalty and 0.8 torque caps are v29's. 1 B env steps = 3816 iterations on 2 A100. Several things change at once, so a difference to v29 cannot be assigned to one of them. Compare on success from search starts, grip quality (v29 0.44 on average while carrying) and the share of holds in which the object really leaves the hand. Preset blind_firm_grip_ycb_scratch."
   outcome: ""
