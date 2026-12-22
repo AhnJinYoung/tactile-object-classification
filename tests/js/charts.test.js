@@ -51,6 +51,12 @@ test('showcase: a tile picture is its cell of the group sprite', () => {
   assert.match(showcase.thumbStyle({ ...sp, cols: 1, rows: 1 }, 0), /background-position:0% 0%/);
 });
 
+test('showcase: a tile of a joined clip plays its time span, a single clip plays whole', () => {
+  const showcase = require(path.join(SRC, 'showcase.js'));
+  assert.equal(showcase.clipSrc({ clip: 'p.mp4', start: 10.1, end: 20.2 }), 'p.mp4#t=10.1,20.2');
+  assert.equal(showcase.clipSrc({ clip: 'a.mp4' }), 'a.mp4');
+});
+
 test('perception: a version report shows its summary and only the figures it has, health left to reports.js', () => {
   const perception = require(path.join(SRC, 'perception.js'));
   const h = (tag, attrs, ...kids) => ({ tag, kids: kids.flat() });

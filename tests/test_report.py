@@ -394,6 +394,23 @@ def test_poster_sprite_has_one_cell_per_clip(tmp_path):
     assert Image.open(tmp_path / "s.webp").size == (96, 32) and sprite(clips, tmp_path / "s.webp", 48, 2) == grid
 
 
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="ffmpeg not installed")
+def test_gallery_group_joins_its_clips_into_one_file(tmp_path):
+    """Two 1-s clips -> one joined 2-s clip, tiles with their spans, one published clip and one sprite."""
+    from tacfind.report.showcase import duration, gallery_group
+
+    for name in ("a", "b"):
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=c=red:s=96x32:d=1:r=10", "-c:v",
+                        "libx264", "-pix_fmt", "yuv420p", "-y", str(tmp_path / f"{name}.mp4")], check=True)
+    files = {}
+    group = gallery_group("T", "train", [("a.mp4", "a", "A"), ("b.mp4", "b", "B")], tmp_path, "p", files)
+    assert [(t["clip"], t["start"]) for t in group["tiles"]] == [("p/derived/pack_train.mp4", 0.0),
+                                                                 ("p/derived/pack_train.mp4", 1.0)]
+    assert group["tiles"][1]["end"] == pytest.approx(2.0, abs=0.05)
+    assert duration(tmp_path / "derived" / "pack_train.mp4") == pytest.approx(2.0, abs=0.15)
+    assert sorted(files) == ["p/derived/pack_train.mp4", "p/derived/sprite_train.webp"]
+
+
 def test_build_refuses_too_many_files(tmp_path):
     (tmp_path / "runs" / "dev").mkdir(parents=True)
     (tmp_path / "runs" / "dev" / "table_sanity.mp4").write_bytes(b"video")

@@ -318,7 +318,7 @@
   compare_with: v12
   status: planned
   model: "GSO dataset as v24a, with the start fix: the IK lattice reaches 0.5 m (was 0.33 m) and scenes with an object too tall to start above are dropped from the bank (start.skip_tall; 2 % of scenes). Hand torques capped at 0.8 x the lower of the repo table and the vendor URDF effort (hand_force_cap and finger_torque_cap both 0.8)"
-  changes: "v12's final design (relaxed clamp, q_low 0.15, carry budget 1 s, wedge timeout 2 s, thumb ladder, 2 s shaken hold, coupled fingers, tilted pre-pinch starts) trained from random weights in one stage (preset blind_pinch_lift_gso_scratch), action noise std 0.37 (log std -1.0). Pregrasp reverse curriculum: 70 % of episodes start at a pregrasp state, annealed linearly to 5 % at 60 % of the run. Over-force penalty above 16 N per pad (the 20 N fingertip maximum x 0.8). 1908 iterations = 1 B env steps on 4 GPUs x 4096 worlds. Gates: half-way (advisory) success 0.10 and clamp share 0.50; end success 0.40 and clamp share 0.60. First queue item, started together with v24e on half of the idle GPUs each. Prepared, not started. Action noise capped at its start value (policy.max_log_std -1.0, std 0.37) after v24e's noise runaway."
+  changes: "v12's final design (relaxed clamp, q_low 0.15, carry budget 1 s, wedge timeout 2 s, thumb ladder, 2 s shaken hold, coupled fingers, tilted pre-pinch starts) trained from random weights in one stage (preset blind_pinch_lift_gso_scratch), action noise std 0.37 (log std -1.0). Pregrasp reverse curriculum: 70 % of episodes start at a pregrasp state, annealed linearly to 5 % at 60 % of the run. Over-force penalty above 16 N per pad (the 20 N fingertip maximum x 0.8). Gates: half-way (advisory) success 0.10 and clamp share 0.50; end success 0.40 and clamp share 0.60. Queued; 3816 iterations = 1 B env steps on 2 A100 GPUs x 4096 worlds on the A100 cluster (solver capped at 50 iterations as v24e), after v34. Action noise capped at its start value (policy.max_log_std -1.0, std 0.37) after v24e's noise runaway."
   outcome: ""
 
 - version: v24e
@@ -373,32 +373,32 @@
 
 - version: v29
   name: "blind pinch from scratch on YCB, large networks"
-  date: 2026-12-16
+  date: 2026-12-21
   run: "*_v29_blind_pinch_lift_ycb_scratch_large"
   compare_with: v32
-  status: planned
+  status: done
   model: "YCB objects with the user's new split v2: 30 training / 15 zero-shot objects (env.objects.split: v2, tacfind/envs/ycb.py), YCB zone and scenes as v12. Hand torques capped at 0.8 x the repo table and 0.8 x the vendor URDF effort (hand_force_cap, finger_torque_cap; v12: no cap)"
-  changes: "v32 with every network at the large scale (configs/scale/large.yaml: width 256, depth 3, 16 attention groups, relation width 32, policy MLPs 512-512-256): 5.25 M parameters (touch encoder 1.17 M, actor 0.63 M, critic 0.67 M; v32 1.14 M). Preset blind_pinch_lift_ycb_scratch_large. Same gates as v24d. First queue item, side by side with v32 on 2 + 2 GPUs. Waits for go. Action noise capped at its start value (policy.max_log_std -1.0, std 0.37) after v24e's noise runaway."
-  outcome: ""
+  changes: "v32 with every network at the large scale (configs/scale/large.yaml: width 256, depth 3, 16 attention groups, relation width 32, policy MLPs 512-512-256): 5.25 M parameters (touch encoder 1.17 M, actor 0.63 M, critic 0.67 M; v32 1.14 M). Preset blind_pinch_lift_ycb_scratch_large. Same gates as v24d. 1 B env steps = 3816 iterations on 2 A100 GPUs x 4096 worlds on the A100 cluster, solver capped at 50 iterations (env.solver_iterations=50). Action noise capped at its start value (policy.max_log_std -1.0, std 0.37) after v24e's noise runaway."
+  outcome: "Finished 1 B env steps (3816 iterations, 2 A100, 2026-12-21 01:30 to 2026-12-22 04:40 KST, 27 h 10 min). Success 0.91 (mean of the last 30 iterations; 0.52 at 300 M, 0.76 at 450 M, 0.86 at 700 M), clamp fraction 0.96: passed its gates (0.40, 0.60). Success from search starts 0.91 caught up with pregrasp starts 0.96. Holds less firm than v12: 0.63 survive the shake (v12 0.81), drop rate 0.36 (v12 0.19). Action noise std 0.37 -> 0.33 (the cap held); finger torque practically never at the cap. The dice is almost never lifted (also in v12)."
 
 - version: v30
   name: "perception on YCB, large networks"
-  date: 2026-12-16
+  date: 2026-12-22
   run: "*_v30_perception_latent_ycb_large"
   compare_with: v33
-  status: planned
+  status: done
   model: "YCB with the new split as v29"
-  changes: "v33 at the large scale, on touch data of the frozen v29 collector (preset perception_latent_ycb_large): target encoder 1.62 M, matcher 0.95 M parameters (v14 / v33: 0.30 M, 0.24 M). Same gates as v25. Needs v29 to pass. Waits for go."
-  outcome: ""
+  changes: "v33 at the large scale, on touch data of the frozen v29 collector (preset perception_latent_ycb_large): target encoder 1.62 M, matcher 0.95 M parameters (v14 / v33: 0.30 M, 0.24 M). Same gates as v25. Contrastive stage 382 iterations, then confidence stage 191 (150 M env steps on 2 A100 on the A100 cluster, solver capped at 50 iterations), from v29's final checkpoint."
+  outcome: "Finished 150 M env steps (573 iterations, 2 A100, 2026-12-22 05:13 to 09:35 KST, 4 h 22 min). Training objects (30): confidence AUROC target vs distractor 0.94, top-1 among the scene's objects 0.93 (chance 0.39), top-1 in the library 0.64. Zero-shot objects (15, last probe): AUROC 0.79, top-1 in the scene 0.72 (chance 0.38), top-1 in the library 0.26. Passed its gate (AUROC 0.70, top-1 in the scene 1.3 x chance) on both sets. v14 (first split, v12 collector): 0.93 / 0.87 AUROC. The first start crashed (PyTorch on the cluster could not compile a kernel without Python headers); restarted with TORCH_DISABLE_NATIVE_JIT=1."
 
 - version: v31
   name: "find on YCB, large networks"
-  date: 2026-12-16
+  date: 2026-12-22
   run: "*_v31_find_perception_ycb_large"
   compare_with: v34
-  status: planned
+  status: running
   model: "YCB with the new split as v29"
-  changes: "v34 at the large scale (preset find_perception_ycb_large): v29's actor reading the frozen v30 z_diff and confidence (actor 0.76 M, critic 0.80 M parameters), evaluated as v15. Needs v30 to pass. Waits for go."
+  changes: "v34 at the large scale (preset find_perception_ycb_large): v29's actor reading the frozen v30 z_diff and confidence (actor 0.76 M, critic 0.80 M parameters), evaluated as v15. 1145 iterations = 300 M env steps on 2 A100 on the A100 cluster (solver capped at 50 iterations), started 2026-12-22 09:44 KST; predicted end 18:30-19:30 KST the same day (a prediction). Then its evaluation, then v32 -> v33 -> v34, v24d -> v25 -> v26, v27 / v28, v21-v23."
   outcome: ""
 
 - version: v32

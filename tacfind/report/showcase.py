@@ -3,9 +3,11 @@ scenes and per-object clips written by `scripts/evaluate.py --showcase` (`tacfin
 
 The material is copied into the report store, `runs/reports/<version>/showcase/` (git-ignored), by
     python -m tacfind.report.showcase <version> <showcase dir>       (or scripts/milestone.py --showcase <dir>)
-and picked up by `tacfind.report.versions` whenever that folder exists. Clips (also failures/<split>_<object>.mp4,
-failed attempts) are published as they are; one WebP sprite of posters (middle frames, ffmpeg) per gallery group and
-WebP contact sheets are made at build time into `showcase/derived/`.
+and picked up by `tacfind.report.versions` whenever that folder exists. The clips of each gallery group (also
+failures/<split>_<object>.mp4, failed attempts) are joined without re-encoding into one MP4 per group, and a tile plays
+its time span of it (the published artifact holds at most 512 files); one WebP sprite of posters (middle frames,
+ffmpeg) per group and WebP contact sheets are made at build time into `showcase/derived/`. Clips that cannot be read
+or joined are published one by one.
 """
 
 import argparse
@@ -15,6 +17,7 @@ import subprocess
 from io import BytesIO
 from pathlib import Path
 
+import numpy as np
 from PIL import Image
 
 from tacfind.report.configs import REPO
@@ -37,16 +40,53 @@ def import_showcase(src: Path, version: str, store: Path = STORE) -> Path:
     return dest
 
 
-def middle_frame(clip: Path, width: int) -> Image.Image | None:
-    """The middle frame of `clip` scaled to `width` px (None without ffmpeg or for an unreadable clip)."""
-    if not shutil.which("ffmpeg"):
+def duration(clip: Path) -> float | None:
+    """Length of `clip` in s (None without ffmpeg or for an unreadable clip)."""
+    if not shutil.which("ffprobe"):
         return None
     probe = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(clip)],
                            capture_output=True, text=True)
     try:
-        mid = float(probe.stdout.strip()) / 2
+        return float(probe.stdout.strip())
     except ValueError:
         return None
+
+
+def pack(clips: list[Path], out: Path) -> list[float] | None:
+    """Join `clips` (one encoding: they come from one recorder) into `out` without re-encoding. Kept while newer than
+    every clip and made from the same clip list (`out`.json).
+
+    Returns:
+        Start times of the clips in `out` and its end, s (len(clips) + 1), or None when a clip cannot be read or
+        ffmpeg fails (the clips are then published one by one).
+    """
+    meta, names = out.with_suffix(".json"), [c.name for c in clips]
+    if out.is_file() and meta.is_file() and out.stat().st_mtime >= max(c.stat().st_mtime for c in clips):
+        cached = json.loads(meta.read_text())
+        if cached["clips"] == names:
+            return cached["bounds"]
+    lengths = [duration(c) for c in clips]
+    if not shutil.which("ffmpeg") or None in lengths:
+        return None
+    out.parent.mkdir(parents=True, exist_ok=True)
+    listing = out.with_suffix(".txt")
+    listing.write_text("".join(f"file '{c.resolve()}'\n" for c in clips))
+    done = subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", str(listing), "-c", "copy",
+                           "-movflags", "+faststart", str(out)], capture_output=True)
+    listing.unlink()
+    if done.returncode != 0:
+        return None
+    bounds = [round(float(t), 3) for t in np.concatenate([[0.0], np.cumsum(lengths)])]
+    meta.write_text(json.dumps({"clips": names, "bounds": bounds}))
+    return bounds
+
+
+def middle_frame(clip: Path, width: int) -> Image.Image | None:
+    """The middle frame of `clip` scaled to `width` px (None without ffmpeg or for an unreadable clip)."""
+    length = duration(clip)
+    if length is None or not shutil.which("ffmpeg"):
+        return None
+    mid = length / 2
     png = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{mid:.2f}", "-i", str(clip), "-frames:v", "1", "-vf",
                           f"scale={width}:-2", "-f", "image2pipe", "-vcodec", "png", "-"], capture_output=True)
     return Image.open(BytesIO(png.stdout)).convert("RGB") if png.returncode == 0 and png.stdout else None
@@ -82,18 +122,27 @@ def sprite(clips: list[Path], out: Path, width: int = SPRITE_WIDTH, cols: int = 
 
 def gallery_group(title: str, key: str, items: list[tuple[str, str, str]], folder: Path, prefix: str,
                   files: dict[str, Path]) -> dict | None:
-    """A gallery group of clips with one sprite of posters; `items` = [(clip path in `folder`, tile label, player
-    caption)], missing clips skipped; adds the published files to `files`. None when no clip exists."""
+    """A gallery group of clips with one sprite of posters and one joined clip (`pack`); `items` = [(clip path in
+    `folder`, tile label, player caption)], missing clips skipped; adds the published files to `files`. A tile's
+    `start` / `end` (s) give its span of the joined clip. None when no clip exists."""
     items = [i for i in items if i[0] and (folder / i[0]).is_file()]
     if not items:
         return None
-    files |= {f"{prefix}/{rel}": folder / rel for rel, _, _ in items}
+    joined = folder / "derived" / f"pack_{key}.mp4"
+    bounds = pack([folder / rel for rel, _, _ in items], joined) if len(items) > 1 else None
+    if bounds:
+        files[f"{prefix}/derived/{joined.name}"] = joined
+        tiles = [{"clip": f"{prefix}/derived/{joined.name}", "start": a, "end": b, "label": label, "caption": cap}
+                 for (_, label, cap), a, b in zip(items, bounds, bounds[1:])]
+    else:
+        files |= {f"{prefix}/{rel}": folder / rel for rel, _, _ in items}
+        tiles = [{"clip": f"{prefix}/{rel}", "label": label, "caption": cap} for rel, label, cap in items]
     out = folder / "derived" / f"sprite_{key}.webp"
     grid = sprite([folder / rel for rel, _, _ in items], out)
     if grid:
         files[f"{prefix}/derived/{out.name}"] = out
     return {"title": title, "sprite": {"src": f"{prefix}/derived/{out.name}", **grid} if grid else None,
-            "tiles": [{"clip": f"{prefix}/{rel}", "label": label, "caption": cap} for rel, label, cap in items]}
+            "tiles": tiles}
 
 
 def summary(objects: list[dict], label: str) -> list[str]:

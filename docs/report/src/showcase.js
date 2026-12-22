@@ -1,7 +1,8 @@
 // Showcase block of a version's report (Reports tab), from tacfind/report/showcase.py: summary, per-object outcome
 // table (worst first within each split), contact sheets, and the clips (cluttered scenes, training, zero-shot, failed
 // attempts). One shared player loads a clip only when its tile is chosen, so the page stays light; tiles are buttons
-// whose picture is a cell of one poster sprite per group.
+// whose picture is a cell of one poster sprite per group. A group's clips may be joined into one file: a tile then
+// plays its time span of it (`start` / `end` s) and loops within it.
 (function (root) {
   'use strict';
   const doc = root.document;
@@ -35,20 +36,32 @@
     return h('div', { class: 'scroll-x sc-table' }, h('table', {}, h('thead', {}, head), h('tbody', {}, rows)));
   }
 
+  /** Source of tile `t`: its clip, or its time span of the group's joined clip (a media fragment). */
+  const clipSrc = (t) => (t.end === undefined ? t.clip : `${t.clip}#t=${t.start},${t.end}`);
+
   function gallery(sc) {
-    const video = h('video', { id: 'showcase-player', controls: '', loop: '', muted: '', playsinline: '', preload: 'none' });
+    let span = null;  // {start, end} s of the chosen tile in a joined clip; the browser pauses at its end
+    const replay = () => {
+      if (span && video.currentTime >= span.end - 0.2) {
+        video.currentTime = span.start;
+        video.play().catch(() => {});
+      }
+    };
+    const video = h('video', { id: 'showcase-player', controls: '', loop: '', muted: '', playsinline: '', preload: 'none',
+      onpause: replay, ontimeupdate: replay });
     const caption = h('figcaption', { 'aria-live': 'polite' }, 'Choose an object below to load its clip.');
     const tiles = [];
     const show = (t, play) => {
-      video.src = t.clip;
+      video.src = clipSrc(t);
+      span = t.end === undefined ? null : { start: t.start, end: t.end };
       caption.textContent = t.caption;
-      for (const b of tiles) b.setAttribute('aria-pressed', String(b.dataset.clip === t.clip));
+      for (const b of tiles) b.setAttribute('aria-pressed', String(b.dataset.clip === clipSrc(t)));
       if (play) video.play().catch(() => {});
     };
     const groups = sc.groups.map((g) => h('div', {}, h('h5', {}, g.title), h('div', { class: 'sc-tiles' },
       g.tiles.map((t, i) => {
         const pic = g.sprite ? h('span', { class: 'sc-thumb', style: thumbStyle(g.sprite, i) }) : null;
-        const b = h('button', { type: 'button', class: 'sc-tile', 'data-clip': t.clip, 'aria-pressed': 'false',
+        const b = h('button', { type: 'button', class: 'sc-tile', 'data-clip': clipSrc(t), 'aria-pressed': 'false',
           onclick: () => show(t, true) }, pic, h('span', {}, t.label));
         tiles.push(b);
         return b;
@@ -85,6 +98,6 @@
   }
 
   root.TF = root.TF || {};
-  root.TF.showcase = { render, forceText, thumbStyle };
+  root.TF.showcase = { render, forceText, thumbStyle, clipSrc };
   if (typeof module === 'object' && module.exports) module.exports = root.TF.showcase;
 })(typeof window !== 'undefined' ? window : globalThis);

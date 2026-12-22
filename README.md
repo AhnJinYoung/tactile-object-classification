@@ -9,37 +9,47 @@ one worker per GPU, gradients averaged).
 
 Report page (results and interactive architecture): https://claude.ai/artifact/EpoKr3C6nwHUPQXc3pWKA3
 Built by `python scripts/report.py` into `docs/report/build/`; a build prints its file count and refuses more than 496
-files, because the published artifact holds at most 512 (the Objects tab's images are packed into one sprite per view;
-the page holds no data URIs, which would keep the shared page from opening outside the organization).
+files, because the published artifact holds at most 512 (the Objects tab's images are packed into one sprite per view,
+each showcase gallery's clips into one video per group; the page holds no data URIs, which would keep the shared
+page from opening outside the organization).
 
 ## Current state
 
-_Updated after every change or finished experiment. Last update: 2026-12-18._
+_Updated after every change or finished experiment. Last update: 2026-12-22._
 
 ### Previous work done
 
-- **What:** the queued runs moved to the A100 cluster, a shared PBS cluster with an older NVIDIA driver (535,
-  CUDA 12.2). Each job builds its own environment (torch 2.14.1+cu126, warp 1.19.0 for CUDA 12, mujoco and
-  mujoco-warp 4.0.1) and renders on the GPU through EGL. One fix in `tacfind/envs/sim.py` (commit ef71f9a): when
-  `env.solver_iterations` is set, one throwaway step loads the kernels before any CUDA graph capture, because this
-  driver cannot load kernels inside a capture and has no conditional graph nodes. Also: the v25 / v26 presets now use
-  v24d's hand limits (commit e8c463b), and the report's Objects tab has a new YCB split page (Training / Eval / Out
-  boxes and a Refresh button, commit 64f5178).
-- **Why:** the H100 server was not available for these runs.
-- **Results** (measured, 1-GPU test, 4096 worlds, v24e preset):
-  - It trains, renders three-view videos, pauses and resumes.
-  - 2,500-3,000 env steps/s per A100; 46.6 GB GPU memory; about 1 CPU core and 19.9 GB RAM.
-  - Solver cap: no world reached a cap of 25 or 50 iterations; a cap of 25 was about 15 % faster than 50; a cap of
-    100 crashed with a segmentation fault. Chosen: `env.solver_iterations=50`.
+- **What:** v29 and v30, the first two stages of the large-network chain on YCB split v2 (30 training / 15 zero-shot
+  objects), ran on the A100 cluster (2 A100, `env.solver_iterations=50`). v29: the blind pinch-and-lift collector
+  from random weights, large networks, action noise capped (`policy.max_log_std=-1.0`), 1 B env steps (3816
+  iterations, 27 h 10 min). v30: perception (target encoder + latent matcher) on the frozen v29 collector, 150 M
+  env steps (382 contrastive + 191 confidence iterations, 4 h 22 min). Their reports are on the page. Two cluster
+  fixes during the night: v30's first start crashed because PyTorch tried to compile a kernel without the Python
+  headers (fixed with `TORCH_DISABLE_NATIVE_JIT=1` in the job script); the cluster home filled up because the NVIDIA
+  driver cached our jobs' compiled kernels there (431 MB since 18 Dec, very likely also what filled it during v24e;
+  fixed by pointing `CUDA_CACHE_PATH` to node memory). The report page now joins each showcase gallery's clips into
+  one video per group (a tile plays its span): with v29 and v30 the build holds 332 files instead of 520.
+- **Why:** does the v12 recipe work from scratch on the new split with large networks and a noise cap, and does
+  perception on top of it pass its gate? First chain of the YCB network-scale comparison (v32-v34 are the base-size
+  control).
+- **Results** (measured):
+  - v29 passed its gates: success 0.91 (mean of the last 30 iterations; 0.52 at 300 M, 0.76 at 450 M, 0.86 at
+    700 M), clamp fraction 0.96. Success from search starts (0.91) caught up with pregrasp starts (0.96).
+  - Holds are less firm than v12's: 0.63 survive the shake (v12 0.81), drop rate 0.36 (v12 0.19). The noise cap
+    held (action std 0.37 -> 0.33, no runaway as in v24e); finger torque practically never at the cap; the dice is
+    almost never lifted (as in v12). Videos: clean pinches and lifts of small objects, the pitcher lifted by its rim;
+    large lying objects are sometimes pushed with open fingers.
+  - v30 passed its gates. Training objects: AUROC 0.94, top-1 in the scene 0.93 (chance 0.39), top-1 in the library
+    0.64. Zero-shot objects: AUROC 0.79, top-1 in the scene 0.72 (chance 0.38), top-1 in the library 0.26
+    (v14 on the first split, zero-shot objects: AUROC 0.87, top-1 in the scene 0.81, chance 0.35).
 
 ### Ongoing
 
-- **What:** v24e (`blind_pinch_lift_gso_scratch_noobs`: the actor reads only touch) trains on 2 A100s since
-  2026-12-18 13:36 KST: 3816 iterations = 1 B env steps, `env.solver_iterations=50`. Measured in the first 40
-  iterations: about 5,300-6,000 env steps/s in total; success rate 0.03 at iteration 40.
-- **Why:** does the actor need the current observation, or is touch enough? First item of the GSO queue.
-- **Predictions (not results):** about 50 hours in all. Gates: success 0.40 and clamp fraction 0.60 at the end
-  (advisory 0.10 / 0.50 half-way).
+- **What:** v31 (`find_perception_ycb_large`): v29's actor reading the frozen v30 `z_diff` and confidence,
+  target-gated reward, 1145 iterations = 300 M env steps on 2 A100 since 2026-12-22 09:44 KST.
+- **Why:** last stage of the large chain: does the policy find and lift the target among distractors?
+- **Predictions (not results):** ends about 18:30-19:30 KST on 2026-12-22. Success and pick precision near v15's
+  (0.69 / 0.90 on training objects), lower on zero-shot objects, where v30's matcher is weaker than v14's.
 
 ### Future works
 
@@ -47,12 +57,11 @@ The queue runs one job at a time on at most 2 A100s, in this order:
 
 | Step | What | Waits for |
 |---|---|---|
-| 1. v24d | Blind pinch from scratch on GSO (`blind_pinch_lift_gso_scratch`), the actor also reads the current observation | v24e |
-| 2. v25 | Perception on GSO, on the touch data of the better collector of v24d / v24e | v24d, the collector's gates |
-| 3. v26 + evaluation | Find on GSO, then the v15-style evaluation | v25's gates |
+| 1. v31 evaluation | v15-style evaluation of v31 (training and zero-shot objects) | v31 |
+| 2. v32 -> v33 -> v34 | Base-size control chain on YCB split v2: collector, perception, find | v31's evaluation |
+| 3. v24d -> v25 -> v26 | Blind pinch from scratch on GSO (actor with the observation, noise capped), perception, find | v34 |
 | 4. v27, v28 | Softness per point (`exp/softness-points`): `+experiment=perception_soft_gso`, then `find_soft_gso` | v26 |
 | 5. v21-v23 | `+experiment=find_physics` / `find_dwell` / `find_dwell_physics`; evaluate as v15 and re-run the stress test | v28 |
-| 6. v29-v34 | YCB network-scale comparison: large chain v29 -> v30 -> v31, base control v32 -> v33 -> v34, each evaluated as v15 | the user's revised YCB split, chosen in the Objects tab |
 
 Other items, not queued:
 
@@ -87,6 +96,9 @@ page's Reports tab.
 <!-- runs:begin (generated from docs/report/runs.yaml) -->
 | Version | Name | Date | Reward | Physics | Env steps | Status | Outcome |
 |---|---|---|---|---|---|---|---|
+| v31 | find on YCB, large networks | 2026-12-22 |  |  | n/a | running |  |
+| v30 | perception on YCB, large networks | 2026-12-22 | new_point, new_object, lift, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 150.2 M | done | Finished 150 M env steps (573 iterations, 2 A100, 2026-12-22 05:13 to 09:35 KST, 4 h 22 min). Training objects (30): confidence AUROC target vs distractor 0.94, top-1 among the scene's objects 0.93 (chance 0.39), top-1 in the library 0.64. Zero-shot objects (15, last probe): AUROC 0.79, top-1 in the scene 0.72 (chance 0.38), top-1 in the library 0.26. Passed its gate (AUROC 0.70, top-1 in the scene 1.3 x chance) on both sets. v14 (first split, v12 collector): 0.93 / 0.87 AUROC. The first start crashed (PyTorch on the cluster could not compile a kernel without Python headers); restarted with TORCH_DISABLE_NATIVE_JIT=1. |
+| v29 | blind pinch from scratch on YCB, large networks | 2026-12-21 | new_point, new_object, lift, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 1000.3 M | done | Finished 1 B env steps (3816 iterations, 2 A100, 2026-12-21 01:30 to 2026-12-22 04:40 KST, 27 h 10 min). Success 0.91 (mean of the last 30 iterations; 0.52 at 300 M, 0.76 at 450 M, 0.86 at 700 M), clamp fraction 0.96: passed its gates (0.40, 0.60). Success from search starts 0.91 caught up with pregrasp starts 0.96. Holds less firm than v12: 0.63 survive the shake (v12 0.81), drop rate 0.36 (v12 0.19). Action noise std 0.37 -> 0.33 (the cap held); finger torque practically never at the cap. The dice is almost never lifted (also in v12). |
 | v24e | blind pinch from scratch on the GSO dataset, actor without o_t | 2026-12-18 | new_point, new_object, lift, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 939.3 M | stopped | Ended 2026-12-20 after 3802 of 3816 iterations (997 M env steps, 2 A100, 52.5 h). Success peaked at about 0.13-0.14 around iterations 400-700 (100-185 M steps), then fell to near 0 by iteration 2400 (630 M) as the action noise std grew from 0.37 to 11.5; clamp fraction 0.67 in the final iteration (0.61 over the last 100 logged). Below its gate (success 0.40). The job was killed 14 iterations before the end when the cluster home directory hit its disk quota; the metrics log stops at iteration 3582 (939 M) and only the final (collapsed) checkpoint was kept. |
 | v24c | blind pinch, continued on the GSO dataset (v24, stage 3) | 2026-12-15 |  |  | n/a | withdrawn | Never started. |
 | v24b | blind pinch, pregrasp curriculum on the GSO dataset (v24, stage 2) | 2026-12-15 |  |  | n/a | withdrawn | Never started. |
@@ -113,9 +125,6 @@ page's Reports tab.
 | v34 | find on YCB (base control) | 2026-12-16 |  |  | n/a | planned |  |
 | v33 | perception on YCB (base control) | 2026-12-16 |  |  | n/a | planned |  |
 | v32 | blind pinch from scratch on YCB (base control) | 2026-12-16 |  |  | n/a | planned |  |
-| v31 | find on YCB, large networks | 2026-12-16 |  |  | n/a | planned |  |
-| v30 | perception on YCB, large networks | 2026-12-16 |  |  | n/a | planned |  |
-| v29 | blind pinch from scratch on YCB, large networks | 2026-12-16 |  |  | n/a | planned |  |
 | v28 | find with softness on the GSO dataset | 2026-12-15 |  |  | n/a | planned |  |
 | v27 | perception with softness on the GSO dataset | 2026-12-15 |  |  | n/a | planned |  |
 | v26 | find on the GSO dataset | 2026-12-15 |  |  | n/a | planned |  |
