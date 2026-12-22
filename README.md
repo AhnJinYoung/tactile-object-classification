@@ -39,11 +39,13 @@ _Updated after every change or finished experiment. Last update: 2026-12-23._
 
 ### Ongoing
 
-- **What:** v35 (`blind_firm_grip_ycb_scratch`), submitted 2026-12-23 01:09 KST, waiting for 2 free A100s: 3816
-  iterations = 1 B env steps from random weights on the 30 training objects. A video every 100 M steps.
-- **Why:** a collector that holds objects firmly should give steadier touch data and transfer better to the real hand.
-- **Predictions (not results):** somewhat longer than v29's 27 h (larger network). Grip quality above v29's 0.44;
-  success may rise more slowly than v29's, because a loose lift earns less and friction is lower on average.
+- **What:** v35 (`blind_firm_grip_ycb_scratch`), training since 2026-12-23 05:47 KST on one A100 (8192 worlds, the same
+  262,144 env steps per iteration as 2 x 4096): 3816 iterations = 1 B env steps from random weights on the 30 training
+  objects. A video every 100 M steps. In parallel, on CPU: v31's evaluation and the feature probe of v30.
+- **Why:** a collector that holds objects firmly should give steadier touch data and transfer better to the real hand;
+  the probe tells at which stage the zero-shot objects are lost.
+- **Predictions (not results):** about 48 h at the first iterations' speed (5.3-6.0 k env steps/s). Grip quality above
+  v29's 0.44; success may rise more slowly than v29's, because a loose lift earns less and friction is lower on average.
 
 ### Future works
 
@@ -51,7 +53,7 @@ The queue runs one job at a time on at most 2 A100s, in this order:
 
 | Step | What | Waits for |
 |---|---|---|
-| 1. v31 evaluation | v15-style evaluation of v31 (training and zero-shot objects), and the frozen-feature probe of v30 | v35 |
+| 1. v31 evaluation | v15-style evaluation of v31 (training and zero-shot objects), and the frozen-feature probe of v30 | running on CPU |
 | 2. v32 -> v33 -> v34 | Base-size control chain on YCB split v2: collector, perception, find | v31's evaluation |
 | 3. v24d -> v25 -> v26 | Blind pinch from scratch on GSO (actor with the observation, noise capped), perception, find | v34 |
 | 4. v27, v28 | Softness per point (`exp/softness-points`): `+experiment=perception_soft_gso`, then `find_soft_gso` | v26 |
@@ -90,7 +92,8 @@ page's Reports tab.
 <!-- runs:begin (generated from docs/report/runs.yaml) -->
 | Version | Name | Date | Reward | Physics | Env steps | Status | Outcome |
 |---|---|---|---|---|---|---|---|
-| v31 | find on YCB, large networks | 2026-12-22 |  |  | n/a | done | Finished 300 M env steps (1145 iterations, 2 A100, 8 h 10 min). Mean of the last 30 iterations on training objects: success 0.71, wrong pick 0.06, nothing picked 0.23, pick precision 0.93 (v15 0.69 / 0.08 / 0.22 / 0.90). Zero-shot probes during training stayed flat at about 0.3 success since 20 M steps (v15 about 0.55). The full evaluation is still to run, after v35 has its GPUs. |
+| v35 | firm grip from scratch on YCB, 8 M network | 2026-12-23 |  |  | n/a | running |  |
+| v31 | find on YCB, large networks | 2026-12-22 |  |  | n/a | done | Finished 300 M env steps (1145 iterations, 2 A100, 8 h 10 min). Mean of the last 30 iterations on training objects: success 0.71, wrong pick 0.06, nothing picked 0.23, pick precision 0.93 (v15 0.69 / 0.08 / 0.22 / 0.90). Zero-shot probes during training stayed flat at about 0.3 success since 20 M steps (v15 about 0.55). The full evaluation runs on CPU since 2026-12-23. |
 | v30 | perception on YCB, large networks | 2026-12-22 | new_point, new_object, lift, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 150.2 M | done | Finished 150 M env steps (573 iterations, 2 A100, 2026-12-22 05:13 to 09:35 KST, 4 h 22 min). Training objects (30): confidence AUROC target vs distractor 0.94, top-1 among the scene's objects 0.93 (chance 0.39), top-1 in the library 0.64. Zero-shot objects (15, last probe): AUROC 0.79, top-1 in the scene 0.72 (chance 0.38), top-1 in the library 0.26. Passed its gate (AUROC 0.70, top-1 in the scene 1.3 x chance) on both sets. v14 (first split, v12 collector): 0.93 / 0.87 AUROC. The first start crashed (PyTorch on the cluster could not compile a kernel without Python headers); restarted with TORCH_DISABLE_NATIVE_JIT=1. |
 | v29 | blind pinch from scratch on YCB, large networks | 2026-12-21 | new_point, new_object, lift, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 1000.3 M | done | Finished 1 B env steps (3816 iterations, 2 A100, 2026-12-21 01:30 to 2026-12-22 04:40 KST, 27 h 10 min). Success 0.91 (mean of the last 30 iterations; 0.52 at 300 M, 0.76 at 450 M, 0.86 at 700 M), clamp fraction 0.96: passed its gates (0.40, 0.60). Success from search starts 0.91 caught up with pregrasp starts 0.96. Holds less firm than v12: 0.63 survive the shake (v12 0.81), drop rate 0.36 (v12 0.19). Action noise std 0.37 -> 0.33 (the cap held); finger torque practically never at the cap. The dice is almost never lifted (also in v12). Correction (2026-12-23, 1,208 holds replayed on the CPU, 433 broken): the hold and drop numbers mostly count contact flicker. In 417 of the 433 broken holds the object was still carried and only the clamp rule failed, 291 times for one step; the object really left the hand in about 1 % of holds. The grip is still poor: in 35 % of the clamped carried steps the object turns more than 15 deg or shifts more than 2 cm in the hand within 1 s, with the largest pad force already at a median of 20 N. |
 | v24e | blind pinch from scratch on the GSO dataset, actor without o_t | 2026-12-18 | new_point, new_object, lift, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 939.3 M | stopped | Ended 2026-12-20 after 3802 of 3816 iterations (997 M env steps, 2 A100, 52.5 h). Success peaked at about 0.13-0.14 around iterations 400-700 (100-185 M steps), then fell to near 0 by iteration 2400 (630 M) as the action noise std grew from 0.37 to 11.5; clamp fraction 0.67 in the final iteration (0.61 over the last 100 logged). Below its gate (success 0.40). The job was killed 14 iterations before the end when the cluster home directory hit its disk quota; the metrics log stops at iteration 3582 (939 M) and only the final (collapsed) checkpoint was kept. |
@@ -116,7 +119,6 @@ page's Reports tab.
 | v3 | sparse grab + lift | 2026-11-30 | grab, lift | contacts stiff; arm force limit none; staggered starts yes | 18.4 M | stopped | Stopped with zero grabs. |
 | v2 | blind collector, collision fixed | 2026-11-30 | sense, grab, lift | contacts soft; arm force limit none; staggered starts no | 189.3 M | stopped | Stopped by the user; the hand sank into objects (soft contacts). |
 | v1 | blind collector | 2026-11-30 | sense, grab, lift | contacts soft; arm force limit none; staggered starts no | 113.8 M | invalid | Paused by the user when the collision fault was found. |
-| v35 | firm grip from scratch on YCB, 8 M network | 2026-12-23 |  |  | n/a | planned |  |
 | v34 | find on YCB (base control) | 2026-12-16 |  |  | n/a | planned |  |
 | v33 | perception on YCB (base control) | 2026-12-16 |  |  | n/a | planned |  |
 | v32 | blind pinch from scratch on YCB (base control) | 2026-12-16 |  |  | n/a | planned |  |
