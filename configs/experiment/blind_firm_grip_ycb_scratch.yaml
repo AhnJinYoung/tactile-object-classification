@@ -1,0 +1,24 @@
+# @package _global_
+# v35: firm, contact-rich grasps that hold on the real hand. v29 (from random weights, 30 YCB training objects) lifts
+# 0.91 of the time, but its grip is poor: quality g 0.44 (envs/grip.py), and in 35 % of the carried steps the object
+# turns more than 15 deg or shifts more than 2 cm in the hand within 1 s. Observations, action space, success, the 16 N
+# pad penalty and the 0.8 torque caps are v29's. What changes:
+#   grip margin    the lift reward of a clamped object is floor 0.3 + 0.7 g
+#   improvement    10 x (gamma Phi(s') - Phi(s)), Phi = g of the best-gripped object: firming up pays, loosening costs
+#   loose starts   30 % of the pregrasp starts begin with an object carried in a loosened grasp (envs/pregrasp.py); the
+#                  pregrasp share ends at 15 % (v29: 5 %) so that ~4 % of all episodes stay loose starts
+#   hand friction  uniform in 0.6-1.0 per world (v29: 1.0 always; no friction randomisation reached the fingers)
+#   network        8 M trained parameters (scale=grasp_8m; v29: 2.5 M)
+# Compare with v29 on rollout/success_search (v29's start states), grip_quality and object_lost_rate; hold_survived and
+# drop_rate mostly count one-step flicker of the clamp rule (diagnostics/grip_check.py).
+defaults:
+  - blind_pinch_lift_ycb_scratch
+  - override /scale: grasp_8m
+  - _self_
+name: blind_firm_grip_ycb_scratch
+version: v35
+description: v35 firm grip - grip-quality lift reward, potential-based improvement term, loose-grasp starts, randomised hand friction, 8 M network.
+env:
+  randomize: {hand_friction: [0.6, 1.0]}
+  start: {pregrasp: {p_end: 0.15, loose: {enabled: true}}}
+  collect: {grip: {enabled: true, gamma: "${ppo.gamma}"}}

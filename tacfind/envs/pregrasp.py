@@ -12,6 +12,11 @@ set (the slot bodies hold that set's objects). `BinEnv._reset` starts a world fr
 probability `p` (set by the trainer from the schedule), with Gaussian noise `noise` rad on the hand joints only (the
 same noise on the arm moves the hand by ~2 cm at its 0.8 m lever: into the object or the table). The policy stays blind:
 this only chooses start states.
+Loose grasps (`loose.enabled`, needs `collect.grip`): the bank also keeps, once per cycle, a state in which the
+explorer has just carried the aimed object to a height in `loose.height`. A share `loose.share` of the bank starts
+begins there with the squeeze let go: the hand targets lead the joints by only a fraction (uniform in `loose.squeeze`,
+negative = backing off) of the explorer's, without the joint noise, so the object slides or falls unless the policy
+tightens and rearranges its fingers.
 """
 
 import time
@@ -24,6 +29,8 @@ class PregraspBank:
 
     def __init__(self, env, cfg):
         self.env, self.cfg, self.p = env, cfg, float(cfg.p_start)
+        loose = getattr(cfg, "loose", None)
+        self.loose = loose if loose is not None and loose.enabled else None
 
     def build(self) -> dict:
         """Collect the states (`cfg.steps` explorer steps on all worlds) and attach the bank to the env
@@ -39,6 +46,7 @@ class PregraspBank:
         env.pregrasp = None  # normal starts while collecting; the bank is attached at the end
         obs = env.reset()
         taken = torch.zeros(env.n, dtype=torch.bool, device=env.device)  # this cycle's state already taken
+        taken_loose = torch.zeros_like(taken)
         for _ in range(cfg.steps):
             action = ex.act(obs)
             closing = (ex.phase == CLOSE) & ex.pull
@@ -55,6 +63,13 @@ class PregraspBank:
                 ok = self._check(cand, stats)
                 if bool(ok.any()):
                     keep.append(self._state(ok, ex.aim))
+            if self.loose:
+                taken_loose &= ex.phase >= CLOSE  # a new cycle
+                cand = self._carried(ex) & ~taken_loose
+                taken_loose |= cand
+                ok = self._check(cand, stats, ex.aim)
+                if bool(ok.any()):
+                    keep.append(self._state(ok, ex.aim, loose=True))
             obs, *_ = env.step(action)
         if env.task:
             env.task.take_counts()  # the build's episodes are not training episodes
@@ -64,17 +79,34 @@ class PregraspBank:
         if not cat:
             self.count = torch.zeros(n_sets, dtype=torch.long, device=env.device)
             return stats | {"kept": 0, "seconds": time.time() - t0}
-        order = cat["set"].argsort(stable=True)
+        if self.loose:  # loose states sorted behind all touch states, as sets n_sets .. 2 n_sets - 1
+            key = cat["set"] + n_sets * cat["loose"]
+            stats["kept_loose"] = int(cat["loose"].sum())
+        else:
+            key = cat["set"]
+        order = key.argsort(stable=True)
         self.state = {k: v[order] for k, v in cat.items()}
-        self.count = torch.bincount(self.state["set"], minlength=n_sets)
+        self.count = torch.bincount(key, minlength=n_sets * (2 if self.loose else 1))
         self.start = self.count.cumsum(0) - self.count
         per_obj = torch.bincount(self.state["aim_lib"], minlength=len(env.clouds))
         names = {i: env.split_objects[j].family for j, i in enumerate(env.lib_ids.tolist())}
+        if self.loose:
+            loose = torch.bincount(self.state["aim_lib"], self.state["loose"].float(), minlength=len(env.clouds))
+            stats["per_object_loose"] = {names[i]: int(loose[i]) for i in names}
         return stats | {"kept": len(order), "seconds": round(time.time() - t0, 1),
                         "per_object": {names[i]: int(per_obj[i]) for i in names}}
 
-    def _check(self, cand: torch.Tensor, stats: dict) -> torch.Tensor:
-        """(N,) bool: candidates whose hand presses into neither table nor object and whose objects rest."""
+    def _carried(self, ex) -> torch.Tensor:
+        """(N,) bool: the explorer pulls and squeezes its aimed object at a height in `loose.height`."""
+        env = self.env
+        rows = torch.arange(env.n, device=env.device)
+        slot = env.obj_slot[rows, ex.aim].clamp(min=0)
+        h, (lo, hi) = env._extent_z()[rows, slot], self.loose.height
+        return ex.pull & (h >= lo) & (h <= hi) & (env.task.grip.g[rows, slot] > 0)
+
+    def _check(self, cand: torch.Tensor, stats: dict, carried: torch.Tensor | None = None) -> torch.Tensor:
+        """(N,) bool: candidates whose hand presses into neither table nor object and whose objects rest (except the
+        body `carried` (N,) of a loose start)."""
         env, cfg = self.env, self.cfg
         c = env.sim.contacts()
         g, w = c["geom"], c["world"]
@@ -86,17 +118,20 @@ class PregraspBank:
             0, w, depth * sel, "amax")
         bad_table = deepest(on_table) > cfg.max_table_depth
         bad_obj = deepest(~on_table) > cfg.max_object_depth
-        lifted = ((env._extent_z() > 0.01) & env.slot_valid).any(1)  # every object still resting on the table
+        lifted = (env._extent_z() > 0.01) & env.slot_valid  # every object still resting on the table
+        lifted = (lifted if carried is None else lifted & (env.active != carried[:, None])).any(1)
         stats["candidates"] += int(cand.sum())
         stats["table"] += int((cand & bad_table).sum())
         stats["object"] += int((cand & ~bad_table & bad_obj).sum())
         stats["moved"] += int((cand & ~bad_table & ~bad_obj & lifted).sum())
         return cand & ~bad_table & ~bad_obj & ~lifted
 
-    def _state(self, ok: torch.Tensor, aim: torch.Tensor) -> dict:
+    def _state(self, ok: torch.Tensor, aim: torch.Tensor, loose: bool = False) -> dict:
         env = self.env
         q = env.sim.qpos[:, env.qadr]
-        return {"arm": q[ok, :6], "hand": q[ok, 6:], "pose": env._obj_rows(env.sim.qpos, env.obj_qadr, 7)[ok],
+        extra = {"lead": (env.q_target - q)[ok, 6:] * loose, "loose": torch.full_like(env.world_set[ok], loose)
+                 } if self.loose else {}  # hand target - angle (rad): the squeeze; a touch state starts without
+        return extra | {"arm": q[ok, :6], "hand": q[ok, 6:], "pose": env._obj_rows(env.sim.qpos, env.obj_qadr, 7)[ok],
                 "active": env.active[ok], "valid": env.slot_valid[ok], "set": env.world_set[ok],
                 "aim_lib": env.lib_of(aim)[ok]}
 
@@ -104,13 +139,24 @@ class PregraspBank:
         """Worlds (N,) bool that start from a pregrasp state (masked, drawn with probability `p`, their set has
         states), and the state of every world (N, ...) (meaningful where chosen), hand joints with noise."""
         env, gen = self.env, self.env.gen
-        count = self.count[env.world_set]
+        row = env.world_set  # block of the bank: this world's set, touch or loose states
+        if self.loose and hasattr(self, "state"):
+            want = torch.rand(env.n, generator=gen, device=env.device) < self.loose.share
+            alt = row + len(env.object_sets)
+            row = torch.where((want & (self.count[alt] > 0)) | (self.count[row] == 0), alt, row)
+        count = self.count[row]
         use = mask & (torch.rand(env.n, generator=gen, device=env.device) < self.p) & (count > 0)
         if not hasattr(self, "state"):
             return use, {}
         u = torch.rand(env.n, generator=gen, device=env.device)
-        idx = self.start[env.world_set] + torch.minimum((u * count).long(), (count - 1).clamp(min=0))
+        idx = self.start[row] + torch.minimum((u * count).long(), (count - 1).clamp(min=0))
         idx = idx.clamp(max=len(self.state["set"]) - 1)  # worlds of a set without states: unused (`use` False)
         st = {k: v[idx] for k, v in self.state.items()}
-        st["hand"] = st["hand"] + self.cfg.noise * torch.randn(env.n, 22, generator=gen, device=env.device)
+        noise = self.cfg.noise * torch.randn(env.n, 22, generator=gen, device=env.device)
+        if self.loose:
+            lo, hi = self.loose.squeeze
+            st["fraction"] = lo + (hi - lo) * torch.rand(env.n, 1, generator=gen, device=env.device)
+            st["lead"] = st["lead"] * st["fraction"]
+            noise = noise * (st["loose"] == 0)[:, None]  # fingers already press on the object: no deeper
+        st["hand"] = st["hand"] + noise
         return use, st

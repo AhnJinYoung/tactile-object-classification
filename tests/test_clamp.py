@@ -110,10 +110,12 @@ def test_bar_metrics():
          "contact": torch.tensor(0.0), "touch_target": torch.tensor(0.0), "grab": torch.tensor(0.0),
          "c/first_touch": torch.tensor(2.0), "c/first_touch_s": torch.tensor(7.0), "c/first_touch_5s": torch.tensor(1.0),
          "c/lift_steps": torch.tensor(10.0), "c/lift_clamped": torch.tensor(4.0), "c/hold_start": torch.tensor(4.0),
-         "c/hold_done": torch.tensor(1.0), "c/hold_drop": torch.tensor(3.0)}
+         "c/hold_done": torch.tensor(1.0), "c/hold_drop": torch.tensor(3.0),
+         "c/hold_lost": torch.tensor(1.0)}
     out = rates(s)
     assert (out["rollout/time_to_first_touch"], out["rollout/first_touch_within_5s"], out["rollout/clamp_frac"],
-            out["rollout/hold_survived"], out["rollout/drop_rate"]) == (3.5, 0.25, 0.4, 0.25, 0.75)
+            out["rollout/hold_survived"], out["rollout/drop_rate"], out["rollout/object_lost_rate"]) == (
+                3.5, 0.25, 0.4, 0.25, 0.75, 0.25)
 
 
 def test_init_from_with_reset_log_std(tmp_path):

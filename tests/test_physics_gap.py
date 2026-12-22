@@ -51,6 +51,19 @@ def test_default_is_the_plain_randomisation(cfg):
     env.sim.pool.shutdown()
 
 
+def test_hand_friction_reaches_the_finger_contacts(cfg):
+    """One friction per world on every hand geom, inside the range; the objects' friction is drawn as before."""
+    env = BinEnv(cfg, N, history=30, device="cpu", seed=0)
+    env.randomizer.cfg.hand_friction = [0.6, 1.0]
+    gen = torch.Generator().set_state(env.gen.get_state())
+    env.randomizer.apply(torch.ones(N, dtype=torch.bool))
+    got, ref, hand = _fields(env)["geom_friction"], _reference(env.randomizer, gen)["geom_friction"], env.hand_geom.numpy()
+    mu = got[:, hand, 0]
+    assert (mu == mu[:, :1]).all() and len(set(mu[:, 0])) == N and mu.min() >= 0.6 and mu.max() <= 1.0
+    assert np.array_equal(got[:, ~hand], ref[:, ~hand].double().numpy())
+    env.sim.pool.shutdown()
+
+
 def test_axis_shift_and_per_part_friction(cfg):
     cfg.randomize.com_axis_shift, cfg.randomize.friction_per_part = 0.2, True
     env = BinEnv(cfg, N, history=30, device="cpu", seed=0)

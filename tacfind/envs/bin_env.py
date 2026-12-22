@@ -143,6 +143,7 @@ class BinEnv:
         self.grab_force = torch.zeros(n_envs, 5, device=dev)
         self.ep_limit = torch.full((n_envs,), self.max_steps, dtype=torch.long, device=dev)  # per-world timeout
         self.from_pregrasp = torch.zeros(n_envs, dtype=torch.bool, device=dev)  # this episode started from it
+        self.from_loose = torch.zeros_like(self.from_pregrasp)  # ... in a loose grasp (pregrasp.loose)
         self.packer = ShelfPacker(self) if getattr(cfg.objects, "packing", "random") == "shelf" else None
         self._build_bank(cfg.bank_size)
         self.last, self._mjm_textured = {}, None
@@ -302,6 +303,8 @@ class BinEnv:
             info |= {"c/ep_pregrasp": (done & pg).float(), "c/succ_pregrasp": (ok & pg).float(),
                      "c/ep_search": (done & ~pg).float(), "c/succ_search": (ok & ~pg).float(),
                      "m/p_pregrasp": torch.full_like(reward, self.pregrasp.p)}
+            if self.pregrasp.loose:
+                info |= {"c/ep_loose": (done & self.from_loose).float(), "c/succ_loose": (ok & self.from_loose).float()}
         self._reset(done)  # masked: no host sync; the extra forward also refreshes the reset worlds' readings
         fresh = self.tactile.read(self.sim, self.obj_slot, self.k, self.randomizer.threshold, self._noise(), self.gen)
         # finished worlds take the new episode's reading; the others keep the one their labels came from
@@ -449,9 +452,10 @@ class BinEnv:
         return xy, radius
 
     def _set(self, mask: torch.Tensor, obj_pose: torch.Tensor, arm_q: torch.Tensor | None = None,
-             hand_q: torch.Tensor | None = None) -> None:
+             hand_q: torch.Tensor | None = None, hand_lead: torch.Tensor | None = None) -> None:
         """Masked worlds: robot at home (arm at `arm_q` (N, 6) when given; hand at `hand_q` (N, 22) when given, else
-        open), valid slots' objects at `obj_pose` (N, K, 7), all others parked."""
+        open; its targets ahead of the joints by `hand_lead` (N, 22), rad: a squeeze), valid slots' objects at
+        `obj_pose` (N, K, 7), all others parked."""
         park = self.qpos0[self.obj_qadr[self.active][..., None] + torch.arange(7, device=self.device)]
         obj_pose = torch.where(self.slot_valid[..., None], obj_pose, park)
         qpos = self.qpos0.expand(self.n, -1).clone()
@@ -464,7 +468,9 @@ class BinEnv:
         if hand_q is not None:
             start[:, N_ARM:] = hand_q
             qpos[:, self.qadr[N_ARM:]] = hand_q  # the joints as given (a pregrasp's fingers may rest unequally on
-        if self._coupled():                     # an object); only the targets are coupled
+        if hand_lead is not None:               # an object); only the targets are coupled
+            start[:, N_ARM:] += hand_lead
+        if self._coupled():
             start = couple(start, self._pinned())
         self.sim.set_state(mask, qpos, torch.zeros(self.n, self.mjm.nv, device=self.device))
         self.q_target = torch.where(mask[:, None], start, self.q_target)
@@ -607,6 +613,7 @@ class BinEnv:
         self.slot_valid = torch.where(mask[:, None], self.bank_valid[pick], self.slot_valid)
         pose, arm, hand = torch.where(mask[:, None, None], self.bank_pose[pick], current), self._start_q(pick), \
             self._start_hand()
+        lead = None
         if self.pregrasp is not None:  # reverse curriculum: some episodes start around an object (pregrasp.py)
             use, st = self.pregrasp.pick(mask)
             if st:
@@ -618,7 +625,10 @@ class BinEnv:
                 if self.grab is None:  # the grab primitive starts open, from a pregrasp too
                     hand = torch.where(u3, st["hand"], self.q_home[N_ARM:] if hand is None else hand)
             self.from_pregrasp = torch.where(mask, use, self.from_pregrasp)
-        self._set(mask, pose, arm, hand)
+            if "lead" in st:  # a loose grasp keeps part of its squeeze
+                lead = st["lead"] * use[:, None]
+                self.from_loose = torch.where(mask, use & (st["loose"] > 0), self.from_loose)
+        self._set(mask, pose, arm, hand, lead)
         n_act = self.slot_valid.sum(1)
         tgt = (torch.rand(self.n, generator=self.gen, device=self.device) * n_act).long().clamp(max=self.k - 1)
         self.target = torch.where(mask, tgt, self.target)

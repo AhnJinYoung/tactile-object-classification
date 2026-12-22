@@ -13,7 +13,7 @@ from tacfind.report.configs import compose_preset
 from tacfind.train.trainer import Trainer
 
 CAPPED = ("blind_pinch_lift_ycb_scratch", "blind_pinch_lift_ycb_scratch_large", "blind_pinch_lift_gso_scratch",
-          "blind_pinch_lift_gso_scratch_noobs")  # v32, v29, v24d, v24e
+          "blind_pinch_lift_gso_scratch_noobs", "blind_firm_grip_ycb_scratch")  # v32, v29, v24d, v24e, v35
 
 
 @pytest.mark.parametrize("preset", CAPPED + ("E001_baseline",))

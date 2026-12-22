@@ -1,0 +1,10 @@
+# @package _global_
+# Default size of new grasp policies (v35 on): 8 M trained parameters (touch encoder 2.8 M, actor and critic 2.6 M
+# each) against 2.5 M at scale=large. The width stays 256, so z_touch keeps its size and the target encoder and the
+# matcher, which overfitted in v30, do not grow with the policy.
+dim: 256                          # shared latent width, as scale=large
+depth: 3                          # blocks / layers of the target encoder and the matcher, as scale=large
+attn_groups: 16                   # as scale=large
+attn_rel_dim: 32                  # as scale=large
+policy_hidden: [1024, 1024, 1024]  # hidden widths of the actor and critic MLPs (large: [512, 512, 256])
+touch_encoder: {depth: 8}         # 8 convolutions of 5 steps see 33 steps: the whole 30-step (1.5 s) window (3: 13)

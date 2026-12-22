@@ -30,6 +30,8 @@ above are then unchanged):
     new_cell      w_new_cell per table cell a fingertip visits for the first time in the episode
     overforce     w_overforce (<= 0) x the force above `pad_force_limit` on each pad plus the hand-link (non-pad)
                   object contact force above `link_force_limit`, N; `pad_force_max`: a pad above it ends the episode
+    grip          (`grip.py`) the lift reward of a clamped object also scales with how firm the grip is, and a
+                  potential-based term pays firming up and charges loosening or dropping the same
 Every mode also logs physical validity per step ("m/..."): the share of pad readings above 30 N and 50 N and of
 hand-object contacts deeper than 5 mm and 10 mm; and per finished episode ("ep/...") the coverage (mean fraction of
 surface points felt per touched object) and the number of objects touched. Success: a held object with
@@ -43,6 +45,7 @@ import torch
 
 from tacfind.envs.clamp import Shake, held_tight, pad_clamp, part_contacts, relaxed_clamp, tip_contacts
 from tacfind.envs.grab import Grab
+from tacfind.envs.grip import Grip
 from tacfind.envs.novelty import Novelty
 from tacfind.envs.press import Press
 from tacfind.envs.target_gate import TargetGate
@@ -75,6 +78,9 @@ class CollectTask:
         self.wedge_cap = steps(getattr(cl, "wedge_timeout", None)) if self.clamp else None  # hopeless carry: end
         self.wedge = z(env.n)  # consecutive steps carrying without a clamp
         self.shake = Shake(env, sh) if sh is not None and sh.enabled else None
+        gr = getattr(c, "grip", None)
+        self.grip = Grip(env, gr) if gr is not None and gr.enabled else None  # firm grip (grip.py); needs the clamp
+        assert not self.grip or self.clamp, "collect.grip needs collect.clamp"
         self.thumb = getattr(c, "thumb", None)  # thumb ladder and posture regulariser (all weights 0: off)
         gc = getattr(c, "grab_contact", None)  # grab primitive: closing on something rather than on air
         self.grab_contact = gc if gc is not None and gc.w else None
@@ -110,6 +116,8 @@ class CollectTask:
         for k, v in self.paid.items():
             self.paid[k] = torch.where(mask, 0, v)
         self.novelty.reset(mask)
+        if self.grip:
+            self.grip.reset(mask)
         if self.press:
             self.press.reset(mask)
         if self.gate:
@@ -147,6 +155,9 @@ class CollectTask:
         cl = self.clamp
         strict, clamp = self._clamps(r, touch, h)  # (N, K) each; `clamp` is the configured level
         q = torch.where(clamp, 1.0, cl.q_low) if cl else torch.ones_like(h)  # lift quality of each object
+        firm = self.grip.update(r["slot_force"]) if self.grip else None
+        if self.grip:  # a barely clamped grasp keeps `floor` of the lift reward, a firm one earns all of it
+            q = torch.where(clamp, self.grip.cfg.floor + (1 - self.grip.cfg.floor) * self.grip.g, q)
         hold_prev = self.hold
         self.hold = torch.where(up & (h >= c.lift_height) & (clamp if cl and cl.success else True), self.hold + 1, 0)
         done_k = self.hold >= self.hold_steps
@@ -194,6 +205,8 @@ class CollectTask:
         wedge_end = self._wedge(up, clamp)
         terminal = terminal | wedge_end | wrong  # a failure: no bootstrap
         done = done | terminal
+        if self.grip:
+            terms["r/grip"] = self.grip.improve(terminal)
         find = {}
         if self.gate:
             more, find = self.gate(touch, up, success, wrong, done, info["timeout"] & done & ~success & ~terminal)
@@ -218,6 +231,8 @@ class CollectTask:
         metrics |= self._thumb_metrics(r, touch)
         shake = self.shake(up, h) if self.shake else torch.zeros_like(reward)
         counts = self._counts(sense, up, clamp, hold_prev, done_k) | counts_extra
+        if self.grip:
+            counts |= self.grip.counts(up, firm)
         show = {"q": (q * up).amax(1), "clamp": clamp.any(1), "hold_s": self.hold.amax(1) * self.dt, "shake_n": shake}
         return reward, done, terms | episode | metrics | reach | flags | counts | show | find
 
@@ -289,7 +304,8 @@ class CollectTask:
         return out | {"c/first_touch": first.float(), "c/first_touch_s": t * first, "c/first_touch_5s": (first & (t <= 5.0))
                 .float(), "c/lift_steps": up.any(1).float(), "c/lift_clamped": (up & clamp).any(1).float(),
                 "c/hold_start": ((hold_prev == 0) & (self.hold == 1)).sum(1).float(),
-                "c/hold_done": done_k.any(1).float(), "c/hold_drop": broken.sum(1).float()}
+                "c/hold_done": done_k.any(1).float(), "c/hold_drop": broken.sum(1).float(),
+                "c/hold_lost": (broken & ~up).sum(1).float()}  # the object left the hand, not only the clamp rule
 
     def _clamps(self, r: dict, touch: torch.Tensor, h: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         """Strict pad clamp (tactile pads, `clamp.angle`, thumb) and the clamp of the configured `clamp.level`
@@ -316,7 +332,7 @@ class CollectTask:
         pay = self._shape((h / c.lift_height).clamp(0, 1)) * up  # (N, K)
         if not self.carry_cap:
             return c.w_lift * (pay * q).amax(1)
-        full, low = (pay * clamp).amax(1), (pay * ~clamp).amax(1) * self.clamp.q_low
+        full, low = (pay * clamp * (q if self.grip else 1.0)).amax(1), (pay * ~clamp).amax(1) * self.clamp.q_low
         low = low * self._budget("carry", (full == 0) & (low > 0), self.carry_cap)
         return c.w_lift * torch.where(full > 0, full, low)
 

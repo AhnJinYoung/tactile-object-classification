@@ -9,7 +9,7 @@ defaults:
   - matcher: points                    # touch-side input of the Point Transformer matcher: points | latent | latent_head
   - policy: mlp                        # actor-critic
   - train: staged                      # training scheme: staged | joint | end_to_end
-  - scale: base                        # network size: small | base | large (sets dim and depth)
+  - scale: base                        # network size: small | base | large | grasp_8m (new grasp policies)
   - _self_
   - override hydra/job_logging: stdout  # console only: no log file in the working directory
 

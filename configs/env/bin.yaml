@@ -52,6 +52,13 @@ start:                         # hand start pose per episode, drawn per world at
     noise: 0.02                # rad, Gaussian noise on a pregrasp state's hand joints (not the arm: 0.8 m lever)
     max_table_depth: 0.002     # m: reject states whose hand presses deeper into the table
     max_object_depth: 0.005    # m: ... or into an object
+    loose:                     # part of these starts begin in a loose grasp of a carried object (needs collect.grip)
+      enabled: false
+      share: 0.3               # share of the pregrasp starts
+      height: [0.005, 0.05]    # m: the object's lowest point above the table when the explorer's grasp is captured
+      squeeze: [-0.2, 0.2]     # fraction of the explorer's hand target lead (its squeeze) kept, uniform per start; < 0:
+                               # the fingers begin to back off. Held so for 1 s 54 % lose the object, squeezed 27 %
+                               # (diagnostics/loose_check.py)
   pregrasp_timeout: 15.0       # s: episode length of pregrasp starts (the normal `timeout` for the others)
   hand_posture: open           # hand at reset: open (all hand joints at 0) | claw (below) | pinch (explorer.grasp_pre
                                # x explorer.close: the posture of the explorer's tilted pinch)
@@ -152,7 +159,10 @@ objects:
 randomize:
   enabled: true
   mass_scale: [0.85, 1.15]     # object mass (and inertia) factor
-  friction_scale: [0.8, 1.2]   # object sliding friction factor
+  friction_scale: [0.8, 1.2]   # object sliding friction factor (object-table and object-object contacts: the hand's
+                               # geoms outrank YCB objects, see scene.py)
+  hand_friction: null          # [lo, hi]: sliding friction of the hand's geoms, so of every finger contact with a YCB
+                               # object, uniform per world and reset; null: the Sharpa model's 1.0 in every world
   com_offset: 0.004            # uniform +- shift of each object's centre of mass per axis, m
   com_axis_shift: 0.0          # centre of mass moved along the longest extent by this fraction of the length,
                                # random sign per object and reset (0: off); a range [lo, hi]: the fraction drawn
@@ -265,6 +275,19 @@ collect:                       # task collect: per-step weights, sense < lift < 
     success: true              # the success hold also needs the clamp
     carry_budget: null         # s per episode a carry WITHOUT a clamp earns its (q_low) lift reward; null: always
     wedge_timeout: null        # s of continuous carry without a clamp that end the episode as a failure; null: never
+  grip:                        # firm grip (envs/grip.py; needs clamp): quality g in [0, 1] of how an object is held
+    enabled: false             # off: rewards and logs unchanged
+    floor: 0.3                 # share of the lift reward a barely clamped grasp (g = 0) keeps; g = 1 earns all of it
+    w_improve: 10.0            # potential-based term w x (gamma Phi(s') - Phi(s)), Phi = g of the best-gripped object
+    gamma: 0.99                # must equal ppo.gamma
+    mu: 0.8                    # nominal finger-object friction of the squeeze (the simulator's hand geoms: 1.0)
+    load: 2.5                  # x weight the squeeze must hold for a full margin: gravity + a 1.5 x weight pulse
+    force_cap: 16.0            # N: no digit counts for more in the squeeze (the pad force limit)
+    pad_full: 2.0              # N on a pad that counts as a full contact
+    finger_pitch: 0.022        # m of the object's longest extent per finger that has room on it (1 to 4 + the thumb)
+    slip_scale: 0.02           # m/s of slip in the hand that halves g
+    smooth: 0.3                # weight of the new step in g's exponential mean (~0.15 s; contacts flicker for one step)
+    firm: 0.6                  # logged as rollout/grip_firm_frac: share of carried steps with g at or above this
   thumb:                       # lead the thumb into opposition (collect.py `_ladder`; all 0: off)
     w_touch: 0.0               # per step while the thumb pad touches an object not carried (lowest rung) ...
     touch_budget: 1.0          # ... at most this many s per episode

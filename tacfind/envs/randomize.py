@@ -12,6 +12,8 @@ separate generator, so the default draws are untouched (scenes still differ: the
 `mass_scale` / `friction_scale`: mass in the asset build's [lo, hi] of that object, each piece's sliding friction in its
 material's [lo, hi] (`configs/objects/materials.yaml`), one uniform quantile per object (all its pieces move together;
 per piece with `friction_per_part`).
+`hand_friction` [lo, hi]: the sliding friction of every hand geom, one draw per world and reset. The hand's geoms outrank
+YCB objects in the contact rule (scene.py), so `friction_scale` alone never reaches a finger-object contact.
 """
 
 import torch
@@ -74,6 +76,8 @@ class Randomizer:
             fr_geom = part if self.per_part else fr_geom
         friction = self.friction0.clone()
         friction[:, self.obj_geom, 0] *= fr_geom  # sliding friction of object geoms
+        if hand := getattr(c, "hand_friction", None):  # drawn last and only when on: the other draws stay the same
+            friction[:, env.hand_geom, 0] = (hand[0] + (hand[1] - hand[0]) * u())[:, None]
         subtree = self.subtree0.clone()
         subtree[:, body] = mass[:, body]  # objects are leaf bodies
         for name, value in (("body_mass", mass), ("body_subtreemass", subtree), ("body_inertia", inertia),

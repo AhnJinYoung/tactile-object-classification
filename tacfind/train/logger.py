@@ -167,7 +167,8 @@ def rates(s: dict) -> dict:
                 "rollout/first_touch_within_5s": s["c/first_touch_5s"] / n,
                 "rollout/clamp_frac": s["c/lift_clamped"] / s["c/lift_steps"],
                 "rollout/hold_survived": s["c/hold_done"] / s["c/hold_start"],
-                "rollout/drop_rate": s["c/hold_drop"] / s["c/hold_start"]}
+                "rollout/drop_rate": s["c/hold_drop"] / s["c/hold_start"],  # the clamp rule broke, often for one step
+                "rollout/object_lost_rate": s["c/hold_lost"] / s["c/hold_start"]}  # the object really left the hand
     if "m/grip_mean" in s:  # grab primitive: the held-tight share of lifted steps is the clamp share (level grab)
         out["rollout/grab_tight_frac"] = s["c/lift_clamped"] / s["c/lift_steps"]
     if "c/lift_clamped_strict" in s:  # the strict pad clamp's share of lifted steps, whatever level pays
@@ -180,6 +181,13 @@ def rates(s: dict) -> dict:
                     "rollout/first_touch_within_5s_search": s["c/first_touch_5s_search"] / s["c/ep_search"]}
         if "c/grab_attempt_search" in s:
             out["rollout/grab_attempts_search"] = s["c/grab_attempt_search"] / s["c/ep_search"]  # per episode
+    if "c/grip_quality" in s:  # firm grip (envs/grip.py): means over the carried steps
+        out |= {"rollout/grip_quality": s["c/grip_quality"] / s["c/lift_steps"],
+                "rollout/grip_firm_frac": s["c/grip_firm"] / s["c/lift_steps"],
+                "rollout/grip_digits": s["c/grip_digits"] / s["c/lift_steps"],
+                "rollout/grip_slip": s["c/grip_slip"] / s["c/lift_steps"]}
+    if "c/ep_loose" in s:  # episodes that began in a loose grasp (pregrasp.loose)
+        out["rollout/success_loose"] = s["c/succ_loose"] / s["c/ep_loose"]
     if "c/wedge_end" in s:
         out["rollout/wedge_end_rate"] = s["c/wedge_end"] / n  # episodes ended by a carry without a clamp
     if "c/timeout_end" in s:  # target gate (envs/target_gate.py): outcomes, picks, and the confidence the actor saw
