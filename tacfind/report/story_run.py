@@ -103,18 +103,21 @@ def torque_figure(rows: list[dict], cap: float, path: Path) -> None:
         save(fig, path)
 
 
-def frame(video: Path, t: float) -> Image.Image:
-    """The three views (1440 x 360) of `video` at `t` s (ffmpeg, CPU)."""
+def frame(video: Path, t: float, box: tuple | None = None) -> Image.Image:
+    """The three views of `video` at `t` s (ffmpeg, CPU): the pixels `box` (left, top, right, bottom), by default the
+    1440 x 360 views of a rollout video."""
     raw = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{t}", "-i", str(video), "-frames:v", "1", "-f",
                           "image2pipe", "-vcodec", "png", "-"], capture_output=True, check=True).stdout
     img = Image.open(BytesIO(raw)).convert("RGB")
-    return img.crop((0, 0, img.width, VIEW_H))
+    return img.crop(box or (0, 0, img.width, VIEW_H))
 
 
-def frames_figure(moments: list[tuple[Path, float, str]], path: Path, width: int = 1200) -> None:
-    """Contact sheet: one row per (video, time s, label), all three views, the label in a left column; WebP."""
+def frames_figure(moments: list[tuple[Path, float, str]], path: Path, width: int = 1200,
+                  box: tuple | None = None) -> None:
+    """Contact sheet: one row per (video, time s, label), all three views, the label in a left column; WebP.
+    `box`: where the views are in the video (`frame`)."""
     label_w, font = 230, ImageFont.truetype(font_manager.findfont("DejaVu Sans"), 22)
-    rows = [frame(v, t) for v, t, _ in moments]
+    rows = [frame(v, t, box) for v, t, _ in moments]
     scale = (width - label_w) / rows[0].width
     h = int(rows[0].height * scale)
     sheet = Image.new("RGB", (width, h * len(rows) + 40), "white")

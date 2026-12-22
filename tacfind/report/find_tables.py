@@ -41,6 +41,11 @@ def outcomes(e: dict, cond: str) -> dict:
     return (e["conditions"].get(cond) or {}).get("outcomes") or {}
 
 
+def target_objects(e: dict) -> list[dict]:
+    """Per-object success records of a split, target on the table, mean action."""
+    return (e["conditions"].get("present_mean") or {}).get("objects", [])
+
+
 def key_numbers(e: dict) -> list[tuple[float | None, str]]:
     """(value, tooltip) of the headline columns of one split, mean action."""
     p, a, d = outcomes(e, "present_mean"), outcomes(e, "absent_mean"), e["mean"]["detection"]
@@ -168,7 +173,7 @@ def search_section(ev: dict) -> dict:
 def object_section(ev: dict) -> dict:
     tables = []
     for split, e in ev.items():
-        objs = [o for o in (e["conditions"].get("present_mean") or {}).get("objects", []) if o["n"] >= 20]
+        objs = [o for o in target_objects(e) if o["n"] >= 20]
         rows = [(o["object"].replace("_", " "), [kind, cell(num(o["rate"]), True, f"{o['k']}/{o['n']}")])
                 for kind, part in (("best", objs[:4]), ("worst", objs[-4:][::-1])) for o in part]
         tables.append(table(SPLITS[split], "Targets with at least 20 episodes.", ["", "Success"], rows))
@@ -187,7 +192,10 @@ def compare_section(version: str, ev: dict, peer: str, peer_ev: dict) -> dict:
            "F1 per lift": lambda e: e["mean"]["decisions"]["f1"],
            "success, sampled actions": o("present_sampled", "correct_pick")}
     rows = [(label, [cell(num(f(e)), v == version) for v, _, e in cols]) for label, f in get.items()]
-    return section(f"Versus {peer}", [table("", "Same seeds, scenes and episode counts; mean action unless stated.",
+    lists = lambda e: {s: {o["object"] for o in target_objects(e[s])} for s in e}  # noqa: E731
+    same = "Same seeds, scenes and episode counts" if lists(ev) == lists(peer_ev) else \
+        "Same episode counts, but different object lists and so different scenes"
+    return section(f"Versus {peer}", [table("", f"{same}; mean action unless stated.",
                                             [f"{v}, {SHORT[s]}" for v, s, _ in cols], rows)])
 
 

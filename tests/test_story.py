@@ -7,8 +7,10 @@ from pathlib import Path
 
 import yaml
 
+from tacfind.report.find_tables import compare_section
 from tacfind.report.story import story_data
 from tacfind.report.story_fail import config_diff, failure_table
+from tacfind.report.story_find import confusion_table, object_table, probe_table
 from tacfind.report.versions import load_versions
 
 
@@ -53,3 +55,32 @@ def test_config_diff_skips_names_and_render() -> None:
     a = {"name": "a", "env": {"njmax": 2, "render": {"d": 1}, "hand_force_cap": 0.8, "same": 1}}
     b = {"name": "b", "env": {"njmax": 1, "render": {"d": 2}, "same": 1}}
     assert config_diff(a, b, ("a", "b"))["rows"] == [["env.njmax", "2", "1"], ["env.hand_force_cap", "0.8", "(absent)"]]
+
+
+def test_find_story_tables_put_the_versions_next_to_each_other() -> None:
+    counts = {"tp": 1000, "fp": 1, "fn": 2, "tn": 3, "precision": 0.5, "recall": 0.25, "f1": 0.3, "accuracy": 0.4}
+    ev = {s: {"mean": {"detection": counts, "decisions": counts}} for s in ("train", "heldout")}
+    rows = confusion_table({"v31": ev, "v15": ev})["rows"]
+    assert [r[:2] for r in rows[:3]] == [["v31, training", "episode"], ["v15, training", "episode"],
+                                         ["v31, zero-shot", "episode"]]
+    assert rows[4][1] == "lift" and rows[0][2:] == ["1,000", "1", "2", "3", "0.500", "0.250", "0.300", "0.400"]
+
+    rates = {"v31": {"a_cup": {"rate": 0.1}, "b": {"rate": 0.9}, "c": {"rate": 0.5}}, "v15": {"b": {"rate": 0.8}}}
+    stats = {"v31": dict.fromkeys("bc", (0.2, 0.3)) | {"a_cup": (0.2, 0.3)}, "v15": {"b": (0.4, 0.6)}}
+    assert object_table(rates, stats, {"c": {}})["rows"] == [
+        ["b", "0.90", "0.80", "0.20", "0.40", "0.30", "0.60"],
+        ["c", "0.50", "was a training object", "0.20", "-", "0.30", "-"],
+        ["a cup", "0.10", "not in its set", "0.20", "-", "0.30", "-"]]
+
+    half = {"conf_head": {"v30": 0.79}, "t2": {"z_diff:v30": {"linear": {"auroc": 0.934}}}}
+    assert [r[2:] for r in probe_table({"v30": {"train": half, "heldout": half}})["rows"]] == [["0.790"] * 2,
+                                                                                               ["0.934"] * 2]
+
+
+def test_compare_caption_names_different_object_lists() -> None:
+    def ev(name: str) -> dict:
+        return {"train": {"conditions": {"present_mean": {"objects": [{"object": name}]}},
+                          "mean": {k: {"f1": 0.5} for k in ("detection", "decisions")}}}
+    caption = lambda a, b: compare_section("v31", ev(a), "v15", ev(b))["tables"][0]["caption"]  # noqa: E731
+    assert caption("mug", "mug").startswith("Same seeds, scenes")
+    assert "different object lists" in caption("mug", "bowl")
