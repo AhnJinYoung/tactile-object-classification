@@ -43,8 +43,9 @@ _Updated after every change or finished experiment. Last update: 2026-12-24._
 ### Ongoing
 
 - **What:** v35 (`blind_firm_grip_ycb_scratch`) keeps training on one A100 (8192 worlds) to 3816 iterations = 1 B env
-  steps. Queued, not started: the same run continues with `w_reach` 0.05, `reach_scale` 0.2 m (a small reward for a hand
-  close to the nearest object) and the share of near-object starts lowered at once to 15 % (about 33 % now).
+  steps. Since 424.7 M env steps with two changes: `env.collect.w_reach=0.05`, `env.collect.reach_scale=0.2` (a small
+  reward for a hand close to the nearest object) and `env.start.pregrasp.p_start=0.15` (the share of near-object starts
+  lowered at once from about 32 % to 15 %).
 - **Why:** a collector that holds objects firmly should give steadier touch data; it must also find them, and drifting
   away costs nothing today.
 - **Predictions (not results):** with both changes the hand stays near the objects and search success starts to rise;
