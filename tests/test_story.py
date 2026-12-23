@@ -11,6 +11,7 @@ from tacfind.report.find_tables import compare_section
 from tacfind.report.story import story_data
 from tacfind.report.story_fail import config_diff, failure_table
 from tacfind.report.story_find import confusion_table, object_table, probe_table
+from tacfind.report.story_grip import object_table as checkpoint_table, scene_table
 from tacfind.report.versions import load_versions
 
 
@@ -84,3 +85,20 @@ def test_compare_caption_names_different_object_lists() -> None:
     caption = lambda a, b: compare_section("v31", ev(a), "v15", ev(b))["tables"][0]["caption"]  # noqa: E731
     assert caption("mug", "mug").startswith("Same seeds, scenes")
     assert "different object lists" in caption("mug", "bowl")
+
+
+def test_checkpoint_tables_add_parts_and_sort_milestones(tmp_path: Path) -> None:
+    for m, wins in ((201, 6), (100, 2)):
+        for start in ("near", "search"):
+            for part in (0, 1):
+                folder = tmp_path / "milestones" / f"{m}M" / f"{start}{m}_{part}"
+                folder.mkdir(parents=True)
+                (folder / "results_train.json").write_text(json.dumps({"objects": [{"successes": wins, "attempts": 10}]}))
+            folder = tmp_path / "milestones" / f"{m}M" / f"fail_{start}{m}"
+            folder.mkdir()
+            (folder / "clutter_failures_train.json").write_text(json.dumps(
+                [{"episodes": 64, "failures": 60, "types": {"never touched": 41, "hold dropped": 19}}, {"clip": "x"}]))
+    assert checkpoint_table(tmp_path)["rows"] == [["100 M", "4 of 20", "4 of 20"], ["201 M", "12 of 20", "12 of 20"]]
+    rows = scene_table(tmp_path)["rows"]
+    assert [r[0] for r in rows[:3]] == ["100 M, search start", "201 M, search start", "100 M, start near an object"]
+    assert rows[0][1:] == [64, 4, 41, 0, 0, 0, 19]

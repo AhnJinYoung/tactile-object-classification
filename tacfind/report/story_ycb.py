@@ -35,23 +35,25 @@ def mean_before(rows: list[dict], key: str, step: float, n: int = N_MEAN) -> flo
     return float(np.mean(vals[-n:])) if vals else float("nan")
 
 
-def collector_figure(run: list[dict], ref: list[dict], names: tuple[str, str], path: Path) -> None:
-    """2 x 3 panels of `PANELS` against million env steps, run (orange) and reference (blue), gates dashed."""
+def collector_figure(run: list[dict], ref: list[dict], names: tuple[str, str], path: Path, panels: tuple = PANELS,
+                     legend: str = "lower right") -> None:
+    """2 x 3 `panels` against million env steps, run (orange) and reference (blue), gates of `PANELS` dashed; the
+    legend sits at `legend` in the first panel."""
     with plt.rc_context(BIG):
         fig, axes = plt.subplots(2, 3, figsize=(16, 8.4))
-        for ax, (key, title, scale, unit) in zip(axes.flat, PANELS):
+        for ax, (key, title, scale, unit) in zip(axes.flat, panels):
             for rows, name, color in ((ref, names[1], REF), (run, names[0], RUN)):
                 x, y = smoothed(rows, key, scale, 25)
                 if len(y):
                     ax.plot(x, y, color=color, lw=2.6, label=name)
-            if key in GATE:
+            if panels is PANELS and key in GATE:
                 ax.axhline(GATE[key], color="#262626", ls="--", lw=1.6)
                 ax.text(20, GATE[key], f"gate {GATE[key]} %", va="bottom", fontsize=13)
-            ax.set_ylim(0, 0.8 if key == "ppo/action_std" else 100)
+            ax.set_ylim(0, 0.8 if key == "ppo/action_std" else scale)
             ax.set_title(title, loc="left")
             ax.set_ylabel(unit)
             ax.set_xlim(0, 1050)
-        axes[0, 0].legend(loc="lower right", frameon=False)
+        axes[0, 0].legend(loc=legend, frameon=False)
         for ax in axes[1]:
             ax.set_xlabel("million env steps")
         fig.tight_layout()

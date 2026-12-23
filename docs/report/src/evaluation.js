@@ -46,8 +46,8 @@
   }
 
   /** Shared player and one button per clip; nothing is downloaded until a clip is played. */
-  function clips(list, h) {
-    const video = h('video', { id: 'eval-player', controls: '', muted: '', playsinline: '', preload: 'none' });
+  function clips(list, h, preload) {
+    const video = h('video', { id: 'eval-player', controls: '', muted: '', playsinline: '', preload });
     const caption = h('figcaption', { 'aria-live': 'polite' });
     const buttons = [];
     const show = (c, play) => {
@@ -68,17 +68,23 @@
       h('div', { class: 'sc-tiles ev-clips' }, items)];
   }
 
-  function render(ev, h) {
+  /** The clip block: heading, shared player and buttons; [] without clips. */
+  function episodes(ev, h, preload = 'none') {
+    return ev.clips.length ? [h('h5', {}, 'Episodes (real speed; overview, side, hand)'), ...clips(ev.clips, h, preload)] : [];
+  }
+
+  /** The whole block; `withClips` false when the report shows the clips elsewhere (`episodes`). */
+  function render(ev, h, withClips = true) {
     const parts = [h('h4', {}, 'Evaluation (measured)')];
     if (ev.headline) parts.push(table(ev.headline, h, 'ev-headline'));
     if (ev.note) parts.push(h('p', { class: 'ev-note' }, ev.note));
     parts.push(...ev.sections.map((s) => section(s, h)));
     if (ev.definitions && ev.definitions.length) parts.push(definitions(ev.definitions, h));
-    if (ev.clips.length) parts.push(h('h5', {}, 'Episodes (real speed; overview, side, hand)'), ...clips(ev.clips, h));
+    if (withClips) parts.push(...episodes(ev, h));
     return h('section', { class: 'evaluation', 'aria-label': 'Evaluation' }, parts);
   }
 
   root.TF = root.TF || {};
-  root.TF.evaluation = { render, table };
+  root.TF.evaluation = { render, table, episodes };
   if (typeof module === 'object' && module.exports) module.exports = root.TF.evaluation;
 })(typeof window !== 'undefined' ? window : globalThis);

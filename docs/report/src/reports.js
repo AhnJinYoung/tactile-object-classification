@@ -36,24 +36,43 @@
       caption ? h('figcaption', {}, caption) : null);
   }
 
+  /** From v29 on a report opens with its videos; older reports keep their order. */
+  const videosFirst = (version) => Number((/^v(\d+)/.exec(version) || [])[1]) >= 29;
+
+  function latestVideo(v) {
+    return v.video ? [h('h4', {}, 'Latest training video'), h('figure', { class: 'plot-video' },
+      h('video', { src: v.video, controls: '', loop: '', muted: '', playsinline: '', preload: 'metadata' }),
+      h('figcaption', {}, 'World 0 of the newest rollout video in three views: overview, side, hand close-up.'))] : [];
+  }
+
+  /** The videos that open a report: the story's, the evaluation clips, the latest training video, the showcase. */
+  function leadVideos(v) {
+    return [...(v.story ? root.TF.story.render({ sections: v.story.sections.filter((s) => s.video) }, h, plot) : []),
+      ...(v.evaluation ? root.TF.evaluation.episodes(v.evaluation, h, 'metadata') : []), ...latestVideo(v),
+      ...(v.showcase ? [root.TF.showcase.render(v.showcase)] : [])];
+  }
+
   function detail(v) {
+    const lead = videosFirst(v.version);
     const box = h('div', { class: 'panel', id: 'report-detail' });
     const when = v.start ? `${v.start.replace('T', ' ').slice(0, 16)} to ${(v.end || 'now').replace('T', ' ').slice(0, 16)}` : v.date;
     box.append(h('h3', {}, v.title, ' ', pill(v.status)),
       h('p', { class: 'muted' }, `${v.status}; ${msteps(v.steps)} env steps; ${when}.`));
+    if (lead && v.fetched) box.append(...leadVideos(v));
     for (const w of v.warnings) box.append(h('p', { class: 'callout' }, w));
     if (!v.fetched) {
       box.append(h('p', {}, `No run files fetched yet: python scripts/milestone.py ${v.version}`));
       return box;
     }
-    if (v.story) box.append(...root.TF.story.render(v.story, h, plot));  // the visual summary first
+    const story = v.story && lead ? { ...v.story, sections: v.story.sections.filter((s) => !s.video) } : v.story;
+    if (story) box.append(...root.TF.story.render(story, h, plot));  // the visual summary first
     box.append(h('h4', {}, 'What defines this version'), h('div', { class: 'scroll-x' }, h('table', { class: 'defs' },
       h('tbody', {}, v.defines.map(([k, val]) => h('tr', {}, h('th', { scope: 'row' }, k), h('td', {}, val)))))));
     box.append(h('h4', {}, 'Status at the last log (measured)'), h('ul', {}, v.lines.map((l) => h('li', {}, l))));
     if (v.architecture) {
       box.append(h('h4', {}, 'Architecture'), plot(v.architecture.src, 'Architecture', v.architecture.caption));
     }
-    if (v.evaluation) box.append(root.TF.evaluation.render(v.evaluation, h));
+    if (v.evaluation) box.append(root.TF.evaluation.render(v.evaluation, h, !lead));
     const f = v.figures;
     if (v.perception) box.append(...root.TF.perception.detail(v, h, plot));
     if (v.trace && v.trace.video) {
@@ -75,12 +94,8 @@
     if (f.objects) box.append(h('h4', {}, 'Per-object lift success'), plot(f.objects, 'Per-object lift success'));
     if (f.health) box.append(h('h4', {}, 'Health'), plot(f.health, 'Run health',
       'Env steps/s, worlds with a buffer overflow, constraint rows per world, PPO KL, policy entropy, value loss.'));
-    if (v.video) {
-      box.append(h('h4', {}, 'Latest training video'), h('figure', { class: 'plot-video' },
-        h('video', { src: v.video, controls: '', loop: '', muted: '', playsinline: '', preload: 'metadata' }),
-        h('figcaption', {}, 'World 0 of the newest rollout video in three views: overview, side, hand close-up.')));
-    }
-    if (v.showcase) box.append(root.TF.showcase.render(v.showcase));
+    if (!lead) box.append(...latestVideo(v));
+    if (v.showcase && !lead) box.append(root.TF.showcase.render(v.showcase));
     if (v.links.length) {
       box.append(h('p', {}, 'Links: ', v.links.flatMap((l, i) => [i ? ' · ' : '',
         h('a', { href: l.href, target: '_blank', rel: 'noopener' }, l.label)])));
@@ -118,6 +133,6 @@
   }
 
   root.TF = root.TF || {};
-  root.TF.reports = { render, select, pick, hashVersion };
+  root.TF.reports = { render, select, pick, hashVersion, detail };
   if (typeof module === 'object' && module.exports) module.exports = root.TF.reports;
 })(typeof window !== 'undefined' ? window : globalThis);

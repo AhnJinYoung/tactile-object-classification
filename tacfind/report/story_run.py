@@ -113,8 +113,8 @@ def frame(video: Path, t: float, box: tuple | None = None) -> Image.Image:
 
 
 def frames_figure(moments: list[tuple[Path, float, str]], path: Path, width: int = 1200,
-                  box: tuple | None = None) -> None:
-    """Contact sheet: one row per (video, time s, label), all three views, the label in a left column; WebP.
+                  box: tuple | None = None, views: tuple = ("overview", "side", "hand close-up")) -> None:
+    """Contact sheet: one row per (video, time s, label), all camera `views`, the label in a left column; WebP.
     `box`: where the views are in the video (`frame`)."""
     label_w, font = 230, ImageFont.truetype(font_manager.findfont("DejaVu Sans"), 22)
     rows = [frame(v, t, box) for v, t, _ in moments]
@@ -125,6 +125,6 @@ def frames_figure(moments: list[tuple[Path, float, str]], path: Path, width: int
     for i, ((_, _, label), img) in enumerate(zip(moments, rows)):
         sheet.paste(img.resize((width - label_w, h)), (label_w, 40 + i * h))
         draw.multiline_text((12, 40 + i * h + h // 2), label, fill="#262626", font=font, anchor="lm", spacing=6)
-    for j, view in enumerate(("overview", "side", "hand close-up")):
-        draw.text((label_w + (j + 0.5) * (width - label_w) / 3, 20), view, fill="#262626", font=font, anchor="mm")
+    for j, view in enumerate(views):
+        draw.text((label_w + (j + 0.5) * (width - label_w) / len(views), 20), view, fill="#262626", font=font, anchor="mm")
     sheet.save(path, "WEBP", quality=80, method=4)
