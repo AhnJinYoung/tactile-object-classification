@@ -27,12 +27,13 @@ PANELS = (("rollout/success_search", "success from search starts", 100, "% of ep
           ("rollout/grip_firm_frac", "firm grip, g >= 0.6 (only v35)", 100, "% of carrying time"))
 # Measured with tacfind.diagnostics.grip_check on the render server (near-object starts, no loose starts, finger
 # friction 0.6-1.0, sampled actions); its logs are not among the fetched files, so the printed values stand here.
-GRIP_TEST = {"head": ["Measure", "v35 at 128 M", "v35 at 201 M", "v35 at 402 M", "v29 finished (1000 M)"], "rows": [
-    ["Grip quality g, mean while carrying (0 to 1)", "0.53", "0.51", "0.52", "0.43"],
-    ["Carrying time with a firm grip (g >= 0.6)", "43 %", "42 %", "42 %", "30 %"],
-    ["Object turns or shifts in the hand within 1 s", "17 %", "18 %", "18 %", "46 %"],
-    ["Success", "66 %", "69 %", "77 %", "92 %"],
-    ["Largest pad force, median (limit set for the real hand: 16 N)", "26 N", "25 N", "28 N", "18 N"]]}
+GRIP_TEST = {"head": ["Measure", "v35 at 128 M", "v35 at 201 M", "v35 at 402 M", "v35 at 503 M",
+                      "v29 finished (1000 M)"], "rows": [
+    ["Grip quality g, mean while carrying (0 to 1)", "0.53", "0.51", "0.52", "0.53", "0.43"],
+    ["Carrying time with a firm grip (g >= 0.6)", "43 %", "42 %", "42 %", "44 %", "30 %"],
+    ["Object turns or shifts in the hand within 1 s", "17 %", "18 %", "18 %", "13 %", "46 %"],
+    ["Success", "66 %", "69 %", "77 %", "76 %", "92 %"],
+    ["Largest pad force, median (limit set for the real hand: 16 N)", "26 N", "25 N", "28 N", "29 N", "18 N"]]}
 FAILURES = ("never touched", "touched, never clamped or carried", "clamped, hold never started",
             "carried without a clamp", "hold dropped", "timeout mid-hold")  # order of the scene table
 VIEWS = ("overview", "side", "hand", "grasp")
@@ -120,6 +121,7 @@ def build_v35(store: Path, ref_store: Path) -> None:
                    (clip(352), 36, "352 M, search:\none finger on\nthe pan lid,\nno grip"),
                    (clip(352), 12, "352 M, search,\n12 s: has risen\nand drifted off"),
                    (clip(402), 33, "402 M, search,\n14 s: still low,\nnext to the mug,\nno grip"),
+                   (clip(503), 34, "503 M, the same\nscene, 14 s:\nhas lifted\nthe mug"),
                    (clip(352), 148, "352 M, start\nnear the drill:\ngripped, lifted")],
                   out / "frames.webp", box=CLIP_VIEWS, views=VIEWS)
     sections = [
@@ -133,9 +135,9 @@ def build_v35(store: Path, ref_store: Path) -> None:
     for m in reversed(milestones(store)):  # newest first; the page puts the videos on top
         shutil.copy(clip(m), out / clip(m).name)
         sections.append({"id": f"video/{m}", "heading": f"Video at {m} M steps", "video": clip(m).name})
-    sections.append({"id": "why", "heading": "Why it does not search yet: measured"})
-    sections.append({"id": "causes", "heading": "Why it does not search yet: likely causes, not proven"})
+    sections.append({"id": "why", "heading": "Why it searched so late: measured"})
+    sections.append({"id": "causes", "heading": "Why it searched so late: likely causes, not proven"})
     sections.append({"id": "hover", "heading": "Likely cause: starts near an object teach the hand to hover (v10)",
                      "figure": "v10_hover.webp"})
-    sections.append({"id": "next", "heading": "Next step"})
+    sections.append({"id": "next", "heading": "What we changed at 425 M steps"})
     (out / "story.json").write_text(json.dumps({"sections": sections}, indent=1))
