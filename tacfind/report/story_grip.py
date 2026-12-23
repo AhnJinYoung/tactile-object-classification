@@ -27,14 +27,14 @@ PANELS = (("rollout/success_search", "success from search starts", 100, "% of ep
           ("rollout/grip_firm_frac", "firm grip, g >= 0.6 (only v35)", 100, "% of carrying time"))
 # Measured with tacfind.diagnostics.grip_check on the render server (near-object starts, no loose starts, finger
 # friction 0.6-1.0, sampled actions); its logs are not among the fetched files, so the printed values stand here.
-GRIP_TEST = {"head": ["Measure", "v35 at 128 M", "v35 at 201 M", "v29 finished (1000 M)"], "rows": [
-    ["Grip quality g, mean while carrying (0 to 1)", "0.53", "0.51", "0.43"],
-    ["Carrying time with a firm grip (g >= 0.6)", "43 %", "42 %", "30 %"],
-    ["Object turns or shifts in the hand within 1 s", "17 %", "18 %", "46 %"],
-    ["Success", "66 %", "69 %", "92 %"],
-    ["Largest pad force, median (limit set for the real hand: 16 N)", "26 N", "25 N", "18 N"]]}
+GRIP_TEST = {"head": ["Measure", "v35 at 128 M", "v35 at 201 M", "v35 at 402 M", "v29 finished (1000 M)"], "rows": [
+    ["Grip quality g, mean while carrying (0 to 1)", "0.53", "0.51", "0.52", "0.43"],
+    ["Carrying time with a firm grip (g >= 0.6)", "43 %", "42 %", "42 %", "30 %"],
+    ["Object turns or shifts in the hand within 1 s", "17 %", "18 %", "18 %", "46 %"],
+    ["Success", "66 %", "69 %", "77 %", "92 %"],
+    ["Largest pad force, median (limit set for the real hand: 16 N)", "26 N", "25 N", "28 N", "18 N"]]}
 FAILURES = ("never touched", "touched, never clamped or carried", "clamped, hold never started",
-            "carried without a clamp", "hold dropped")  # order of the scene table
+            "carried without a clamp", "hold dropped", "timeout mid-hold")  # order of the scene table
 VIEWS = ("overview", "side", "hand", "grasp")
 CLIP_VIEWS = (0, 40, 1920, 400)  # the four camera views of a milestone video, between its title and its status lines
 
@@ -76,7 +76,8 @@ def scene_table(store: Path) -> dict:
             rows.append([f"{m} M, {label}", c["episodes"], c["episodes"] - c["failures"],
                          *[c["types"].get(k, 0) for k in FAILURES]])
     return {"head": ["Env steps, start", "Episodes", "Success", "Never touches an object", "Touches, never grips",
-                     "Grips, never lifts and holds", "Lifts without a proper grip", "Lifts, then drops"], "rows": rows}
+                     "Grips, never lifts and holds", "Lifts without a proper grip", "Lifts, then drops",
+                     "Still holding when time is up"], "rows": rows}
 
 
 def step_table(run: list[dict], ref: list[dict], names: tuple[str, str]) -> dict:
@@ -118,6 +119,7 @@ def build_v35(store: Path, ref_store: Path) -> None:
                    (clip(201), 52, "201 M, search,\n12 s: slides low\npast the table\nedge"),
                    (clip(352), 36, "352 M, search:\none finger on\nthe pan lid,\nno grip"),
                    (clip(352), 12, "352 M, search,\n12 s: has risen\nand drifted off"),
+                   (clip(402), 33, "402 M, search,\n14 s: still low,\nnext to the mug,\nno grip"),
                    (clip(352), 148, "352 M, start\nnear the drill:\ngripped, lifted")],
                   out / "frames.webp", box=CLIP_VIEWS, views=VIEWS)
     sections = [

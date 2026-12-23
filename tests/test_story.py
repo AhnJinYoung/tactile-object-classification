@@ -101,4 +101,4 @@ def test_checkpoint_tables_add_parts_and_sort_milestones(tmp_path: Path) -> None
     assert checkpoint_table(tmp_path)["rows"] == [["100 M", "4 of 20", "4 of 20"], ["201 M", "12 of 20", "12 of 20"]]
     rows = scene_table(tmp_path)["rows"]
     assert [r[0] for r in rows[:3]] == ["100 M, search start", "201 M, search start", "100 M, start near an object"]
-    assert rows[0][1:] == [64, 4, 41, 0, 0, 0, 19]
+    assert rows[0][1:] == [64, 4, 41, 0, 0, 0, 19, 0]
