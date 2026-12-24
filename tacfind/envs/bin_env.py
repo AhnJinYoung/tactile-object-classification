@@ -380,11 +380,11 @@ class BinEnv:
         if action is not None:
             self.override_action[i] = torch.as_tensor(action, dtype=torch.float32, device=self.device)
 
-    def reset_worlds(self, mask: torch.Tensor) -> None:
-        """Start a new episode in the worlds where `mask` (N,) is set and refresh the readings (`world_state`). The
-        caller's last obs is stale for those worlds; set its "first" entries for them if an actor keeps state."""
+    def reset_worlds(self, mask: torch.Tensor) -> dict:
+        """Start a new episode in the worlds where `mask` (N,) is set and refresh the readings (`world_state`).
+        Returns the observation of all worlds, "first" set for the masked ones: it replaces the caller's last obs."""
         self._reset(mask.to(self.device))
-        self._read()
+        return self._obs(self._read(), first=mask.to(self.device))
 
     def perturb(self, i: int, wrench: torch.Tensor | None) -> None:
         """Add an external wrench (nbody, 6) [force N, torque N m; base frame, applied at each body's centre of mass
