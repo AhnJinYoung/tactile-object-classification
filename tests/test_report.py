@@ -302,15 +302,17 @@ def test_reports_tab_lists_versions_newest_first(tmp_path):
     write_version(runs / "reports", "v2", 8, 1.0)
     versions = tmp_path / "runs.yaml"
     versions.write_text(yaml.safe_dump([
-        {"version": "v1", "name": "first", "date": "2026-11-01", "run": "x_v1", "status": "invalid",
+        {"version": "v1", "stage": "matcher", "date": "2026-11-01", "run": "x_v1", "status": "invalid",
          "warnings": ["Invalid."], "hf": "someone/repo"},
-        {"version": "v2", "name": "second", "date": "2026-11-02", "run": "x_v2", "status": "stopped"},
-        {"version": "v3", "name": "not fetched", "date": "2026-11-01", "run": "x_v3"}]))
+        {"version": "v2", "stage": "actor", "size": "8M", "remark": "second", "star": True, "date": "2026-11-02",
+         "run": "x_v2", "status": "stopped"},
+        {"version": "v3", "stage": "representation", "remark": "not fetched", "date": "2026-11-01", "run": "x_v3"}]))
     page, data, copied = build(runs, tmp_path / "build", tmp_path / "notes.yaml", versions=versions)
     tab = data["reports"]
     assert [v["version"] for v in tab["versions"]] == ["v2", "v3", "v1"]  # date, then version number
     v2, v3, v1 = tab["versions"]
-    assert v2["title"] == "v2 — second" and v2["steps"] == 8 * 1024 and v2["rewardShort"] == "sense, grab"
+    assert v2["title"] == "v2 - actor - 8M - second ★" and v1["title"] == "v1 - matcher"
+    assert v2["steps"] == 8 * 1024 and v2["rewardShort"] == "sense, grab"
     assert ["contacts", "stiff (rigid 0.004 s, pad 0.012 s)"] in v2["defines"] and v2["lifted"] == 1
     assert not v3["fetched"] and v3["figures"] == {} and v1["warnings"] == ["Invalid."]
     assert [link["label"] for link in v1["links"]] == ["Hugging Face: someone/repo", "commit 0123456"]
@@ -325,7 +327,8 @@ def test_reports_tab_lists_versions_newest_first(tmp_path):
     assert 'id="tab-reports"' in html and 'id="view-reports"' in html
     readme = tmp_path / "README.md"
     readme.write_text(f"# x\n{README_BEGIN}\nold\n{README_END}\nrest\n")
-    assert update_readme(tab, readme) and readme.read_text().splitlines()[4].startswith("| v2 | second |")
+    assert update_readme(tab, readme)
+    assert readme.read_text().splitlines()[4].startswith("| v2 | actor - 8M - second ★ |")
 
 
 def test_ranking_picks_the_top_versions_without_the_reward():
@@ -459,8 +462,9 @@ def test_perception_versions_stay_out_of_the_ranking(tmp_path):
     write_version(runs / "reports", "v2", 8, 1.0)
     (store / "metrics.jsonl").write_text("\n".join(json.dumps(r) for r in perception_rows()) + "\n")
     versions = tmp_path / "runs.yaml"
-    versions.write_text(yaml.safe_dump([{"version": "v1", "name": "rl", "date": "2026-11-01", "run": "a"},
-                                        {"version": "v2", "name": "perception", "date": "2026-11-02", "run": "b"}]))
+    versions.write_text(yaml.safe_dump([{"version": "v1", "stage": "matcher", "date": "2026-11-01", "run": "a"},
+                                        {"version": "v2", "stage": "representation", "date": "2026-11-02",
+                                         "run": "b"}]))
     _, data, copied = build(runs, tmp_path / "build", tmp_path / "notes.yaml", versions=versions)
     tab = data["reports"]
     v2, v1 = tab["versions"]

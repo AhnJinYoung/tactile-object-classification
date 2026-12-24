@@ -1,8 +1,9 @@
 """Run versions for the report page's Reports tab and the README "Runs" table.
 
-Input: `docs/report/runs.yaml` (the hand-typed facts of each version: name, date, run directory, status, changes,
-outcome, warnings, Hugging Face repo, the version to compare with in the Evaluation block) and the fetched small
-files of each run in `runs/reports/<version>/` (metrics.jsonl, config.yaml, summary.json, git.txt, latest.mp4; `scripts/milestone.py` fetches them). Everything
+Input: `docs/report/runs.yaml` (the hand-typed facts of each version: stage, size, remark and star, which make its
+name; date, run directory, status, changes, outcome, warnings, Hugging Face repo, the version to compare with in the
+Evaluation block) and the fetched small files of each run in `runs/reports/<version>/` (metrics.jsonl, config.yaml,
+summary.json, git.txt, latest.mp4; `scripts/milestone.py` fetches them). Everything
 numeric comes from the fetched files. Output: the page data of the tab (versions newest first) and the figure /
 video side files (`tacfind.report.version_figs`), published under `reports/`.
 """
@@ -28,6 +29,7 @@ from tacfind.report.version_figs import compare_figures, version_figures
 
 VERSIONS = REPO / "docs" / "report" / "runs.yaml"
 STORE = REPO / "runs" / "reports"
+STAGES = ("matcher", "representation", "actor")  # what a run trains: collector policy, perception, find policy
 GITHUB = "https://github.com/AhnJinYoung/tactile-object-classification"
 README_BEGIN, README_END = "<!-- runs:begin (generated from docs/report/runs.yaml) -->", "<!-- runs:end -->"
 
@@ -115,10 +117,17 @@ def read_run(run: Path) -> dict | None:
             "commit": commit.group(1) if commit else None} if rows else None
 
 
+def version_name(entry: dict) -> str:
+    """"matcher - 8M - firm grip ★" from an entry's stage, size and remark (empty ones left out) and its star."""
+    if entry.get("stage") not in STAGES:
+        raise ValueError(f"{entry['version']}: stage {entry.get('stage')!r} is not one of {STAGES}")
+    return " - ".join(str(entry[k]) for k in ("stage", "size", "remark") if entry.get(k)) + " ★" * bool(entry.get("star"))
+
+
 def version_data(entry: dict, run: dict | None, figs: dict[str, str]) -> dict:
     """Page data of one version; `figs` = {figure key: published path}."""
     v = str(entry["version"])
-    out = {"version": v, "name": entry.get("name", ""), "title": f"{v} — {entry.get('name', '')}",
+    out = {"version": v, "name": version_name(entry), "title": f"{v} - {version_name(entry)}",
            "date": str(entry.get("date", "")), "warnings": entry.get("warnings") or [], "fetched": run is not None,
            "outcome": entry.get("outcome", ""), "figures": figs, "links": []}
     if entry.get("hf"):
@@ -164,7 +173,7 @@ def collect_versions(path: Path = VERSIONS, store: Path = STORE, top_n: int = TO
         v, run = str(entry["version"]), read_run(store / str(entry["version"]))
         figs = {}
         if run is not None:
-            label = f"{v} {entry.get('name', '')}"
+            label = f"{v} - {version_name(entry)}"
             perception = is_perception(run["rows"])  # frozen actor: its return says nothing about this run
             names = perception_figures(run["rows"], store / v / "figures") if perception else \
                 version_figures(run["rows"], reward_keys(run["cfg"], run["rows"]), label, store / v / "figures")

@@ -1,14 +1,17 @@
 # Run versions shown in the report page's Reports tab and the README "Runs" table (tacfind/report/versions.py).
 # The only hand-typed part: every number (steps, rates, reward weights, physics settings, commit) comes from the
 # files fetched into runs/reports/<version>/ by `python scripts/milestone.py <version>`.
-# Fields: version, name (short), date (start, YYYY-MM-DD), run (run directory or glob under the server's runs dir),
-# status (running | stopped | invalid; empty: the run's own), model (object model state), changes (versus the
+# Fields: version; stage (matcher = the data-collection policy | representation = target encoder and touch matching |
+# actor = finding the target), size (trained parameters, only for the large networks), remark (short) and star (true:
+# an important experiment), which make the shown name "v35 - matcher - 8M - firm grip ★"; date (start, YYYY-MM-DD),
+# run (run directory or glob under the server's runs dir), status (running | stopped | invalid; empty: the run's own), model (object model state), changes (versus the
 # previous version), outcome (why it ended), warnings (shown as callouts), hf (Hugging Face model repo, optional),
 # compare_with (a version shown side by side in the Evaluation block, optional).
 # Newest first on the page: by date, then by version number.
 
 - version: v1
-  name: blind collector
+  stage: matcher
+  remark: "first run, faulty collisions"
   date: 2026-11-30
   run: 20261130-070550_blind_collector
   status: invalid
@@ -21,7 +24,8 @@
   hf: napalna/tactile-blind-collector
 
 - version: v2
-  name: blind collector, collision fixed
+  stage: matcher
+  remark: "collisions fixed"
   date: 2026-11-30
   run: 20261130-082651_blind_collector
   status: stopped
@@ -34,7 +38,8 @@
   hf: napalna/tactile-blind-collector
 
 - version: v3
-  name: sparse grab + lift
+  stage: matcher
+  remark: "grab + lift reward"
   date: 2026-11-30
   run: 20261130-100315_sparse_grablift
   status: stopped
@@ -43,7 +48,8 @@
   outcome: Stopped with zero grabs.
 
 - version: v4
-  name: lift only
+  stage: matcher
+  remark: "lift reward only"
   date: 2026-11-30
   run: 20261130-104030_v4_lift_only
   status: stopped
@@ -53,7 +59,8 @@
   hf: napalna/tactile-v4-lift-only
 
 - version: v5
-  name: privileged teacher, touch + lift
+  stage: matcher
+  remark: "privileged teacher"
   date: 2026-11-30
   run: 20261130-131105_v5_teacher_touch_lift
   status: done
@@ -66,7 +73,8 @@
   hf: napalna/tactile-v5-teacher-touch-lift
 
 - version: v6
-  name: blind, touch + lift
+  stage: matcher
+  remark: "blind, touch + lift"
   date: 2026-12-01
   run: 20261201-035601_v6_blind_touch_lift
   status: done
@@ -79,7 +87,8 @@
   hf: napalna/tactile-v6-blind-touch-lift
 
 - version: v7
-  name: structured blind, touch + lift
+  stage: matcher
+  remark: "structured network"
   date: 2026-12-01
   run: 20261201-105026_v7_structured_touch_lift
   status: done
@@ -94,7 +103,8 @@
   hf: napalna/tactile-v7-structured-touch-lift
 
 - version: v8
-  name: blind clamp, shaken hold
+  stage: matcher
+  remark: "clamp grasp"
   date: 2026-12-02
   run: 20261202-010441_v8_blind_clamp_lift
   status: stopped
@@ -108,7 +118,8 @@
   hf: napalna/tactile-v8-blind-clamp-lift
 
 - version: v9
-  name: blind claw, thumb ladder
+  stage: matcher
+  remark: "claw start"
   date: 2026-12-02
   run: 20261202-014104_v9_blind_claw_lift
   status: stopped
@@ -124,7 +135,8 @@
   hf: napalna/tactile-v9-blind-claw-lift
 
 - version: v10
-  name: blind pinch, pregrasp curriculum
+  stage: matcher
+  remark: "pinch, starts near objects"
   date: 2026-12-02
   run: 20261202-025111_v10_blind_pinch_lift
   status: done
@@ -140,7 +152,8 @@
   hf: napalna/tactile-v10-blind-pinch-lift
 
 - version: v11
-  name: blind grab primitive
+  stage: matcher
+  remark: "grab primitive"
   date: 2026-12-02
   run: "*_v11_blind_grab_lift"
   status: planned
@@ -156,7 +169,9 @@
   hf: "napalna/tactile-v11-blind-grab-lift"
 
 - version: v12
-  name: "blind pinch, continued"
+  stage: matcher
+  remark: "pinch, continued from v10"
+  star: true
   date: 2026-12-02
   run: 20261202-055627_v12_blind_pinch_lift_b
   status: done
@@ -165,7 +180,8 @@
   outcome: "Finished 1 B env steps (4 H100, 4096 worlds each). Success 95 % from about 500 M steps on (same from normal starts), first touch within 5 s 95 %, holds surviving the shake 75 % at 500 M and 80 % from 600 M on, pad readings above 50 N 0.5 %. Showcase at 500 M: 98.5 % / 99 % in standard scenes (train / zero-shot), 76 % / 75 % with one object alone."
   hf: napalna/tactile-v12-blind-pinch-lift-b
 - version: v13
-  name: "perception, contact points"
+  stage: representation
+  remark: "contact points"
   date: 2026-12-02
   run: 20261202-175255_v13_perception_points
   hf: napalna/tactile-v13-perception-points
@@ -174,7 +190,9 @@
   changes: "Stage 1 of the perception training: the frozen v12 policy (1 B steps) drives the hand; the target encoder and the touch side of the point transformer learn with the contrastive and uniformity losses (100 M env steps), then the confidence block learns against the coverage label (50 M). Touch side: the contact point cloud. Zero-shot objects are probed every 10 iterations. Commit 7bf3a93."
   outcome: "Finished 150 M env steps (2 H100). Top-1 among the scene's objects 0.86 on training objects, 0.78 zero-shot (chance about 0.33); among the library 0.49 of 40 / 0.39 of 16. Confidence AUROC target vs distractor 0.92 training, 0.85 zero-shot."
 - version: v14
-  name: "perception, latent touch"
+  stage: representation
+  remark: "latent touch"
+  star: true
   date: 2026-12-02
   run: 20261202-175255_v14_perception_latent
   hf: napalna/tactile-v14-perception-latent
@@ -184,7 +202,9 @@
   outcome: "Finished 150 M env steps (2 H100). Top-1 among the scene's objects 0.90 on training objects, 0.80 zero-shot (chance about 0.33); among the library 0.55 of 40 / 0.41 of 16. Confidence AUROC target vs distractor 0.93 training, 0.86 zero-shot."
 
 - version: v15
-  name: "find, with perception"
+  stage: actor
+  remark: "with representation"
+  star: true
   date: 2026-12-04
   run: "*_v15_find_perception"
   architecture: {src: docs/figures/v15_v16_difference.png, caption: "v15 and v16 differ only in what the actor reads from the frozen matcher: v15 reads z_diff and the confidence (detached), v16 gets zeros (a blind policy with no inputs for them). Drawn by tacfind/viz/v15_v16_figure.py."}
@@ -196,7 +216,8 @@
   outcome: "Finished 300 M env steps (2 H100). Success (target held) 0.69, wrong pick 0.08, timeout 0.22; pick precision 0.90 (chance 0.33); target touched in 0.81 of episodes; time to success 8.0 s. Zero-shot objects: success 0.57, wrong pick 0.17, pick precision 0.78. Flat from about 100 M steps."
 
 - version: v16
-  name: "find, blind control"
+  stage: actor
+  remark: "blind control"
   date: 2026-12-04
   run: "*_v16_find_blind"
   architecture: {src: docs/figures/v15_v16_difference.png, caption: "v15 and v16 differ only in what the actor reads from the frozen matcher: v15 reads z_diff and the confidence (detached), v16 gets zeros (a blind policy with no inputs for them). Drawn by tacfind/viz/v15_v16_figure.py."}
@@ -208,7 +229,8 @@
   outcome: "Finished 300 M env steps (2 H100). Success 0.31, wrong pick 0.65, timeout 0.04; pick precision 0.33 = chance. Zero-shot: success 0.33, pick precision 0.34. Unchanged from step 0: the blind actor cannot pick the target."
 
 - version: v17
-  name: "find, no matcher"
+  stage: actor
+  remark: "target shape only, no comparison"
   date: 2026-12-05
   run: "*_v17_find_direct"
   hf: napalna/tactile-v17-find-direct
@@ -219,7 +241,9 @@
   outcome: "Finished 300 M env steps (2 H100), still rising slowly. Evaluation as v15 (4,096 + 4,096 episodes per split, mean action): success 0.53 (v15 0.67), pick precision 0.64 (0.88), correct rejection 0.37 (0.72), F1 0.49 (0.69). Zero-shot: success 0.48 (0.54), pick precision 0.59 (0.77), correct rejection 0.38 (0.67), F1 0.46 (0.58). It lifts a touched target 0.88 of the time and a touched distractor 0.42 (v15 0.92 / 0.45), but keeps 79 % of its distractor carries (v15 18 %)."
 
 - version: v18
-  name: "find, scene set"
+  stage: actor
+  remark: "compares all scene objects"
+  star: true
   date: 2026-12-06
   run: "*_v18_find_scene_set"
   hf: napalna/tactile-v18-find-scene-set
@@ -230,7 +254,8 @@
   outcome: "Finished 300 M env steps (2 H100). Evaluation as v15 (4,096 + 4,096 episodes per split, mean action): success 0.68 (v15 0.67), pick precision 0.93 (0.88), correct rejection 0.83 (0.72), F1 0.74 (0.69). Zero-shot: success 0.61 (0.54), pick precision 0.83 (0.77), correct rejection 0.75 (0.67), F1 0.66 (0.58). Below the offline scene gate (0.96 / 0.91): 23 % / 34 % of kept picks are not the scene argmax."
 
 - version: v19
-  name: "find, spatial memory"
+  stage: actor
+  remark: "spatial memory"
   date: 2026-12-06
   run: "*_v19_find_memory"
   hf: napalna/tactile-v19-find-memory
@@ -241,7 +266,8 @@
   outcome: "Finished 300 M env steps (2 H100). Evaluation as v15 (4,096 + 4,096 episodes per split, mean action): success 0.65 (v15 0.67), pick precision 0.87 (0.88), correct rejection 0.68 (0.72), F1 0.66 (0.69). Zero-shot: success 0.55 (0.54), pick precision 0.75 (0.77), correct rejection 0.66 (0.67), F1 0.59 (0.58). The memory brings the hand to the target more often (never reached 506 -> 465 / 424 -> 338) but those episodes end touched and not lifted; ablating the memory at evaluation costs at most 0.02-0.03 success. 56 % of its contact cells are painted during carries."
 
 - version: v20
-  name: "find, memory + scene set"
+  stage: actor
+  remark: "spatial memory + all scene objects"
   date: 2026-12-07
   run: "*_v20_find_memory_scene"
   hf: napalna/tactile-v20-find-memory-scene
@@ -252,7 +278,8 @@
   outcome: "Finished 300 M env steps (2 H100). Evaluation as v15 (4,096 + 4,096 episodes per split, mean action): success 0.68 (v18 0.68), pick precision 0.92 (0.93), correct rejection 0.81 (0.83), F1 0.72 (0.74). Zero-shot: success 0.60 (0.61), pick precision 0.83 (0.83), correct rejection 0.76 (0.75), F1 0.66 (0.66). No difference from v18 beyond the noise (success -0.003 [-0.023, +0.018] / -0.007 [-0.028, +0.014]); as in v19 the memory turns never-reached episodes (581 -> 496 / 473 -> 370) into touched-not-lifted ones (297 -> 341 / 347 -> 469)."
 
 - version: v21
-  name: "find, realistic physics"
+  stage: actor
+  remark: "realistic physics"
   date: 2026-12-08
   run: "*_v21_find_physics"
   compare_with: v18
@@ -262,7 +289,8 @@
   outcome: ""
 
 - version: v22
-  name: "find, dwell + clean map"
+  stage: actor
+  remark: "dwell + clean map"
   date: 2026-12-08
   run: "*_v22_find_dwell"
   compare_with: v20
@@ -272,7 +300,8 @@
   outcome: ""
 
 - version: v23
-  name: "find, dwell + realistic physics"
+  stage: actor
+  remark: "dwell + realistic physics"
   date: 2026-12-08
   run: "*_v23_find_dwell_physics"
   compare_with: v22
@@ -282,7 +311,8 @@
   outcome: ""
 
 - version: v24a
-  name: "blind touch + lift on the GSO dataset (v24, stage 1)"
+  stage: matcher
+  remark: "GSO, touch + lift"
   date: 2026-12-14
   run: 20261214-192129_v24a_blind_touch_lift_gso
   compare_with: v12
@@ -292,7 +322,8 @@
   outcome: "Stopped by the user at 494 M of 1 B env steps (941 of 1908 iterations, 2026-12-14 19:21 to 2026-12-15 02:16 UTC, 4 H100 x 4096 worlds). It avoided contact until about 330 M steps (contact share 0.05-0.2 %), then touched objects (12-16 % of steps, first touch within 5 s in about half of the episodes), and from about 430 M touched less (contact 2-4 %) while success began to rise: 1.8 % over the last 10 iterations (v6 at the same steps: 56 %). Below its gate (success 0.20, contact 0.08); v24b to v26 did not run."
 
 - version: v24b
-  name: "blind pinch, pregrasp curriculum on the GSO dataset (v24, stage 2)"
+  stage: matcher
+  remark: "GSO, pinch"
   date: 2026-12-15
   run: "*_v24b_blind_pinch_lift_gso"
   compare_with: v10
@@ -302,7 +333,8 @@
   outcome: "Never started."
 
 - version: v24c
-  name: "blind pinch, continued on the GSO dataset (v24, stage 3)"
+  stage: matcher
+  remark: "GSO, pinch continued"
   date: 2026-12-15
   run: "*_v24c_blind_pinch_lift_gso_b"
   compare_with: v12
@@ -312,7 +344,8 @@
   outcome: "Never started."
 
 - version: v24d
-  name: "blind pinch from scratch on the GSO dataset (corrected v24)"
+  stage: matcher
+  remark: "GSO, from scratch"
   date: 2026-12-15
   run: "*_v24d_blind_pinch_lift_gso_scratch"
   compare_with: v12
@@ -322,7 +355,8 @@
   outcome: ""
 
 - version: v24e
-  name: "blind pinch from scratch on the GSO dataset, actor without o_t"
+  stage: matcher
+  remark: "GSO, from scratch, actor reads touch code only"
   date: 2026-12-18
   run: "*_v24e_blind_pinch_lift_gso_scratch_noobs"
   compare_with: v24d
@@ -332,7 +366,8 @@
   outcome: "Ended 2026-12-20 after 3802 of 3816 iterations (997 M env steps, 2 A100, 52.5 h). Success peaked at about 0.13-0.14 around iterations 400-700 (100-185 M steps), then fell to near 0 by iteration 2400 (630 M) as the action noise std grew from 0.37 to 11.5; clamp fraction 0.67 in the final iteration (0.61 over the last 100 logged). Below its gate (success 0.40). The job was killed 14 iterations before the end when the cluster home directory hit its disk quota; the metrics log stops at iteration 3582 (939 M) and only the final (collapsed) checkpoint was kept."
 
 - version: v25
-  name: "perception on the GSO dataset"
+  stage: representation
+  remark: "GSO"
   date: 2026-12-15
   run: "*_v25_perception_latent_gso"
   compare_with: v14
@@ -342,7 +377,8 @@
   outcome: ""
 
 - version: v26
-  name: "find on the GSO dataset"
+  stage: actor
+  remark: "GSO"
   date: 2026-12-15
   run: "*_v26_find_perception_gso"
   compare_with: v15
@@ -352,7 +388,8 @@
   outcome: ""
 
 - version: v27
-  name: "perception with softness on the GSO dataset"
+  stage: representation
+  remark: "GSO, softness"
   date: 2026-12-15
   run: "*_v27_perception_soft_gso"
   compare_with: v25
@@ -362,7 +399,8 @@
   outcome: ""
 
 - version: v28
-  name: "find with softness on the GSO dataset"
+  stage: actor
+  remark: "GSO, softness"
   date: 2026-12-15
   run: "*_v28_find_soft_gso"
   compare_with: v26
@@ -372,7 +410,10 @@
   outcome: ""
 
 - version: v29
-  name: "blind pinch from scratch on YCB, large networks"
+  stage: matcher
+  size: 2.5M
+  remark: "new YCB split, from scratch"
+  star: true
   date: 2026-12-21
   run: "*_v29_blind_pinch_lift_ycb_scratch_large"
   compare_with: v32
@@ -382,7 +423,9 @@
   outcome: "Finished 1 B env steps (3816 iterations, 2 A100, 2026-12-21 01:30 to 2026-12-22 04:40 KST, 27 h 10 min). Success 0.91 (mean of the last 30 iterations; 0.52 at 300 M, 0.76 at 450 M, 0.86 at 700 M), clamp fraction 0.96: passed its gates (0.40, 0.60). Success from search starts 0.91 caught up with pregrasp starts 0.96. Holds less firm than v12: 0.63 survive the shake (v12 0.81), drop rate 0.36 (v12 0.19). Action noise std 0.37 -> 0.33 (the cap held); finger torque practically never at the cap. The dice is almost never lifted (also in v12). Correction (2026-12-23, 1,208 holds replayed on the CPU, 433 broken): the hold and drop numbers mostly count contact flicker. In 417 of the 433 broken holds the object was still carried and only the clamp rule failed, 291 times for one step; the object really left the hand in about 1 % of holds. The grip is still poor: in 35 % of the clamped carried steps the object turns more than 15 deg or shifts more than 2 cm in the hand within 1 s, with the largest pad force already at a median of 20 N."
 
 - version: v30
-  name: "perception on YCB, large networks"
+  stage: representation
+  size: 2.6M
+  remark: "new YCB split"
   date: 2026-12-22
   run: "*_v30_perception_latent_ycb_large"
   compare_with: v33
@@ -392,7 +435,10 @@
   outcome: "Finished 150 M env steps (573 iterations, 2 A100, 2026-12-22 05:13 to 09:35 KST, 4 h 22 min). Training objects (30): confidence AUROC target vs distractor 0.94, top-1 among the scene's objects 0.93 (chance 0.39), top-1 in the library 0.64. Zero-shot objects (15, last probe): AUROC 0.79, top-1 in the scene 0.72 (chance 0.38), top-1 in the library 0.26. Passed its gate (AUROC 0.70, top-1 in the scene 1.3 x chance) on both sets. v14 (first split, v12 collector): 0.93 / 0.87 AUROC. The first start crashed (PyTorch on the cluster could not compile a kernel without Python headers); restarted with TORCH_DISABLE_NATIVE_JIT=1."
 
 - version: v31
-  name: "find on YCB, large networks"
+  stage: actor
+  size: 1.6M
+  remark: "new YCB split"
+  star: true
   date: 2026-12-22
   run: "*_v31_find_perception_ycb_large"
   compare_with: v15
@@ -402,7 +448,8 @@
   outcome: "Finished 300 M env steps (1145 iterations, 2 A100, 8 h 10 min). Mean of the last 30 iterations on training objects: success 0.71, wrong pick 0.06, nothing picked 0.23, pick precision 0.93 (v15 0.69 / 0.08 / 0.22 / 0.90). Zero-shot probes during training stayed flat at about 0.3 success since 20 M steps (v15 about 0.55). Evaluation (4,096 episodes per case, mean action): training objects success 0.71, wrong pick 0.06, nothing picked 0.23 (v15 0.67 / 0.09 / 0.24); zero-shot objects 0.30 / 0.10 / 0.60 (v15 0.54 / 0.16 / 0.29). On the 9 objects that were zero-shot in both: 0.35 against 0.57, as good or nearly as good on four of them, close to zero on gelatin box, spoon and c_toy_airplane. Probe of the frozen v30 features: the trained confidence tells target from non-target with AUROC 0.95 on training and 0.79 on zero-shot objects (v14 0.95 / 0.88), a new linear classifier on the same features reaches 0.93 on the zero-shot objects (v14 0.94): the information is there, the confidence decision does not transfer. Object lists and collectors differ from v15, so network size and data cannot be separated before v33 / v34."
 
 - version: v32
-  name: "blind pinch from scratch on YCB (base control)"
+  stage: matcher
+  remark: "new YCB split, from scratch"
   date: 2026-12-16
   run: "*_v32_blind_pinch_lift_ycb_scratch"
   compare_with: v12
@@ -412,7 +459,8 @@
   outcome: ""
 
 - version: v33
-  name: "perception on YCB (base control)"
+  stage: representation
+  remark: "new YCB split"
   date: 2026-12-16
   run: "*_v33_perception_latent_ycb"
   compare_with: v30
@@ -422,7 +470,8 @@
   outcome: ""
 
 - version: v34
-  name: "find on YCB (base control)"
+  stage: actor
+  remark: "new YCB split"
   date: 2026-12-16
   run: "*_v34_find_perception_ycb"
   compare_with: v31
@@ -432,11 +481,14 @@
   outcome: ""
 
 - version: v35
-  name: "firm grip from scratch on YCB, 8 M network"
+  stage: matcher
+  size: 8M
+  remark: "firm grip"
+  star: true
   date: 2026-12-23
   run: "*_v35_blind_firm_grip_ycb_scratch"
   compare_with: v29
   status: running
   model: "YCB with the new split as v29 (30 training objects), hand limits as v29. Finger friction uniform in 0.6-1.0 per world (v29 and all earlier YCB runs: always 1.0, because the hand's geoms outrank the objects in the contact rule)"
   changes: "A new collector for contact-rich, tight grasps, at the user's request (2026-12-23) ahead of v32. Against v29: the lift reward of a clamped object scales with the grip quality g (0.3 + 0.7 g; envs/grip.py: squeeze margin against the weight and the off-centre lever, pads in contact, slip in the hand); a potential-based term pays firming up and charges loosening; 30 % of the pregrasp starts begin in a loosened grasp, and pregrasp starts end at 15 %, not 5 %; randomised finger friction; 8 M trained parameters (touch encoder 2.8 M with 8 layers, actor and critic 2.6 M each; v29 2.5 M). Observations, success definition, 16 N pad penalty and 0.8 torque caps are v29's. 1 B env steps = 3816 iterations on 1 A100 with 8192 worlds and PPO minibatches of 32768 (same data per iteration and same number of minibatches as 2 x 4096 worlds; two free GPUs on one machine were not available). Several things change at once, so a difference to v29 cannot be assigned to one of them. Compare on success from search starts, grip quality (v29 0.44 on average while carrying) and the share of holds in which the object really leaves the hand. Preset blind_firm_grip_ycb_scratch. Change during the run, from 424.7 M env steps on: continue from the last checkpoint with a small reward for a hand close to the nearest object (w_reach 0.05, reach_scale 0.2 m), and with the share of episodes that start near an object lowered at once to 15 % (32 % before, falling slowly from 70 %), because search was learned late."
-  outcome: "Interim, still training (509 M of 1000 M env steps). Grips more firmly than v29 and now finds and lifts objects by itself, but less often than v29 at the same step. Same grip test for both (v35 at 503 M, v29 finished): grip quality 0.53 against 0.43, object turns or shifts in the hand within 1 s 13 % against 46 %, success 76 % against 92 %, median largest pad force 29 N against 18 N (limit 16 N). Training rollouts at 509 M: success from search starts 27 % (v29 at the same step 78 %), from near-object starts 73 % (90 %)."
+  outcome: "Interim, still training (646 M of 1000 M env steps). Finds and lifts objects by itself in about 4 of 10 attempts from search starts, and grips more firmly than v29, but succeeds less often than v29 at the same step. Same grip test for both (v35 at 629 M, v29 finished): grip quality 0.54 against 0.43, object turns or shifts in the hand within 1 s 27 % against 46 %, success 80 % against 92 %, median largest pad force 23 N against 18 N (limit 16 N). Training rollouts at 646 M: success from search starts 41 % (v29 at the same step 84 %), from near-object starts 76 % (92 %)."
