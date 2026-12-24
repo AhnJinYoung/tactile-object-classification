@@ -449,14 +449,14 @@
 
 - version: v32
   stage: matcher
-  remark: "new YCB split, from scratch"
+  remark: "new YCB split, from scratch, small twin of v29"
   date: 2026-12-24
   run: "*_v32_blind_pinch_lift_ycb_scratch"
-  compare_with: v12
-  status: running
+  compare_with: v29
+  status: stopped
   model: "YCB with the new split as v29"
   changes: "The control of v29: v12's final design from random weights with v24d's recipe (init_from none, action noise std 0.37, pregrasp starts 70 % -> 5 % over the first 60 % of the run, 1 B env steps), on YCB with the new split; base network scale (v12's sizes). Differs from v12 also by the over-force penalty above 16 N per pad (v12: 30 N) and the 0.8 hand torque caps. Preset blind_pinch_lift_ycb_scratch. Gates as v24d. Runs on one RTX PRO 5000 with 8192 worlds, the same data per iteration as v29 on two A100s. Action noise capped at its start value (policy.max_log_std -1.0, std 0.37) after v24e's noise runaway."
-  outcome: "Interim, started 2026-12-24 16:36 KST."
+  outcome: "Stopped by the user after 12.8 M of 1000 M env steps (2026-12-24, 17 minutes, on one RTX PRO 5000): a small matcher is not needed for now. It was meant as the small-network twin of v29: same job, objects, reward and steps, but 0.6 M trained parameters instead of 2.5 M. The checkpoint is kept."
 
 - version: v33
   stage: representation
@@ -464,10 +464,10 @@
   date: 2026-12-16
   run: "*_v33_perception_latent_ycb"
   compare_with: v30
-  status: planned
+  status: withdrawn
   model: "YCB with the new split as v29"
   changes: "v14 (target encoder + latent matcher, contrastive then confidence, 150 M env steps on 2 GPUs) on touch data of the frozen v32 collector, with v32's hand limits (preset perception_latent_ycb). Gates as v25. Needs v32 to pass. Waits for go."
-  outcome: ""
+  outcome: "Never started. The representation step of the small-network chain on v32, which the user stopped on 2026-12-24."
 
 - version: v34
   stage: actor
@@ -475,10 +475,10 @@
   date: 2026-12-16
   run: "*_v34_find_perception_ycb"
   compare_with: v31
-  status: planned
+  status: withdrawn
   model: "YCB with the new split as v29"
   changes: "v15 (the collector's actor reading the frozen matcher's z_diff and confidence, new input columns start at zero, target-gated reward, 20 s episodes, 300 M env steps on 2 GPUs) from v33, evaluated as v15 (preset find_perception_ycb). Needs v33 to pass. Waits for go."
-  outcome: ""
+  outcome: "Never started. The actor step of the small-network chain on v32, which the user stopped on 2026-12-24."
 
 - version: v35
   stage: matcher
