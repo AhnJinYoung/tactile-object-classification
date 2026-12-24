@@ -26,7 +26,7 @@ env:
   start: {pregrasp: {p_start: 0.15, p_end: 0.05, anneal: 0.6, loose: {enabled: true, share: 0.3}}}
   objects: {focus: {enabled: true}}
   collect:
-    clamp: {level: stable, palmar_share: 0.6, slip_max: 0.05}
+    clamp: {level: stable, palmar_share: 0.5, slip_max: 0.08}
     grip: {enabled: true, floor: 0.3, sides: any, gamma: "${ppo.gamma}", force_cap: 18.0}
     posture: {w: -0.2}
     pad_force_limit: 18.0

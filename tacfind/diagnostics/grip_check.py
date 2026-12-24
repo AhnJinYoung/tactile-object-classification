@@ -179,7 +179,7 @@ def table(out: Path) -> str:
     feats |= {"pull/weight": 1.6 * d["squeeze"] / w} | {f"-{k}": -d[k] for k in ("lever", "slip")}
     lines.append(f"{'feature':12s}  median: kept  lost | AUROC lost: all  <1 N  1-3 N  >3 N | dropped  moved | "
                  "percentiles 5 25 50 75 95")
-    for k, v in feats.items():
+    for k, v in feats.items() if ok.any() else ():  # e.g. v6: nothing is ever clamped
         (y, s), row = labels["lost"], []
         for lo, hi in CLASSES:
             m = ok & s & (w >= lo) & (w < hi)
@@ -193,7 +193,7 @@ def table(out: Path) -> str:
     if "share" in d:
         lines.append(rule_line("relaxed", d["relaxed"], d))
         lines += [rule_line(f"stable {p:.1f} {s:.2f} m/s", (d["share"] >= p) & (d["slip_mean"] < s), d)
-                  for p, s in ((0.5, 0.05), (0.6, 0.03), (0.6, 0.05), (0.6, 0.08), (0.6, 0.12), (0.6, 9.0), (0.7, 0.05))]
+                  for p, s in ((0.4, 0.08), (0.5, 0.05), (0.5, 0.08), (0.5, 9.0), (0.6, 0.05), (0.6, 0.08), (0.7, 0.08))]
         lines.append("carried steps, percentiles 5 25 50 75 95: " + "; ".join(k + " " + " ".join(
             f"{v:.3f}" for v in np.percentile(d[k][up], [5, 25, 50, 75, 95])) for k in ("share", "slip_mean")))
         lines.append(f"steps with an odd posture {d['m.pose_odd_frac'].mean():.3f}, "
