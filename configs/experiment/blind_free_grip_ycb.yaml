@@ -8,7 +8,9 @@
 #   firmness       v35's grip terms, for any side of the hand (thumb, fingers or palm against the rest)
 #   posture        -0.2 per step x three parts: scissored fingers, a finger bent backwards, non-palmar pushing
 #   force          90 % of the hardware limits (v29: 80 %): pad penalty above 18 N, both hand torque caps 0.9
-#   start states   loose grasps (30 % of the pregrasp starts); hand friction 0.6-1.0; a small reach reward
+#   start states   pinch, whole hand and hook; loose grasps (30 % of the pregrasp starts); hand friction 0.6-1.0; a small
+#                  reach reward
+#   scenes         30 % with 1-2 objects only; objects that are rarely lifted are drawn up to 4 times as often
 # Runs with v36b (blind_free_grip_ycb_scratch): the same settings from random weights.
 defaults:
   - blind_pinch_lift_ycb_scratch_large
@@ -23,7 +25,29 @@ env:
   hand_force_cap: 0.9
   finger_torque_cap: 0.9
   randomize: {hand_friction: [0.6, 1.0]}
-  start: {pregrasp: {p_start: 0.15, p_end: 0.05, anneal: 0.6, loose: {enabled: true, share: 0.3}}}
+  start:
+    pregrasp:
+      p_start: 0.15
+      p_end: 0.05
+      anneal: 0.6
+      loose: {enabled: true, share: 0.3}
+      types:  # three ways to hold; joint order as `explorer.close`: thumb 5, index 4, middle 4, ring 4, pinky 5
+        pinch:
+          {share: 0.4, pre: 0.3, shift: [0.02, 0.01, 0.0], tilt: -1.2, need: [thumb_pad, finger_pad],
+           close: [1.2, -0.3, 0.8, 0.0, 0.4,  1.1, 0.0, 0.5, 0.4,  1.1, 0.0, 0.5, 0.4,  1.1, 0.0, 0.5, 0.4,
+                   0.1, 1.1, 0.0, 0.5, 0.4]}
+        whole_hand:
+          {share: 0.4, shift: [0.02, 0.007, -0.032], tilt: -1.0, need: [thumb, fingers],
+           close: [1.584, -0.131, 0.616, 0.0, 0.343,  1.037, 0.0, 1.354, 0.309,  1.037, 0.0, 1.354, 0.309,
+                   1.037, 0.0, 1.354, 0.309,  0.1, 1.037, 0.0, 1.354, 0.309],
+           pre: [0.95, -0.079, 0.37, 0.0, 0.206,  0.207, 0.0, 0.271, 0.062,  0.207, 0.0, 0.271, 0.062,
+                 0.207, 0.0, 0.271, 0.062,  0.0, 0.207, 0.0, 0.271, 0.062]}
+        hook:
+          {share: 0.2, shift: [0.011, -0.014, -0.013], tilt: -1.2, need: [fingers],
+           close: [0.548, 0.137, 0.0, 0.0, 0.0,  1.207, 0.0, 1.304, 1.176,  1.207, 0.0, 1.304, 1.176,
+                   1.207, 0.0, 1.304, 1.176,  0.0, 1.207, 0.0, 1.304, 1.176],
+           pre: [0.548, 0.137, 0.0, 0.0, 0.0,  -0.017, 0.0, 1.276, 0.611,  -0.017, 0.0, 1.276, 0.611,
+                 -0.017, 0.0, 1.276, 0.611,  0.0, -0.017, 0.0, 1.276, 0.611]}
   objects: {focus: {enabled: true}}
   collect:
     clamp: {level: stable, palmar_share: 0.5, slip_max: 0.08}

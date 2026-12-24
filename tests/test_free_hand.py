@@ -296,7 +296,10 @@ def test_presets():
     c = a["env"]["collect"]
     assert c["grip"]["gamma"] == a["ppo"]["gamma"] and c["clamp"]["level"] == "stable" and c["posture"]["w"] == -0.2
     assert a["train"]["stages"]["collector"]["iters"] == 3816 and a["ckpt_every"] == 96
-    assert a["env"]["obs_groups"] == v29["env"]["obs_groups"] and a["env"]["objects"] == v29["env"]["objects"]
+    assert a["env"]["obs_groups"] == v29["env"]["obs_groups"]
+    oa, o29 = (x["env"]["objects"] for x in (a, v29))
+    assert oa["focus"]["enabled"] and not o29["focus"]["enabled"]
+    assert {k: v for k, v in oa.items() if k != "focus"} == {k: v for k, v in o29.items() if k != "focus"}
     assert all(a[k] == v29[k] for k in ("dim", "depth", "policy_hidden") if k in v29)
     for x in (a, b):
         for k in ("name", "version", "description", "init_from"):
