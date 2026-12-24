@@ -12,6 +12,8 @@ fingertip hull) on the same object, at least one of them on its pad, object norm
 apart: thin objects are held by the fingertip edges, so the pad-only rule excludes them by construction.
 Held tight (`clamp.level: grab`, the whole-hand grab): two of the groups {thumb links, the four fingers' links, palm
 (hand root and pinky metacarpal)} push on the object with force-weighted mean normals at least `grab_angle` deg apart.
+Stable (`clamp.level: stable`, `palmar.py`): a carried object counts when palmar surfaces of the hand hold it without
+slip; an object on the table when it is held tight as above, with `relaxed_angle`.
 Shake: while an object is carried at least `min_height` above the table, a force pulse of random direction and
 magnitude uniform in `scale` x the object's weight acts on its body for one control step every `period` s
 (`xfrc_applied`, per world, on the env device); nothing acts on objects that are not carried that high.

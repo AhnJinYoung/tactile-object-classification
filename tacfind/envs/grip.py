@@ -5,12 +5,14 @@ Quality g in [0, 1] per object = margin x contact x steady, smoothed over `smoot
 soon as the hand no longer touches the object. Built from the features that predict losing a carried object in v29's
 rollouts (`diagnostics/grip_check.py`):
     margin   min(1, pull / (`load` x need)): pull = 2 `mu` S, the friction of the opposed squeeze S (thumb against the
-             other digits and the palm; no part counts for more than `force_cap` N, so pressing harder than the pad
+             other digits and the palm; `sides: any`: the best of thumb, four fingers, palm, each against
+             the rest of the hand, so a palm grasp or a hook counts too; no part counts for more than `force_cap` N, so pressing harder than the pad
              limit never pays); need = weight x (1 + lever / width), lever = distance of the centre of mass from the
              squeeze axis, width = spread of the contact points across that axis: an object held off its centre
              twists, and a wide contact resists it. `load` 2.5 = gravity + the largest shake pulse (1.5 x weight)
     contact  share of the pads that fit on the object that push with `pad_full` N or more (partial below): the thumb
-             and one finger per `finger_pitch` m of its longest extent, 1 to 4 (a die: thumb + one finger)
+             and one finger per `finger_pitch` m of its longest extent, 1 to 4 (a die: thumb + one finger);
+             `sides: any`: the palm is one more pad that can fill them
     steady   1 / (1 + (slip / `slip_scale`)^2), slip = speed of the object at the contact centre seen from the palm
 Uses: the lift reward of a clamped object x (`floor` + (1 - `floor`) g); and the potential-based improvement term
 `w_improve` x (`gamma` Phi(s') - Phi(s)), Phi = g of the best-gripped object (on the table or carried), 0 at an episode
@@ -21,6 +23,7 @@ Simulator-only quantities (mass, contact list, poses): rewards, start states and
 import torch
 
 N_PARTS = 6  # thumb, index, middle, ring, pinky (any link), palm
+SIDES = (slice(0, 1), slice(1, 5), slice(5, 6))  # thumb, four fingers, palm
 MIN_WIDTH = 0.005  # m: contact width of a single point pair (finite pads)
 
 
@@ -60,18 +63,37 @@ def hand_contacts(c: dict, part: torch.Tensor, obj_of_geom: torch.Tensor, obj_sl
             "cov": cov.view(n, k, 3, 3)}
 
 
-def squeeze(push: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
-    """Opposed squeeze of the thumb against the other digits and the palm.
+def squeeze(push: torch.Tensor, side: slice = slice(0, 1)) -> tuple[torch.Tensor, torch.Tensor]:
+    """Opposed squeeze of the hand parts `side` (default: the thumb) against all the others.
 
     Args:
         push: (N, K, P, 3) `hand_contacts`.
     Returns:
-        (N, K) the smaller of the two sides' forces along their common axis, N; (N, K, 3) that unit axis (thumb side).
+        (N, K) the smaller of the two sides' forces along their common axis, N; (N, K, 3) that unit axis (towards `side`).
     """
     unit = lambda v: torch.nn.functional.normalize(v, dim=-1)  # noqa: E731
-    thumb, rest = push[:, :, 0], push[:, :, 1:].sum(2)
-    axis = unit(unit(thumb) - unit(rest))
-    return torch.minimum((thumb * axis).sum(-1), -(rest * axis).sum(-1)).clamp(min=0), axis
+    one = push[:, :, side].sum(2)
+    rest = push[:, :, :side.start].sum(2) + push[:, :, side.stop:].sum(2)
+    axis = unit(unit(one) - unit(rest))
+    return torch.minimum((one * axis).sum(-1), -(rest * axis).sum(-1)).clamp(min=0), axis
+
+
+def best_squeeze(push: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    """`squeeze` of the best of three sides (thumb, four fingers, palm; `SIDES`), each against the rest of the hand.
+    A wedge between neighbouring fingers cancels inside the four fingers' side: about 0."""
+    force, axis = (torch.stack(v, 2) for v in zip(*(squeeze(push, s) for s in SIDES)))  # (N, K, 3), (N, K, 3, 3)
+    best = force.argmax(2, keepdim=True)
+    return force.gather(2, best)[..., 0], axis.gather(2, best[..., None].expand(-1, -1, -1, 3))[:, :, 0]
+
+
+def hand_slip(p: torch.Tensor, now: tuple, last: tuple, dt: float) -> torch.Tensor:
+    """(N, K) speed of each object's material point at p (N, K, 3), seen from the palm, m/s. now, last: poses of this
+    and the previous control step: object (N, K, 3), (N, K, 3, 3), palm (N, 3), (N, 3, 3). dt: control period, s."""
+    (pos, mat, palm, palm_mat), (pos0, mat0, palm0, palm_mat0) = now, last
+    before = pos0 + torch.einsum("nkij,nkj->nki", mat0, torch.einsum("nkji,nkj->nki", mat, p - pos))
+    moved = torch.einsum("nji,nkj->nki", palm_mat, p - palm[:, None]) - torch.einsum(
+        "nji,nkj->nki", palm_mat0, before - palm0[:, None])
+    return moved.norm(dim=-1) / dt
 
 
 class Grip:
@@ -83,6 +105,7 @@ class Grip:
 
     def __init__(self, env, cfg):
         self.env, self.cfg, self.part = env, cfg, part_of_geom(env)
+        self.any_side = getattr(cfg, "sides", "thumb") == "any"
         self.g = torch.zeros(env.n, env.k, device=env.device)  # smoothed quality
         self.phi = torch.zeros(env.n, device=env.device)  # potential of the previous step
         self.fresh = torch.ones(env.n, dtype=torch.bool, device=env.device)  # no previous pose: slip unknown
@@ -106,7 +129,8 @@ class Grip:
         env, c, sim = self.env, self.cfg, self.env.sim
         x = hand_contacts(sim.contacts(), self.part, env.tactile.obj_of_geom, env.obj_slot, env.k)
         push = x["push"]
-        squeeze_n, axis = squeeze(push * (c.force_cap / push.norm(dim=-1, keepdim=True).clamp(min=1e-6)).clamp(max=1))
+        capped = push * (c.force_cap / push.norm(dim=-1, keepdim=True).clamp(min=1e-6)).clamp(max=1)
+        squeeze_n, axis = best_squeeze(capped) if self.any_side else squeeze(capped)
         rows, body = torch.arange(env.n, device=env.device)[:, None], env.obj_body[env.active]
         pos, mat = sim.xpos[rows, body], sim.xmat[rows, body]
         arm = pos + torch.einsum("nkij,nkj->nki", mat, env.randomizer.ipos0[rows, body]) - x["centre"]
@@ -117,8 +141,11 @@ class Grip:
         need = weight * (1 + lever / width.clamp(min=MIN_WIDTH))
         fits = 1 + self._extent().div(c.finger_pitch).round().clamp(1, 4)  # pads the object has room for
         slip = self._slip(x["centre"], pos, mat, sim.xpos[:, env.hand_root], sim.xmat[:, env.hand_root])
+        pads = (pad_force / c.pad_full).clamp(max=1).sum(1)  # (N, K) pads that push
+        if self.any_side:
+            pads = pads + (x["force"][..., 5] / c.pad_full).clamp(max=1)
         out = {"margin": (2 * c.mu * squeeze_n / (c.load * need).clamp(min=1e-6)).clamp(max=1),
-               "contact": ((pad_force / c.pad_full).clamp(max=1).sum(1) / fits).clamp(max=1),
+               "contact": (pads / fits).clamp(max=1),
                "steady": 1 / (1 + (slip / c.slip_scale).square())}
         out["raw"] = out["margin"] * out["contact"] * out["steady"] * env.slot_valid
         return out | {"squeeze": squeeze_n, "weight": weight, "lever": lever, "width": width, "slip": slip,
@@ -136,11 +163,7 @@ class Grip:
         env, last, self.prev = self.env, self.prev, tuple(v.clone() for v in (pos, mat, palm, palm_mat))
         if last is None:
             return torch.zeros_like(p[..., 0])
-        pos0, mat0, palm0, palm_mat0 = last
-        before = pos0 + torch.einsum("nkij,nkj->nki", mat0, torch.einsum("nkji,nkj->nki", mat, p - pos))
-        moved = torch.einsum("nji,nkj->nki", palm_mat, p - palm[:, None]) - torch.einsum(
-            "nji,nkj->nki", palm_mat0, before - palm0[:, None])
-        speed = moved.norm(dim=-1) / (env.cfg.timestep * env.cfg.substeps)
+        speed = hand_slip(p, self.prev, last, env.cfg.timestep * env.cfg.substeps)
         return torch.where(self.fresh[:, None], 0.0, speed)
 
     def update(self, pad_force: torch.Tensor) -> dict[str, torch.Tensor]:

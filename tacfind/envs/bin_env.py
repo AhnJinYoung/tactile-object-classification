@@ -17,7 +17,7 @@ import numpy as np
 import torch
 
 from tacfind.control.arm import ArmJacobian, dls_inverse
-from tacfind.control.coupling import couple
+from tacfind.control.coupling import couple, deviation, project
 from tacfind.control.grab import GrabHand, digit_forces
 from tacfind.envs.collect import CollectTask
 from tacfind.envs.ik import lattice_q, solve_lattice
@@ -145,6 +145,9 @@ class BinEnv:
         self.from_pregrasp = torch.zeros(n_envs, dtype=torch.bool, device=dev)  # this episode started from it
         self.from_loose = torch.zeros_like(self.from_pregrasp)  # ... in a loose grasp (pregrasp.loose)
         self.packer = ShelfPacker(self) if getattr(cfg.objects, "packing", "random") == "shelf" else None
+        self.soft_hand = hand_cfg is not None and hand_cfg.coupling == "soft"  # fingers near one jaw (coupling.py)
+        self.free_share = 1.0  # share of `hand.free` that is open; the trainer anneals it
+        self.free_floor = (z(3, 1), z(5))  # least ranges of this episode: its start pose's deviations, rad
         self._build_bank(cfg.bank_size)
         self.last, self._mjm_textured = {}, None
 
@@ -256,6 +259,8 @@ class BinEnv:
         self.q_target = torch.clamp(target, q - self.lead, q + self.lead)
         if claw:  # the four fingers stay one jaw: re-synchronised targets, abduction pinned (control/coupling.py)
             self.q_target = couple(self.q_target, self._pinned())
+        elif self.soft_hand:  # every finger its own command, within a range around the jaw
+            self.q_target = project(self.q_target, *self._free_range(), self._pinned())
         if self.grab is not None:  # whole-hand grab primitive drives the hand (control/grab.py)
             force = digit_forces(self.sim.contacts(), self.digit_of_geom, self.obj_geom, self.n)
             hand = self.grab(action[:, N_ARM:], q[:, N_ARM:], force)
@@ -472,6 +477,9 @@ class BinEnv:
             start[:, N_ARM:] += hand_lead
         if self._coupled():
             start = couple(start, self._pinned())
+        elif self.soft_hand:
+            self.free_floor = tuple(torch.where(mask.view(-1, *[1] * (old.dim() - 1)), new, old) for new, old in zip(
+                deviation(start, self._pinned()), self.free_floor))
         self.sim.set_state(mask, qpos, torch.zeros(self.n, self.mjm.nv, device=self.device))
         self.q_target = torch.where(mask[:, None], start, self.q_target)
         self.sim.set_ctrl(self.q_target)
@@ -537,6 +545,12 @@ class BinEnv:
         """The four fingers move as one claw jaw (`hand.coupling: claw`)."""
         hand = getattr(self.cfg, "hand", None)
         return hand is not None and hand.coupling == "claw"
+
+    def _free_range(self) -> tuple[torch.Tensor, torch.Tensor]:
+        """Soft coupling: this step's ranges (N, 3, 1) flexion and (N, 5) spread, rad: the open share of `hand.free`,
+        at least the deviations of the episode's start pose."""
+        free, (flex, spread) = self.cfg.hand.free, self.free_floor
+        return flex.clamp(min=free.flex * self.free_share), spread.clamp(min=free.spread * self.free_share)
 
     def _pinned(self) -> torch.Tensor:
         """(5,) fixed targets of the coupling's pinned joints: finger abduction 0, pinky CMC `hand.pinky_cmc`."""

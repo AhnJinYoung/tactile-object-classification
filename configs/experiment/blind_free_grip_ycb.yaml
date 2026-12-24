@@ -1,0 +1,36 @@
+# @package _global_
+# v36a: more ways to hold an object, from v29's weights. v6's completely free fingers learned to wedge objects between
+# straight fingers; v10-v35 forbade that with hard rules (one jaw, no spread, a grip = thumb against a finger), which
+# also exclude good grasps of unusual shapes. v36 replaces the hard rules by limits that open slowly, a rule about the
+# result and small penalties. Against v29 (blind_pinch_lift_ycb_scratch_large):
+#   fingers        coupling soft: +-0.6 rad around the jaw, 0.2 rad spread, open from 10 % to 100 % over 40 % of the run
+#   grip rule      clamp level stable: carried by palmar surfaces of the hand without slip, whichever fingers do it
+#   firmness       v35's grip terms, for any side of the hand (thumb, fingers or palm against the rest)
+#   posture        -0.2 per step x three parts: scissored fingers, a finger bent backwards, non-palmar pushing
+#   force          90 % of the hardware limits (v29: 80 %): pad penalty above 18 N, both hand torque caps 0.9
+#   start states   loose grasps (30 % of the pregrasp starts); hand friction 0.6-1.0; a small reach reward
+# Runs with v36b (blind_free_grip_ycb_scratch): the same settings from random weights.
+defaults:
+  - blind_pinch_lift_ycb_scratch_large
+  - _self_
+name: blind_free_grip_ycb
+version: v36a
+description: v36a free grip - fingers free around the jaw, stable-carry rule, any-side firmness, posture penalty, 90 % force; from v29.
+init_from: runs/20261221-013020_v29_blind_pinch_lift_ycb_scratch_large/ckpt/last.pt
+policy: {init_log_std: -1.0, reset_log_std: -1.0, max_log_std: -1.0}
+env:
+  hand: {coupling: soft, free: {flex: 0.6, spread: 0.2, start: 0.1, anneal: 0.4}}
+  hand_force_cap: 0.9
+  finger_torque_cap: 0.9
+  randomize: {hand_friction: [0.6, 1.0]}
+  start: {pregrasp: {p_start: 0.15, p_end: 0.05, anneal: 0.6, loose: {enabled: true, share: 0.3}}}
+  # PART B GOES HERE: switch on env.start.pregrasp.types and env.objects.focus
+  collect:
+    clamp: {level: stable, palmar_share: 0.6, slip_max: 0.05}
+    grip: {enabled: true, floor: 0.3, sides: any, gamma: "${ppo.gamma}", force_cap: 18.0}
+    posture: {w: -0.2}
+    pad_force_limit: 18.0
+    w_reach: 0.05
+    reach_scale: 0.2
+train: {stages: {collector: {iters: 3816}}}   # 3816 x 4 GPUs x 4096 worlds x 32 steps = 2 B env steps
+ckpt_every: 96

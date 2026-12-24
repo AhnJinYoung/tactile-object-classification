@@ -9,6 +9,8 @@ Labels of a step with an object carried in the configured clamp (steps whose nex
     moved    the object turns more than 15 deg or shifts more than 2 cm in the hand within 1 s (carried throughout)
     python -m tacfind.diagnostics.grip_check --run runs/<run> [--workers 14 --worlds 8 --iters 30] [overrides ...]
     python -m tacfind.diagnostics.grip_check --tag <tag>        # table of the saved steps only
+The table also compares the clamp rules `relaxed` and `stable` (envs/palmar.py) on the same steps, for a grid of the stable
+rule's thresholds: share of the carried steps accepted, and how often a hold at lift height breaks.
 Overrides are config keys on top of the run's own config, e.g. env.collect.grip.enabled=true to log its reward terms.
 Writes runs/dev/grip_check/<tag>/steps_<seed>.npz and table.txt.
 """
@@ -22,11 +24,13 @@ import torch
 from omegaconf import OmegaConf
 
 from tacfind.envs.bin_env import REPO, plain
-from tacfind.envs.clamp import tip_contacts
+from tacfind.envs.clamp import relaxed_clamp, tip_contacts
 from tacfind.envs.grip import Grip
+from tacfind.envs.palmar import Palmar, Stable
 from tacfind.proc import set_title
 
 HORIZON = 20  # control steps = 1 s
+LIFT_H = 0.1  # m: height of a hold
 CLASSES = ((0, 99), (0, 1), (1, 3), (3, 99))  # object weight, N
 
 
@@ -34,7 +38,8 @@ class Recorder:
     """Stands in for `env.task`: runs it, then stores the features of the step just taken (before the auto-reset)."""
 
     def __init__(self, env, cfg):
-        self.env, self.task, self.grip, self.rows = env, env.task, Grip(env, cfg), []
+        self.env, self.task, self.grip, self.rows = env, env.task, Grip(env, cfg.grip), []
+        self.palmar, self.stable = Palmar(env), Stable(env, cfg.clamp)
 
     def __getattr__(self, name):
         return getattr(self.__dict__["task"], name)
@@ -42,23 +47,30 @@ class Recorder:
     def reset(self, mask):
         self.task.reset(mask)
         self.grip.reset(mask)
+        self.stable.reset(mask)
 
     def __call__(self, r, info, action, prev_action):
         env, sim, pads = self.env, self.env.sim, r["slot_force"]
         out = self.task(r, info, action, prev_action)
         x, c = self.grip.update(pads), env.cfg.collect
+        self.stable.update(self.palmar())
         up = (self.task.grab.count["carried"] >= c.carried_steps) & env.slot_valid & (
             info["height"] > c.carried_clearance)
         rows, body = torch.arange(env.n)[:, None], env.obj_body[env.active]
         palm, palm_mat = sim.xpos[:, env.hand_root], sim.xmat[:, env.hand_root]
         lead = (env.q_target - sim.qpos[:, env.qadr])[:, 6:].abs().mean(1, keepdim=True).expand(env.n, env.k)
+        t = env.tactile
+        relaxed = relaxed_clamp(*tip_contacts(sim.contacts(), t.tip_of_geom, t.pad_geom, t.obj_of_geom, env.obj_slot,
+                                              env.k), 100.0) & env.slot_valid
         self.rows.append({k: v.cpu().numpy() for k, v in {
-            **x, "up": up, "clamp": self.task._clamps(r, pads > 0, info["height"])[1], "g": self.grip.g,
+            **x, "up": up, "clamp": self.task._clamps(r, pads > 0, up)[1], "g": self.grip.g,
+            "relaxed": relaxed, "share": self.stable.share(), "slip_mean": self.stable.slip,
             "pads": (pads > 0).sum(1), "pad_max": pads.amax(1), "palm": x["force"][..., 5] > 0, "lead": lead,
             "angle": self._angle(), "h": info["height"], "lib": env.lib_of(env.active),
             "pos": torch.einsum("nji,nkj->nki", palm_mat, sim.xpos[rows, body] - palm[:, None]),
             "rot": torch.einsum("nji,nkjl->nkil", palm_mat, sim.xmat[rows, body]), "done": out[1],
-            **{k: v for k, v in out[2].items() if k.startswith("r/") or k == "success"}}.items()})
+            **{k: v for k, v in out[2].items() if k.startswith("r/") or k in (
+                "success", "m/pose_odd_frac", "m/nonpalmar_frac")}}.items()})
         return out
 
     def _angle(self) -> torch.Tensor:
@@ -86,7 +98,7 @@ def rollout(job: tuple) -> None:
         f"init_from={Path(run) / 'ckpt' / 'last.pt'}", "heldout_probe.every=0", *overrides]))
     tr = Trainer(cfg, None)
     tr.model.set_trainable([])
-    tr.env.task = rec = Recorder(tr.env, plain(cfg.env.collect.grip))
+    tr.env.task = rec = Recorder(tr.env, plain(cfg.env.collect))
     stage = Stage("grip", "policy", 0, [], {}, 0.0, 1, cfg.perceive_chunk)
     for it in range(iters):
         tr.collect(stage, it)
@@ -139,6 +151,18 @@ def moved(d: dict) -> tuple[np.ndarray, np.ndarray]:
     return out, known
 
 
+def rule_line(name: str, rule: np.ndarray, d: dict) -> str:
+    """One clamp rule (T, N, K) bool on the saved steps: share of carried steps it accepts, and the holds at LIFT_H."""
+    up, done = d["up"], d["done"]
+    ok = up & rule
+    hold = ok & (d["h"] >= LIFT_H)
+    broke = hold[:-1] & ~hold[1:] & ~done[:-1, :, None]
+    flicker = broke[:-1] & up[1:-1] & ok[2:]
+    return (f"{name:22s} accepts {ok.sum() / max(up.sum(), 1):.3f} of the carried steps, holds "
+            f"{int((hold[1:] & ~hold[:-1]).sum())}, broken {int(broke.sum())}: carry lost {int((broke & ~up[1:]).sum())}, "
+            f"rule lost while carried {int((broke & up[1:]).sum())} (back one step later {int(flicker.sum())})")
+
+
 def table(out: Path) -> str:
     """The report of the saved steps: feature table, distributions, hold breaks, quality per object, reward terms."""
     files = [np.load(f) for f in sorted(out.glob("steps_*.npz"))]
@@ -165,13 +189,15 @@ def table(out: Path) -> str:
         lines.append(f"{k:12s} {med[0]:8.3f} {med[1]:8.3f} | " + " ".join(f"{a:.3f}" for a in row) + " | " + " ".join(
             f"{a:.3f}" for a in other) + " | " + " ".join(
             f"{a:.3f}" for a in np.percentile(v[ok], [5, 25, 50, 75, 95])))
-    hold = ok & (d["h"] >= 0.1)
-    broke = hold[:-1] & ~hold[1:] & ~done[:-1, :, None]
-    start = hold[1:] & ~hold[:-1]
-    flicker = broke[:-1] & up[1:-1] & ok[2:]
-    lines.append(f"holds {int(start.sum())}, broken {int(broke.sum())}: carry lost {int((broke & ~up[1:]).sum())}, "
-                 f"clamp lost while still carried {int((broke & up[1:] & ~d['clamp'][1:]).sum())} (back one step later "
-                 f"{int(flicker.sum())})")
+    lines.append(rule_line("configured", d["clamp"], d))
+    if "share" in d:
+        lines.append(rule_line("relaxed", d["relaxed"], d))
+        lines += [rule_line(f"stable {p:.1f} {s:.2f} m/s", (d["share"] >= p) & (d["slip_mean"] < s), d)
+                  for p, s in ((0.5, 0.05), (0.6, 0.03), (0.6, 0.05), (0.6, 0.08), (0.6, 0.12), (0.6, 9.0), (0.7, 0.05))]
+        lines.append("carried steps, percentiles 5 25 50 75 95: " + "; ".join(k + " " + " ".join(
+            f"{v:.3f}" for v in np.percentile(d[k][up], [5, 25, 50, 75, 95])) for k in ("share", "slip_mean")))
+        lines.append(f"steps with an odd posture {d['m.pose_odd_frac'].mean():.3f}, "
+                     f"non-palmar force share {d['m.nonpalmar_frac'].mean():.3f}")
     terms = {k: d[k].sum() / n_ep for k in d if k.startswith("r.")}
     lines.append("reward per episode: " + ", ".join(f"{k[2:]} {v:.2f}" for k, v in terms.items()))
     if "r.grip" in d:
