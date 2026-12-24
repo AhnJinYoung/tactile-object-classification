@@ -45,23 +45,37 @@ _Updated after every change or finished experiment. Last update: 2026-12-24._
 
 ### Ongoing
 
-- **What:** v35 (`blind_firm_grip_ycb_scratch`) keeps training on one A100 (8192 worlds) to 3816 iterations = 1 B env
-  steps. Since 424.7 M env steps with two changes: `env.collect.w_reach=0.05`, `env.collect.reach_scale=0.2` (a small
-  reward for a hand close to the nearest object) and `env.start.pregrasp.p_start=0.15` (the share of near-object starts
-  lowered at once from about 32 % to 15 %).
-- **Why:** a collector that holds objects firmly should give steadier touch data; it must also find them, and drifting
-  away costs nothing today.
-- **Predictions (not results):** search success keeps rising, but stays below v29's at the same step; the grip quality
-  stays above v29's. Planned once the search works reliably: a higher penalty for pressing too hard.
+- **What:** two trainings at the same time.
+  1. v35 (matcher, 8 M, firm grip; `blind_firm_grip_ycb_scratch`) on one A100, 8192 worlds, to 3816 iterations = 1 B env
+     steps. Since 424.7 M with `env.collect.w_reach=0.05`, `env.collect.reach_scale=0.2` (a small reward for a hand close
+     to the nearest object) and `env.start.pregrasp.p_start=0.15` (share of near-object starts, about 32 % before).
+  2. v32 (matcher, new YCB split, from scratch; `blind_pinch_lift_ycb_scratch`) on an RTX PRO 5000 72 GB workstation
+     since 2026-12-24 16:36, 8192 worlds, 3816 iterations = 1 B env steps: v29's data per iteration, so that only the
+     network size differs.
+- **Why:** v35: a collector that holds objects firmly should give steadier touch data. v32: it shows what the larger
+  network of v29 brings.
+- **Measured on the workstation** (time of a full iteration; v35's network: 26.9 s, the same iterations 53.1 s on the
+  A100):
+
+  | v32, parallel worlds | Time per iteration | Env steps/s | GPU memory |
+  |---|---|---|---|
+  | 8,192 | 20.3 s | 12,900 | 22 GB |
+  | 16,384 | 36.8 s | 14,250 | 33 GB |
+  | 24,576 | 53.5 s | 14,700 | 45 GB |
+  | 32,768 | out of memory at the start | | |
+
+- **Predictions (not results):** v35's search success keeps rising, but stays below v29's at the same step, and its grip
+  quality stays above v29's. v32 ends in about 22 h (25 December, about 14:30) and reaches a lower success than v29.
+  A higher penalty for pressing too hard waits for v35's grip test at about 705 M.
 
 ### Future works
 
-The queue runs one job at a time on at most 2 A100s, in this order:
+v33 and v34 follow v32 on the workstation; the other jobs run one at a time on at most 2 A100s, in this order:
 
 | Step | What | Waits for |
 |---|---|---|
-| 1. v32 -> v33 -> v34 | Base-size control chain on YCB split v2: collector, perception, find | v35 |
-| 2. v24d -> v25 -> v26 | Blind pinch from scratch on GSO (actor with the observation, noise capped), perception, find | v34 |
+| 1. v33 -> v34 | Base-size control chain on YCB split v2: perception, find (workstation) | v32 |
+| 2. v24d -> v25 -> v26 | Blind pinch from scratch on GSO (actor with the observation, noise capped), perception, find | v35 |
 | 3. v27, v28 | Softness per point (`exp/softness-points`): `+experiment=perception_soft_gso`, then `find_soft_gso` | v26 |
 | 4. v21-v23 | `+experiment=find_physics` / `find_dwell` / `find_dwell_physics`; evaluate as v15 and re-run the stress test | v28 |
 

@@ -450,13 +450,13 @@
 - version: v32
   stage: matcher
   remark: "new YCB split, from scratch"
-  date: 2026-12-16
+  date: 2026-12-24
   run: "*_v32_blind_pinch_lift_ycb_scratch"
   compare_with: v12
-  status: planned
+  status: running
   model: "YCB with the new split as v29"
-  changes: "The control of v29: v12's final design from random weights with v24d's recipe (init_from none, action noise std 0.37, pregrasp starts 70 % -> 5 % over the first 60 % of the run, 1 B env steps), on YCB with the new split; base network scale (v12's sizes). Differs from v12 also by the over-force penalty above 16 N per pad (v12: 30 N) and the 0.8 hand torque caps. Preset blind_pinch_lift_ycb_scratch. Gates as v24d. Waits for go. Action noise capped at its start value (policy.max_log_std -1.0, std 0.37) after v24e's noise runaway."
-  outcome: ""
+  changes: "The control of v29: v12's final design from random weights with v24d's recipe (init_from none, action noise std 0.37, pregrasp starts 70 % -> 5 % over the first 60 % of the run, 1 B env steps), on YCB with the new split; base network scale (v12's sizes). Differs from v12 also by the over-force penalty above 16 N per pad (v12: 30 N) and the 0.8 hand torque caps. Preset blind_pinch_lift_ycb_scratch. Gates as v24d. Runs on one RTX PRO 5000 with 8192 worlds, the same data per iteration as v29 on two A100s. Action noise capped at its start value (policy.max_log_std -1.0, std 0.37) after v24e's noise runaway."
+  outcome: "Interim, started 2026-12-24 16:36 KST."
 
 - version: v33
   stage: representation
