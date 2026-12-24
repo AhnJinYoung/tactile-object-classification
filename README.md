@@ -49,8 +49,29 @@ _Updated after every change or finished experiment. Last update: 2026-12-24._
   1 B env steps. Since 424.7 M with `env.collect.w_reach=0.05`, `env.collect.reach_scale=0.2` (a small reward for a hand
   close to the nearest object) and `env.start.pregrasp.p_start=0.15` (share of near-object starts, about 32 % before).
 - **Why:** a collector that holds objects firmly should give steadier touch data; it must also find them.
-- **Stopped:** v32 (small twin of v29) after 12.8 M env steps; v33 and v34 withdrawn. The user decided on 2026-12-24 that
-  small matchers are not needed for now. The RTX PRO 5000 72 GB workstation is free.
+- **What:** v36b and v36a (matcher, 2.5 M network, 8192 worlds, up to 1 B env steps each): the same looser hand rules
+  from random weights (`blind_free_grip_ycb_scratch`, on the RTX PRO 5000 since 17:58 on 24 December) and from v29's
+  weights (`blind_free_grip_ycb`, waiting in the queue for one A100).
+- **Why:** the hard hand rules of v10-v35 (four fingers as one jaw, no spread, a grip only between thumb and finger)
+  exclude good grasps of unusual shapes. v36 replaces them by soft guidance, and the pair shows which start levels off
+  higher. Against v29:
+
+  | | v29 | v36a / v36b |
+  |---|---|---|
+  | Fingers | one jaw, no spread | up to 0.6 rad around the jaw, 0.2 rad spread; opens from 10 % to 100 % over 40 % of the run |
+  | A grip counts | thumb against a finger | at least half of the hand's force from palm-side surfaces, slip below 8 cm/s |
+  | Firm-grip reward | none | v35's, for any opposing sides of the hand |
+  | Odd poses | not possible | small penalty: scissored fingers, a finger bent backwards, pushing with the sides or backs |
+  | Near-object starts | pinch | pinch, whole hand, hook; 30 % loose |
+  | Scenes | uniform | 30 % with 1-2 objects; rarely lifted objects up to 4 x as often |
+  | Force limits | 80 % (16 N per pad) | 90 % (18 N per pad) |
+
+- **Measured before the start:** the new grip rule accepts 94 % of v29's and 97 % of v12's carried steps and 12 % of v6's
+  (which wedged objects between straight fingers); its limits were chosen on these same rollouts. v29's weights
+  lift 91 % of near-object starts with the hand 10 % open and 66 % with it fully open, without training. The start bank
+  has pinch, whole-hand and hook states for all 30 objects; a three-finger grasp was dropped (3 lifts in 89 tries).
+  v36b's first iterations take 29 s each (11,500 env steps/s, 37 GB, 85 C).
+- **Stopped:** v32 (small twin of v29) after 12.8 M env steps; v33 and v34 withdrawn (user, 2026-12-24).
 - **Measured on the workstation** (time of a full iteration; v35's network: 26.9 s, the same iterations 53.1 s on the
   A100):
 
@@ -62,7 +83,9 @@ _Updated after every change or finished experiment. Last update: 2026-12-24._
   | 32,768 | out of memory at the start | | |
 
 - **Predictions (not results):** v35's search success keeps rising, but stays below v29's at the same step, and its grip
-  quality stays above v29's. It ends on 25 December at about 11:15 on the A100.
+  quality stays above v29's. It ends on 25 December at about 11:15 on the A100. v36b ends around 01:00 on 26 December;
+  v36a needs about 54 h once it has a GPU. v36a may lose success while its hand opens, as v29 never trained the fingers
+  separately; v36b should lift more of the unusual shapes than v29, with more odd poses.
   A higher penalty for pressing too hard waits for v35's grip test at about 705 M.
 
 ### Future works
@@ -71,7 +94,7 @@ In this order, at most 2 A100s at a time. All use the small networks; whether th
 
 | Step | What | Waits for |
 |---|---|---|
-| 1. v24d -> v25 -> v26 | Blind pinch from scratch on GSO (actor with the observation, noise capped), perception, find | v35 |
+| 1. v24d -> v25 -> v26 | Blind pinch from scratch on GSO (actor with the observation, noise capped), perception, find | v36a, v36b |
 | 2. v27, v28 | Softness per point (`exp/softness-points`): `+experiment=perception_soft_gso`, then `find_soft_gso` | v26 |
 | 3. v21-v23 | `+experiment=find_physics` / `find_dwell` / `find_dwell_physics`; evaluate as v15 and re-run the stress test | v28 |
 

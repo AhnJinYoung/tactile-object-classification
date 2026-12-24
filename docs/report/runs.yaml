@@ -454,9 +454,9 @@
   date: 2026-12-24
   run: "*_v36b_blind_free_grip_ycb_scratch"
   compare_with: v29
-  status: planned
+  status: running
   model: "YCB with the new split as v29"
-  changes: "Looser hand rules than v29 and v35, human-like by soft guidance. Each finger may leave the common jaw motion by up to 0.6 rad and spread by 0.2 rad (the range opens over the first 40 % of the run); any grip counts that holds the object with the palm side of the hand without slip, not only thumb against finger; the firm-grip reward counts any opposing sides of the hand; a small penalty for clearly odd poses (scissored or backward-bent fingers, pushing with the sides or backs of fingers); several kinds of start grasps; 30 % of the scenes hold only 1-2 objects, and rarely lifted objects are drawn more often; force limits at 90 % of the real hand (18 N per fingertip; v29 80 %, 16 N). Same 2.5 M network as v29, from random weights with v29's schedule of near-object starts (70 % to 5 %)."
+  changes: "Looser hand rules than v29 and v35, human-like by soft guidance. Each finger may leave the common jaw motion by up to 0.6 rad and spread by 0.2 rad (the range opens over the first 40 % of the run); any grip counts that holds the object with the palm side of the hand without slip, not only thumb against finger; the firm-grip reward counts any opposing sides of the hand; at least half of the force must come from the palm side; a small penalty for clearly odd poses (scissored or backward-bent fingers, pushing with the sides or backs of fingers); three kinds of start grasps (pinch, whole hand, hook); 30 % of the scenes hold only 1-2 objects, and rarely lifted objects are drawn more often; force limits at 90 % of the real hand (18 N per fingertip; v29 80 %, 16 N). Same 2.5 M network as v29, from random weights with v29's schedule of near-object starts (70 % to 5 %)."
   outcome: ""
 
 - version: v36a
