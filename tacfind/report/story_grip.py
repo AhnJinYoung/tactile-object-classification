@@ -7,7 +7,7 @@ docs/report/notes.yaml.
 """
 
 import json
-import shutil
+import subprocess
 from pathlib import Path
 
 import matplotlib
@@ -38,6 +38,13 @@ FAILURES = ("never touched", "touched, never clamped or carried", "clamped, hold
             "carried without a clamp", "hold dropped", "timeout mid-hold")  # order of the scene table
 VIEWS = ("overview", "side", "hand", "grasp")
 CLIP_VIEWS = (0, 40, 1920, 400)  # the four camera views of a milestone video, between its title and its status lines
+
+
+def page_video(src: Path, dst: Path) -> None:
+    """Smaller copy of a milestone video (1440 px wide, about 0.4 of the size; the page may hold 256 MiB in all)."""
+    if not dst.is_file() or dst.stat().st_mtime < src.stat().st_mtime:
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", src, "-vf", "scale=1440:-2", "-c:v", "libx264", "-crf", "30",
+                        "-preset", "slow", "-an", "-movflags", "+faststart", dst], check=True)
 
 
 def milestones(store: Path) -> list[int]:
@@ -134,7 +141,7 @@ def build_v35(store: Path, ref_store: Path) -> None:
         {"id": "scenes", "heading": "Checkpoints: scenes with several objects", "table": scene_table(store)},
         {"id": "frames", "heading": "What the hand does (four cameras)", "figure": "frames.webp"}]
     for m in reversed(milestones(store)):  # newest first; the page puts the videos on top
-        shutil.copy(clip(m), out / clip(m).name)
+        page_video(clip(m), out / clip(m).name)
         sections.append({"id": f"video/{m}", "heading": f"Video at {m} M steps", "video": clip(m).name})
     sections.append({"id": "why", "heading": "Why it searched so late: measured"})
     sections.append({"id": "causes", "heading": "Why it searched so late: likely causes, not proven"})
