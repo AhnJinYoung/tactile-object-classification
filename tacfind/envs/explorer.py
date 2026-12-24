@@ -65,11 +65,13 @@ class Explorer:
         self.share = t([g.share for g in grasps.values()])  # (G,) of the G pull grasps, as the next five
         self.pull_close, self.pull_pre, self.pinch_base, self.grasp_shift, self.grasp_z_min = (
             t(np.stack(v)) for v in zip(*plans))  # (G, 22), (G, 22), (G, 3) tcp -> pinch, (G, 3), (G,); base frame
+        # postures in float64, as before the grasp types: older presets then build bit-identical start banks
+        self.pull_close, self.pull_pre = (torch.tensor(np.stack(v), device=dev) for v in list(zip(*plans))[:2])
         self.aim_offset = t(palm_frame(hand_points(env, cfg.close)[2]) @ [*cfg.aim_offset, 0.0])  # (3,), base
         self.gen = torch.Generator(dev).manual_seed(seed)
         self.dt = env.cfg.timestep * env.cfg.substeps
         self.limit = torch.tensor([round(getattr(cfg.durations, p) / self.dt) for p in PHASES], device=dev)
-        self.open, self.close = t(cfg.open), t(cfg.close)
+        self.open, self.close = t(cfg.open), torch.tensor(np.asarray(cfg.close), device=dev)
         z = lambda *s, dt=torch.float32: torch.zeros(self.n, *s, dtype=dt, device=dev)
         self.phase, self.timer, self.aim = z(dt=torch.long), z(dt=torch.long), z(dt=torch.long)
         self.pull, self.regrasp = z(dt=torch.bool), z(dt=torch.bool)
@@ -80,7 +82,7 @@ class Explorer:
         """One pull grasp: close and pre postures (22,), tilted tcp -> pinch point (3,), shift (3,) (base frame, m), and
         the lowest tcp height at which the pre posture clears the table, m."""
         close, env = np.asarray(g.close, float), self.env
-        pre = g.pre * close.astype(np.float32) if np.isscalar(g.pre) else np.asarray(g.pre, float)
+        pre = g.pre * close if np.isscalar(g.pre) else np.asarray(g.pre, float)
         pinch, _, rot_home = hand_points(env, close)
         _, verts, _ = hand_points(env, pre)
         rot = tilt_rotation(g.tilt, rot_home) @ rot_home
