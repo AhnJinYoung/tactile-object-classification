@@ -447,6 +447,30 @@
   changes: "v34 at the large scale (preset find_perception_ycb_large): v29's actor reading the frozen v30 z_diff and confidence (actor 0.76 M, critic 0.80 M parameters), evaluated as v15. 1145 iterations = 300 M env steps on 2 A100 on the A100 cluster (solver capped at 50 iterations), 2026-12-22 09:44 to 17:54 KST."
   outcome: "Finished 300 M env steps (1145 iterations, 2 A100, 8 h 10 min). Mean of the last 30 iterations on training objects: success 0.71, wrong pick 0.06, nothing picked 0.23, pick precision 0.93 (v15 0.69 / 0.08 / 0.22 / 0.90). Zero-shot probes during training stayed flat at about 0.3 success since 20 M steps (v15 about 0.55). Evaluation (4,096 episodes per case, mean action): training objects success 0.71, wrong pick 0.06, nothing picked 0.23 (v15 0.67 / 0.09 / 0.24); zero-shot objects 0.30 / 0.10 / 0.60 (v15 0.54 / 0.16 / 0.29). On the 9 objects that were zero-shot in both: 0.35 against 0.57, as good or nearly as good on four of them, close to zero on gelatin box, spoon and c_toy_airplane. Probe of the frozen v30 features: the trained confidence tells target from non-target with AUROC 0.95 on training and 0.79 on zero-shot objects (v14 0.95 / 0.88), a new linear classifier on the same features reaches 0.93 on the zero-shot objects (v14 0.94): the information is there, the confidence decision does not transfer. Object lists and collectors differ from v15, so network size and data cannot be separated before v33 / v34."
 
+- version: v36b
+  stage: matcher
+  remark: "free grip, from scratch"
+  star: true
+  date: 2026-12-24
+  run: "*_v36b_blind_free_grip_ycb_scratch"
+  compare_with: v29
+  status: planned
+  model: "YCB with the new split as v29"
+  changes: "Looser hand rules than v29 and v35, human-like by soft guidance. Each finger may leave the common jaw motion by up to 0.6 rad and spread by 0.2 rad (the range opens over the first 40 % of the run); any grip counts that holds the object with the palm side of the hand without slip, not only thumb against finger; the firm-grip reward counts any opposing sides of the hand; a small penalty for clearly odd poses (scissored or backward-bent fingers, pushing with the sides or backs of fingers); several kinds of start grasps; 30 % of the scenes hold only 1-2 objects, and rarely lifted objects are drawn more often; force limits at 90 % of the real hand (18 N per fingertip; v29 80 %, 16 N). Same 2.5 M network as v29, from random weights with v29's schedule of near-object starts (70 % to 5 %)."
+  outcome: ""
+
+- version: v36a
+  stage: matcher
+  remark: "free grip, continued from v29"
+  star: true
+  date: 2026-12-24
+  run: "*_v36a_blind_free_grip_ycb"
+  compare_with: v29
+  status: planned
+  model: "YCB with the new split as v29"
+  changes: "The settings of v36b, continued from v29's final weights, with 15 % to 5 % near-object starts. The pair shows which start converges better."
+  outcome: ""
+
 - version: v32
   stage: matcher
   remark: "new YCB split, from scratch, small twin of v29"
