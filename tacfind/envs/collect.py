@@ -372,6 +372,8 @@ class CollectTask:
         present = self.env.slot_valid & done[:, None]  # (N, K)
         self.obj_episodes.scatter_add_(0, lib_active.flatten(), present.flatten().long())
         self.obj_success.scatter_add_(0, lifted.clamp(min=0), (lifted >= 0).long())
+        if getattr(self.env, "focus", None):  # its own sums: `take_counts` clears these at every log
+            self.env.focus.count(present, lib_active, lifted)
 
     def take_counts(self) -> tuple[torch.Tensor, torch.Tensor]:
         """(episodes, successes) per library object since the last call, and clear them."""
