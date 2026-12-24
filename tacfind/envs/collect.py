@@ -206,7 +206,7 @@ class CollectTask:
         reach = {}
         if getattr(c, "w_reach", 0.0):
             d = env.geometry.grasp_distance().amin(1)  # (N,) inf when nothing is left on the table
-            free = ~held.any(1)
+            free = ~(held | up if self.stable else held).any(1)  # stable: any carried object counts as held
             terms["r/reach"] = c.w_reach * (1 - torch.tanh(d / c.reach_scale)) * free
             reach = {"m/reach_dist": d.clamp(max=1.0)}
         link, metrics = self._physical(r, raw)
@@ -392,6 +392,8 @@ class CollectTask:
         present = self.env.slot_valid & done[:, None]  # (N, K)
         self.obj_episodes.scatter_add_(0, lib_active.flatten(), present.flatten().long())
         self.obj_success.scatter_add_(0, lifted.clamp(min=0), (lifted >= 0).long())
+        if getattr(self.env, "focus", None):  # its own sums: `take_counts` clears these at every log
+            self.env.focus.count(present, lib_active, lifted)
 
     def take_counts(self) -> tuple[torch.Tensor, torch.Tensor]:
         """(episodes, successes) per library object since the last call, and clear them."""

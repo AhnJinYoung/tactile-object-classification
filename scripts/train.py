@@ -38,7 +38,7 @@ def train(cfg: DictConfig, choices: dict | None = None, overrides: list[str] | N
     logger = RunLogger(cfg, meta, r and r["env_steps"], r and r["time"]) if rank == 0 else None
     trainer = None
     try:
-        trainer = Trainer(cfg, logger)
+        trainer = Trainer(cfg, logger, training=True)
         trainer.run()
         if logger:
             logger.close("done")

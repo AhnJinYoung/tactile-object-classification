@@ -57,16 +57,18 @@ class Trainer:
 
     Args:
         cfg: resolved root config. logger: the run directory (None on workers other than rank 0). split: library
-            split of the worlds ("train" | "heldout").
+            split of the worlds ("train" | "heldout"). training: a training run (scripts/train.py), whose worlds follow
+            `env.objects.focus`; otherwise (evaluation, diagnostics) start states are drawn uniformly.
     """
 
-    def __init__(self, cfg: DictConfig, logger: RunLogger | None, split: str = "train"):
+    def __init__(self, cfg: DictConfig, logger: RunLogger | None, split: str = "train",
+                 training: bool = False):
         self.cfg, self.log = cfg, logger
         device = torch.device(resolve_device(cfg.device))
         self.rank, self.world = dist.init(device, cfg.stall_timeout)
         seed = cfg.seed + self.rank  # each worker its own env and sampling streams
         torch.manual_seed(seed)
-        self.env = env = BinEnv(cfg.env, cfg.n_envs, cfg.history, str(device), seed, split)
+        self.env = env = BinEnv(cfg.env, cfg.n_envs, cfg.history, str(device), seed, split, focus=training)
         self.dev, self.N, self.T, self.H = env.device, cfg.n_envs, cfg.rollout_steps, cfg.history
         self.explorer = Explorer(env, seed)
         self.model = TacFind(cfg, env.spec).to(self.dev)
@@ -201,6 +203,8 @@ class Trainer:
             if self.env.soft_hand:  # the fingers' freedom opens linearly until `anneal` of the stage (coupling.py)
                 free = self.cfg.env.hand.free
                 self.env.free_share = free.start + (1 - free.start) * min(1.0, self.progress / free.anneal)
+            if self.env.focus:  # draw weights from the lifts so far (envs/focus.py); every worker: reduced sums
+                self.env.focus.update(self.world)
             roll = self.collect(stage, it)
             t1 = time.time()
             upd = self.update(stage, opt, params)
@@ -273,6 +277,8 @@ class Trainer:
             rate = success.float() / episodes.float()
             scalars |= {f"{PER_OBJECT}{self.env.split_objects[j].family}": rate[i]
                         for j, i in enumerate(self.env.lib_ids.tolist())}
+        if self.env.focus:
+            scalars |= dist.reduce_dict(self.env.focus.metrics(per_object=it % 10 == 0), self.world, True)
         rec = to_floats(scalars, self.dev) | {"perf/env_steps_per_s": self.N * self.T * self.world / t_roll,
                                               "perf/iter_s": t_iter, "perf/gpu_mem_gb": gpu_mem_gb()}
         if not self.log:

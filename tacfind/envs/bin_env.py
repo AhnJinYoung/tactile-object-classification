@@ -20,6 +20,7 @@ from tacfind.control.arm import ArmJacobian, dls_inverse
 from tacfind.control.coupling import couple, deviation, project
 from tacfind.control.grab import GrabHand, digit_forces
 from tacfind.envs.collect import CollectTask
+from tacfind.envs.focus import Focus, weighted_pick
 from tacfind.envs.ik import lattice_q, solve_lattice
 from tacfind.envs.memory import MEM_DIM, TouchMemory
 from tacfind.envs.object_sets import draw_sets, object_rows, paint, world_fields
@@ -68,9 +69,11 @@ class BinEnv:
         device: simulation device ("cuda", "cuda:1", "cpu"); the cpu backend always runs on "cpu".
         seed: seeds the object sets, the settled-state bank, every reset and the domain randomisation.
         split: "train" or "heldout" library objects.
+        focus: training worlds: apply `objects.focus` if enabled (focus.py); everything else draws starts uniformly.
     """
 
-    def __init__(self, cfg, n_envs: int, history: int, device: str = "cuda", seed: int = 0, split: str = "train"):
+    def __init__(self, cfg, n_envs: int, history: int, device: str = "cuda", seed: int = 0, split: str = "train",
+                 focus: bool = False):
         self.cfg = cfg = plain(cfg)
         self.n, self.history = n_envs, history
         self.root = (REPO / cfg.assets).resolve()
@@ -136,6 +139,8 @@ class BinEnv:
         if self.memory:
             self.spec = replace(self.spec, mem_k=mem.k, mem_dim=MEM_DIM, grid_shape=self.memory.shape)
         self.task = CollectTask(self) if cfg.task == "collect" else None  # None: target search (`reward`)
+        fc = getattr(cfg.objects, "focus", None)  # weighted start draws and few-object scenes, training only
+        self.focus = Focus(self, fc) if focus and fc is not None and fc.enabled else None
         self.pregrasp = None  # pregrasp start bank (pregrasp.py), built by the trainer when `start.pregrasp` is on
         hand_cfg = getattr(cfg, "hand", None)
         self.grab = GrabHand(hand_cfg.grab, n_envs, dev) if hand_cfg is not None and getattr(
@@ -149,6 +154,8 @@ class BinEnv:
         self.free_share = 1.0  # share of `hand.free` that is open; the trainer anneals it
         self.free_floor = (z(3, 1), z(5))  # least ranges of this episode: its start pose's deviations, rad
         self._build_bank(cfg.bank_size)
+        if self.focus:
+            self.focus.attach()
         self.last, self._mjm_textured = {}, None
 
     def _init_constants(self) -> None:
@@ -418,8 +425,7 @@ class BinEnv:
         cfg, n, k, dev = self.cfg, self.n, self.k, self.device
         keys = torch.rand(n, k, generator=self.gen, device=dev)  # a random order of the world's slot bodies
         self.active = torch.where(mask[:, None], keys.argsort(1)[:, :k], self.active)
-        lo, hi = min(cfg.n_active[0], k), min(cfg.n_active[1], k)
-        n_act = torch.randint(lo, hi + 1, (n,), generator=self.gen, device=dev)
+        n_act = self._n_objects()
         self.slot_valid = torch.where(mask[:, None], torch.arange(k, device=dev) < n_act[:, None], self.slot_valid)
         if self.packer is not None:
             xy, z, quat = self.packer.place(mask)
@@ -434,6 +440,17 @@ class BinEnv:
         else:
             quat = quat.gather(1, order[..., None].expand(-1, -1, 4))
         self._set(mask, torch.cat([xy, z[..., None], quat], -1))
+
+    def _n_objects(self) -> torch.Tensor:
+        """(N,) number of objects to drop: uniform in `n_active`, in a share `objects.focus.few` in `few_n`."""
+        draw = lambda lim: torch.randint(min(lim[0], self.k), min(lim[1], self.k) + 1, (self.n,),  # noqa: E731
+                                         generator=self.gen, device=self.device)
+        n_act = draw(self.cfg.n_active)
+        if self.focus:
+            fc = self.focus.cfg
+            n_act = torch.where(torch.rand(self.n, generator=self.gen, device=self.device) < fc.few, draw(fc.few_n),
+                                n_act)
+        return n_act
 
     def _scatter(self, mask: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         """`packing: random`: centres xy (N, K, 2) on a shuffled grid over the zone and bounding radii (N, K), m; slots
@@ -620,8 +637,11 @@ class BinEnv:
         """Masked worlds start a new episode from a random bank state, with a random target among the filled slots,
         and new randomised parameters (no host sync)."""
         u = torch.rand(self.n, generator=self.gen, device=self.device)  # a state of the world's own object set
-        count = self.bank_count[self.world_set]
-        pick = self.bank_start[self.world_set] + (u * count).long().clamp(max=count - 1)
+        start, count = self.bank_start[self.world_set], self.bank_count[self.world_set]
+        if self.focus:  # hard objects more often
+            pick = weighted_pick(u, self.focus.scene_cum, start, count)
+        else:
+            pick = start + (u * count).long().clamp(max=count - 1)
         current = self._obj_rows(self.sim.qpos, self.obj_qadr, 7)
         self.active = torch.where(mask[:, None], self.bank_active[pick], self.active)
         self.slot_valid = torch.where(mask[:, None], self.bank_valid[pick], self.slot_valid)

@@ -17,11 +17,22 @@ explorer has just carried the aimed object to a height in `loose.height`. A shar
 begins there with the squeeze let go: the hand targets lead the joints by only a fraction (uniform in `loose.squeeze`,
 negative = backing off) of the explorer's, without the joint noise, so the object slides or falls unless the policy
 tightens and rearranges its fingers.
+Grasp types (`types`, null = the tilted pinch only): every explorer cycle draws one of several grasps (pinch, whole
+hand, tripod, ... each with its own hand postures, wrist tilt and goal), and a state is taken at the first step of its
+close or hold at which the parts named in `need` all touch the aimed object. The hand is uncoupled while building. A
+loose state then needs either a thumb squeeze or the type's parts on an object that touches nothing but the hand.
 """
 
 import time
 
 import torch
+
+from tacfind.envs.bin_env import plain
+from tacfind.envs.clamp import part_contacts
+from tacfind.envs.focus import weighted_pick
+from tacfind.envs.grip import N_PARTS, part_of_geom
+
+PARTS = ("thumb", "index", "middle", "ring", "pinky", "palm", "fingers", "thumb_pad", "finger_pad")  # names in `need`
 
 
 class PregraspBank:
@@ -31,17 +42,26 @@ class PregraspBank:
         self.env, self.cfg, self.p = env, cfg, float(cfg.p_start)
         loose = getattr(cfg, "loose", None)
         self.loose = loose if loose is not None and loose.enabled else None
+        types = getattr(cfg, "types", None)
+        self.types = vars(plain(types)) if types else None  # {name: node}
+        if self.types:
+            assert cfg.capture == "touch" and all(set(g.need) <= set(PARTS) for g in self.types.values())
+            self.need = torch.tensor([[p in g.need for p in PARTS] for g in self.types.values()], device=env.device)
+            self.part = part_of_geom(env)
 
-    def build(self) -> dict:
+    def build(self, seed: int = 1) -> dict:
         """Collect the states (`cfg.steps` explorer steps on all worlds) and attach the bank to the env
-        (`env.pregrasp`). Returns statistics for the run summary."""
-        from tacfind.envs.explorer import CLOSE, Explorer  # explorer imports bin_env: import here
+        (`env.pregrasp`). seed: of the explorer's draws. Returns statistics for the run summary."""
+        from tacfind.envs.explorer import CLOSE, HOLD, Explorer
         env, cfg, t0 = self.env, self.cfg, time.time()
         ex_cfg = env.cfg.explorer
         saved = ex_cfg.p_pull, ex_cfg.pull_target
         ex_cfg.p_pull, ex_cfg.pull_target = 1.0, 0.0  # every cycle the tilted pinch, on any object
-        ex = Explorer(env, seed=1)
+        ex = self.ex = Explorer(env, seed=seed, grasps=self.types)
         ex_cfg.p_pull, ex_cfg.pull_target = saved
+        coupling = env.cfg.hand.coupling, env.soft_hand
+        if self.types:  # tripod and hook postures need independent fingers
+            env.cfg.hand.coupling, env.soft_hand = "none", False
         keep, stats = [], {"candidates": 0, "table": 0, "object": 0, "moved": 0}
         env.pregrasp = None  # normal starts while collecting; the bank is attached at the end
         obs = env.reset()
@@ -51,7 +71,10 @@ class PregraspBank:
             action = ex.act(obs)
             closing = (ex.phase == CLOSE) & ex.pull
             taken &= ~((ex.phase == CLOSE) & (ex.timer == 0))
-            if getattr(cfg, "capture", "pre") == "touch":  # first step of the close with thumb pad + another pad on it
+            needed = self._needed(ex) if self.types else None
+            if self.types:
+                cand = (closing | (ex.phase == HOLD) & ex.pull) & ~taken & needed
+            elif getattr(cfg, "capture", "pre") == "touch":  # first step of the close with thumb pad + another pad on it
                 rows = torch.arange(env.n, device=env.device)
                 slot = env.obj_slot[rows, ex.aim].clamp(min=0)
                 on = env.reading["slot_force"][rows, :, slot] > 0  # (N, 5)
@@ -62,17 +85,20 @@ class PregraspBank:
             if bool(cand.any()):
                 ok = self._check(cand, stats)
                 if bool(ok.any()):
-                    keep.append(self._state(ok, ex.aim))
+                    keep.append(self._state(ok, ex))
             if self.loose:
                 taken_loose &= ex.phase >= CLOSE  # a new cycle
-                cand = self._carried(ex) & ~taken_loose
+                cand = self._carried(ex, needed) & ~taken_loose
                 taken_loose |= cand
                 ok = self._check(cand, stats, ex.aim)
                 if bool(ok.any()):
-                    keep.append(self._state(ok, ex.aim, loose=True))
+                    keep.append(self._state(ok, ex, loose=True))
             obs, *_ = env.step(action)
         if env.task:
             env.task.take_counts()  # the build's episodes are not training episodes
+        env.cfg.hand.coupling, env.soft_hand = coupling
+        if env.focus:
+            env.focus.forget()
         env.pregrasp = self
         cat = {k: torch.cat([s[k] for s in keep]) for k in keep[0]} if keep else {}
         n_sets = len(env.object_sets)
@@ -93,16 +119,42 @@ class PregraspBank:
         if self.loose:
             loose = torch.bincount(self.state["aim_lib"], self.state["loose"].float(), minlength=len(env.clouds))
             stats["per_object_loose"] = {names[i]: int(loose[i]) for i in names}
+        if self.types:
+            stats["per_object_type"] = self._per_type(names)
+        if env.focus:
+            env.focus.weigh()
         return stats | {"kept": len(order), "seconds": round(time.time() - t0, 1),
                         "per_object": {names[i]: int(per_obj[i]) for i in names}}
 
-    def _carried(self, ex) -> torch.Tensor:
-        """(N,) bool: the explorer pulls and squeezes its aimed object at a height in `loose.height`."""
+    def _per_type(self, names: dict) -> dict:
+        """{type: {object: [touch states, loose states]}} of the finished bank. names: {library index: name}."""
+        st, n = self.state, len(self.env.clouds)
+        loose = st["loose"].long() if self.loose else torch.zeros_like(st["kind"])
+        c = torch.bincount((st["kind"] * n + st["aim_lib"]) * 2 + loose, minlength=2 * n * len(self.types))
+        c = c.view(-1, n, 2).tolist()
+        return {t: {names[i]: c[g][i] for i in names} for g, t in enumerate(self.types)}
+
+    def _needed(self, ex) -> torch.Tensor:
+        """(N,) bool: every part in this cycle's `need` touches the aimed object."""
+        env, rows = self.env, torch.arange(self.env.n, device=self.env.device)
+        slot = env.obj_slot[rows, ex.aim].clamp(min=0)
+        on = part_contacts(env.sim.contacts(), self.part, N_PARTS, env.tactile.obj_of_geom, env.obj_slot,
+                           env.k)[0][rows, :, slot]  # (N, 6), any link
+        pad = env.reading["slot_force"][rows, :, slot] > 0  # (N, 5)
+        on = torch.cat([on, on[:, 1:5].any(1, True), pad[:, :1], pad[:, 1:].any(1, True)], 1)  # (N, P) as PARTS
+        return (on | ~self.need[ex.kind]).all(1)
+
+    def _carried(self, ex, needed: torch.Tensor | None = None) -> torch.Tensor:
+        """(N,) bool: the explorer pulls and squeezes its aimed object at a height in `loose.height`. With grasp types
+        also: the type's parts (`needed` (N,)) hold an object that touches nothing else (a hook has no squeeze)."""
         env = self.env
         rows = torch.arange(env.n, device=env.device)
         slot = env.obj_slot[rows, ex.aim].clamp(min=0)
         h, (lo, hi) = env._extent_z()[rows, slot], self.loose.height
-        return ex.pull & (h >= lo) & (h <= hi) & (env.task.grip.g[rows, slot] > 0)
+        held = env.task.grip.g[rows, slot] > 0
+        if needed is not None:
+            held = held | needed & (env.task.grab.count["carried"][rows, slot] > 0)
+        return ex.pull & (h >= lo) & (h <= hi) & held
 
     def _check(self, cand: torch.Tensor, stats: dict, carried: torch.Tensor | None = None) -> torch.Tensor:
         """(N,) bool: candidates whose hand presses into neither table nor object and whose objects rest (except the
@@ -126,14 +178,16 @@ class PregraspBank:
         stats["moved"] += int((cand & ~bad_table & ~bad_obj & lifted).sum())
         return cand & ~bad_table & ~bad_obj & ~lifted
 
-    def _state(self, ok: torch.Tensor, aim: torch.Tensor, loose: bool = False) -> dict:
+    def _state(self, ok: torch.Tensor, ex, loose: bool = False) -> dict:
         env = self.env
         q = env.sim.qpos[:, env.qadr]
         extra = {"lead": (env.q_target - q)[ok, 6:] * loose, "loose": torch.full_like(env.world_set[ok], loose)
                  } if self.loose else {}  # hand target - angle (rad): the squeeze; a touch state starts without
+        if self.types:
+            extra["kind"] = ex.kind[ok]
         return extra | {"arm": q[ok, :6], "hand": q[ok, 6:], "pose": env._obj_rows(env.sim.qpos, env.obj_qadr, 7)[ok],
                 "active": env.active[ok], "valid": env.slot_valid[ok], "set": env.world_set[ok],
-                "aim_lib": env.lib_of(aim)[ok]}
+                "aim_lib": env.lib_of(ex.aim)[ok]}
 
     def pick(self, mask: torch.Tensor) -> tuple[torch.Tensor, dict]:
         """Worlds (N,) bool that start from a pregrasp state (masked, drawn with probability `p`, their set has
@@ -149,7 +203,10 @@ class PregraspBank:
         if not hasattr(self, "state"):
             return use, {}
         u = torch.rand(env.n, generator=gen, device=env.device)
-        idx = self.start[row] + torch.minimum((u * count).long(), (count - 1).clamp(min=0))
+        if env.focus:  # hard objects more often
+            idx = weighted_pick(u, self.cum, self.start[row], count)
+        else:
+            idx = self.start[row] + torch.minimum((u * count).long(), (count - 1).clamp(min=0))
         idx = idx.clamp(max=len(self.state["set"]) - 1)  # worlds of a set without states: unused (`use` False)
         st = {k: v[idx] for k, v in self.state.items()}
         noise = self.cfg.noise * torch.randn(env.n, 22, generator=gen, device=env.device)

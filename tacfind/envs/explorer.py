@@ -9,6 +9,8 @@ Pull cycle (probability `p_pull`): MOVE with the hand tilted -> DESCEND to the p
 -> PULL (lift and hold: success or wrong pick ends the episode) -> OPEN -> RISE.
 """
 
+from types import SimpleNamespace
+
 import mujoco
 import numpy as np
 import torch
@@ -45,31 +47,45 @@ class Explorer:
     Args:
         env: the environment (its config node `explorer` holds all parameters).
         seed: seeds goals, grasp postures, pull and re-grasp decisions.
+        grasps: pull grasps {name: node with share, close, pre, shift, tilt} (`start.pregrasp.types`), one drawn per
+            cycle (`kind` (N,), index in their order); None: the config's tilted pinch.
     """
 
-    def __init__(self, env: BinEnv, seed: int = 0):
+    def __init__(self, env: BinEnv, seed: int = 0, grasps: dict | None = None):
         self.env, cfg, dev = env, env.cfg.explorer, env.device
         self.cfg, self.n = cfg, env.n
-        lattices = [solve_lattice(env, 0.0), solve_lattice(env, cfg.grasp_tilt)]
+        grasps = grasps or {"pinch": SimpleNamespace(share=1.0, close=cfg.close, pre=cfg.grasp_pre,
+                                                     shift=cfg.grasp_shift, tilt=cfg.grasp_tilt)}
+        lattices = [solve_lattice(env, tilt) for tilt in (0.0, *(g.tilt for g in grasps.values()))]
         self.axes = [torch.as_tensor(a, dtype=torch.float32, device=dev) for a in lattices[0][0]]
         self.q_lattice = torch.as_tensor(np.stack([q for _, q in lattices]), dtype=torch.float32, device=dev)
         self.ik_error = self._ik_check(lattices[0][0])
-        close = np.asarray(cfg.close)
-        pinch, _, rot_home = hand_points(env, close)
-        _, verts, _ = hand_points(env, cfg.grasp_pre * close)
-        rot, palm = tilt_rotation(cfg.grasp_tilt, rot_home) @ rot_home, palm_frame(rot_home)
-        self.pinch_base = torch.tensor(rot @ pinch, dtype=torch.float32, device=dev)  # tcp -> pinch, tilted, base
-        as_base = lambda v: torch.tensor(palm @ np.asarray(v, float), dtype=torch.float32, device=dev)
-        self.aim_offset, self.grasp_shift = as_base([*cfg.aim_offset, 0.0]), as_base(cfg.grasp_shift)  # (3,), base
-        self.grasp_z_min = env.table_z + 0.008 - float((verts @ rot.T)[:, 2].min())  # hand clears the table
+        t = lambda v: torch.as_tensor(np.asarray(v, float), dtype=torch.float32, device=dev)  # noqa: E731
+        plans = [self._plan(g) for g in grasps.values()]
+        self.share = t([g.share for g in grasps.values()])  # (G,) of the G pull grasps, as the next five
+        self.pull_close, self.pull_pre, self.pinch_base, self.grasp_shift, self.grasp_z_min = (
+            t(np.stack(v)) for v in zip(*plans))  # (G, 22), (G, 22), (G, 3) tcp -> pinch, (G, 3), (G,); base frame
+        self.aim_offset = t(palm_frame(hand_points(env, cfg.close)[2]) @ [*cfg.aim_offset, 0.0])  # (3,), base
         self.gen = torch.Generator(dev).manual_seed(seed)
         self.dt = env.cfg.timestep * env.cfg.substeps
         self.limit = torch.tensor([round(getattr(cfg.durations, p) / self.dt) for p in PHASES], device=dev)
-        self.open, self.close = torch.tensor(cfg.open, device=dev), torch.tensor(close, device=dev)
+        self.open, self.close = t(cfg.open), t(cfg.close)
         z = lambda *s, dt=torch.float32: torch.zeros(self.n, *s, dtype=dt, device=dev)
         self.phase, self.timer, self.aim = z(dt=torch.long), z(dt=torch.long), z(dt=torch.long)
         self.pull, self.regrasp = z(dt=torch.bool), z(dt=torch.bool)
+        self.kind = z(dt=torch.long)  # pull grasp of this cycle
         self.goal, self.grip, self.yaw, self.q_des = z(3), z(22), z(), z(N_ARM)
+
+    def _plan(self, g) -> tuple:
+        """One pull grasp: close and pre postures (22,), tilted tcp -> pinch point (3,), shift (3,) (base frame, m), and
+        the lowest tcp height at which the pre posture clears the table, m."""
+        close, env = np.asarray(g.close, float), self.env
+        pre = g.pre * close.astype(np.float32) if np.isscalar(g.pre) else np.asarray(g.pre, float)
+        pinch, _, rot_home = hand_points(env, close)
+        _, verts, _ = hand_points(env, pre)
+        rot = tilt_rotation(g.tilt, rot_home) @ rot_home
+        return (close, pre, rot @ pinch, palm_frame(rot_home) @ np.asarray(g.shift, float),
+                env.table_z + 0.008 - float((verts @ rot.T)[:, 2].min()))
 
     def _ik_check(self, axes) -> float:
         """Largest tcp position error of the straight-down lattice solutions, m (forward kinematics on the CPU)."""
@@ -84,7 +100,8 @@ class Explorer:
         return float(err)
 
     def arm_q(self, p: torch.Tensor, tilted: torch.Tensor | None = None) -> torch.Tensor:
-        """Trilinear lattice interpolation: tcp positions p (N, 3) m, tilted (N,) bool -> (N, 6) arm angles, rad."""
+        """Trilinear lattice interpolation: tcp positions p (N, 3) m -> (N, 6) arm angles, rad. tilted (N,): lattice, 0
+        or False = fingers down, 1 + i = pull grasp i (True: the first)."""
         return lattice_q(self.axes, self.q_lattice, p, None if tilted is None else tilted.long())
 
     def _rand(self, *shape) -> torch.Tensor:
@@ -107,15 +124,20 @@ class Explorer:
         xy = torch.where(self._rand(1) < cfg.p_aim, aim_xy + self.aim_offset[:2] + noise,
                          center + (self._rand(2) * 2 - 1) * half)
         reach = half + cfg.lattice_margin
-        xy = torch.where(pull[:, None], aim_xy + self.grasp_shift[:2] - self.pinch_base[:2],
+        self.pull = torch.where(mask, pull, self.pull)
+        if len(self.share) > 1:
+            kind = torch.searchsorted(self.share.cumsum(0) / self.share.sum(), self._rand()).clamp(
+                max=len(self.share) - 1)
+            self.kind = torch.where(mask, kind, self.kind)
+        xy = torch.where(pull[:, None], aim_xy + self.grasp_shift[self.kind, :2]
+                         - self.pinch_base[self.kind, :2],
                          xy).clamp(center - reach, center + reach)
         z = torch.where(keep, env.sim.site_xpos[:, env.tcp_site, 2], torch.full((self.n,), cfg.hover_z, device=dev))
         self.goal = torch.where(mask[:, None], torch.cat([xy, z[:, None]], 1), self.goal)
-        self.pull = torch.where(mask, pull, self.pull)
         self.yaw = torch.where(mask, (self._rand() * 2 - 1) * cfg.max_yaw * ~pull, self.yaw)
         lo, hi = cfg.close_frac
         frac = (lo + (hi - lo) * self._rand(5)).repeat_interleave(torch.tensor([5, 4, 4, 4, 5], device=dev), 1)
-        grip = torch.where(pull[:, None], self.close, self.open + frac * (self.close - self.open))
+        grip = torch.where(pull[:, None], self.pull_close[self.kind], self.open + frac * (self.close - self.open))
         self.grip = torch.where(mask[:, None], grip, self.grip)
 
     def act(self, obs: dict) -> torch.Tensor:
@@ -149,11 +171,11 @@ class Explorer:
         ph = self.phase
         hold = (ph == HOLD) & ~self.pull
         wiggle = cfg.wiggle * torch.sin(self.timer[:, None] * 0.8 + torch.arange(3, device=dev)) * hold[:, None]
-        q_arm = self.arm_q(self.goal + wiggle, self.pull)
+        q_arm = self.arm_q(self.goal + wiggle, self.pull * (1 + self.kind))
         q_arm[:, 5] += self.yaw
         self.q_des = q_arm
         closed = (ph == CLOSE) | (ph == HOLD) | (ph == PULL)
-        pre = torch.where(self.pull[:, None], cfg.grasp_pre * self.close, self.open)
+        pre = torch.where(self.pull[:, None], self.pull_pre[self.kind], self.open)
         q_hand = torch.where(closed[:, None], self.grip, pre)
         return ((torch.cat([q_arm, q_hand], 1) - env.q_target) / env.step_size).clamp(-1, 1)
 
@@ -161,7 +183,8 @@ class Explorer:
         """(N,) tcp height that puts the pinch point at the aimed object's centre + shift, hand clear of the floor."""
         env = self.env
         z_obj = env.sim.xpos[torch.arange(self.n, device=env.device), env.obj_body[self.aim], 2]
-        return (z_obj + self.grasp_shift[2] - self.pinch_base[2]).clamp(min=self.grasp_z_min)
+        return torch.maximum(z_obj + self.grasp_shift[self.kind, 2] - self.pinch_base[self.kind, 2],
+                             self.grasp_z_min[self.kind])
 
     def _update_goal_height(self, changed: torch.Tensor, tcp: torch.Tensor) -> None:
         """Per-phase tcp goal height: descend gradually (to contact, or to the planned grasp height), pull, rise."""

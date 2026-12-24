@@ -59,6 +59,16 @@ start:                         # hand start pose per episode, drawn per world at
       squeeze: [-0.2, 0.2]     # fraction of the explorer's hand target lead (its squeeze) kept, uniform per start; < 0:
                                # the fingers begin to back off. Held so for 1 s 54 % lose the object, squeezed 27 %
                                # (diagnostics/loose_check.py)
+    types: null                # null: only the explorer's tilted pinch (`explorer.close` ...). Else a mapping
+                               # {name: {share, close, pre, shift, tilt, need}} of grasps; every explorer cycle draws one:
+                               #   share  relative probability of the type
+                               #   close  hand posture (22 joints, order as `explorer.close`), rad
+                               #   pre    posture before closing: a fraction of close, or 22 joints, rad
+                               #   shift  goal of the thumb-index/middle pinch point relative to the object centre, palm
+                               #          frame, m; tilt: wrist tilt, rad (as explorer.grasp_shift / grasp_tilt)
+                               #   need   parts that must all touch the aimed object at the capture: thumb, index, middle,
+                               #          ring, pinky, fingers (any of the four), palm: any link; thumb_pad, finger_pad:
+                               #          fingertip pads only. Needs capture: touch
   pregrasp_timeout: 15.0       # s: episode length of pregrasp starts (the normal `timeout` for the others)
   hand_posture: open           # hand at reset: open (all hand joints at 0) | claw (below) | pinch (explorer.grasp_pre
                                # x explorer.close: the posture of the explorer's tilted pinch)
@@ -152,6 +162,14 @@ objects:
   packing_gap: 0.03            # shelf: m between footprints
   yaw_jitter: 15.0             # shelf: deg, uniform +- around the four box-aligned yaws
   min_objects: 1               # the bank keeps only scenes with at least this many objects
+  focus:                       # training worlds only: more practice on the objects rarely lifted (envs/focus.py)
+    enabled: false
+    max: 4.0                   # weight of an object = clip(median lift rate / its lift rate, 1, max); a scene is drawn
+                               # with the mean weight of its objects, a pregrasp state with its aimed object's
+    few: 0.3                   # share of the scene bank with few objects only (else the easiest object is taken) ...
+    few_n: [1, 2]              # ... objects in those scenes, uniform
+    decay: 0.9                 # exponential mean of the lift rates: factor per iteration
+    min_episodes: 200          # an object in fewer (decayed) finished episodes keeps weight 1
   # procedural set only (object library tests; the env's slot model needs YCB meshes)
   n_objects: 64                # library size
   heldout_frac: 0.25           # fraction of the library never used in "train" worlds
