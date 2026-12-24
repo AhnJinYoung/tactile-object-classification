@@ -24,7 +24,7 @@ env:
   finger_torque_cap: 0.9
   randomize: {hand_friction: [0.6, 1.0]}
   start: {pregrasp: {p_start: 0.15, p_end: 0.05, anneal: 0.6, loose: {enabled: true, share: 0.3}}}
-  # PART B GOES HERE: switch on env.start.pregrasp.types and env.objects.focus
+  objects: {focus: {enabled: true}}
   collect:
     clamp: {level: stable, palmar_share: 0.6, slip_max: 0.05}
     grip: {enabled: true, floor: 0.3, sides: any, gamma: "${ppo.gamma}", force_cap: 18.0}
@@ -32,5 +32,5 @@ env:
     pad_force_limit: 18.0
     w_reach: 0.05
     reach_scale: 0.2
-train: {stages: {collector: {iters: 3816}}}   # 3816 x 4 GPUs x 4096 worlds x 32 steps = 2 B env steps
+train: {stages: {collector: {iters: 3816}}}   # x 8192 worlds x 32 steps = 1 B env steps on one GPU
 ckpt_every: 96

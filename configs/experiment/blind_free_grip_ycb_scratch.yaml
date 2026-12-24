@@ -1,6 +1,5 @@
 # @package _global_
 # v36b: v36a from random weights, with v29's reverse curriculum (pregrasp starts 70 % -> 5 % over 60 % of the run).
-# PART B: its switches are inherited from blind_free_grip_ycb.
 defaults:
   - blind_free_grip_ycb
   - _self_
