@@ -126,11 +126,12 @@ def paint(model: mujoco.MjModel, fields: dict, i: int, names: tuple = PAINT_FIEL
     """Show world i's objects in a CPU model (rendering): copy its geometry fields into `model`. The body's inertial
     frame is needed too: the visual geom carries the mass, so MuJoCo places it in that frame (geom_sameframe), not by
     its geom_pos / geom_quat. Visual materials follow the meshes: a textured model names them `lib{o}_mat` like the
-    meshes `lib{o}_visual`."""
+    meshes `lib{o}_visual` (the physics model has none of them)."""
     for f in names:  # a render model may have extra geoms / bodies after these (field view: table legs)
         getattr(model, f)[:len(fields[f][i])] = fields[f][i]
-    if model.nmat:
+    mats = {model.material(i).name: i for i in range(model.nmat)}
+    if any(name.startswith("lib") for name in mats):
         for g in range(model.ngeom):
             name = model.mesh(int(model.geom_dataid[g])).name if model.geom_dataid[g] >= 0 else ""
             if name.startswith("lib") and name.endswith("_visual"):
-                model.geom_matid[g] = model.material(name[:-len("_visual")] + "_mat").id
+                model.geom_matid[g] = mats[name[:-len("_visual")] + "_mat"]

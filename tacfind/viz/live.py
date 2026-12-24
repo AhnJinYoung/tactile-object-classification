@@ -1,13 +1,14 @@
 """Live browser viewer: serves one world of a batched `BinEnv` through MuJoCo Studio and returns the user's commands.
 
-Sits beside whatever loop steps the env (`scripts/view.py` now, the trainer later) and owns no stepping itself. Each
+Sits beside whatever loop steps the env (`scripts/view.py`, or the trainer with `live_port`); it never steps. Each
 `sync` copies the shown world from `env.world_state(w)` into a CPU `MjData` of the same compiled model, runs
 `mj_forward` and streams it; the browser renders from the model bundle the server sends once. Browser input comes back
 as `Commands` (world, driver, pause / speed / single steps, resets); the viewer's own drivers (`manual`, `hold`) and
-mouse perturbation are applied to the env by `drive` and `sync`. The server binds all interfaces without
-authentication: reach it through an SSH tunnel (or a firewall) only.
+mouse perturbation are applied to the env by `drive` and `sync`. The server has no authentication, so it listens on
+127.0.0.1 only: open it in a browser on the same machine or through an SSH tunnel.
 """
 
+import copy
 import dataclasses
 import time
 from collections.abc import Mapping, Sequence
@@ -16,11 +17,12 @@ import mujoco
 import numpy as np
 import torch
 from mujoco.studio import app as studio_app
-from mujoco.studio import launch_web, messages, plugin, sim, viewer_protocol
+from mujoco.studio import launch_thread, messages, plugin, sim, viewer_protocol, web_viewer
 
 from tacfind.viz.panel import Panel, ResetWorld, SelectDriver, SelectWorld, WorldSnapshot
 
-BUILTIN = ("manual", "hold")  # drivers provided by the viewer; batched ones (explorer, later policy) by the caller
+BUILTIN = ("manual", "hold")  # drivers provided by the viewer; batched ones (explorer, policy) by the caller
+LOOPBACK = "127.0.0.1"
 CTRL, XFRC = int(mujoco.mjtState.mjSTATE_CTRL), int(mujoco.mjtState.mjSTATE_XFRC_APPLIED)
 
 
@@ -128,6 +130,23 @@ class Bridge(plugin.SimPlugin):
         return True
 
 
+class LoopbackViewer(web_viewer.WebViewer):
+    """Studio's web viewer on the loopback interface. Studio has no setting for the address: its constructor assigns
+    `_host = "::"` (all interfaces) and binds it at once, so the attribute is pinned here."""
+
+    _host = property(lambda self: LOOPBACK, lambda self, value: None)
+
+
+def launch_loopback(config: viewer_protocol.ViewerConfig, plugins: list):
+    """`mujoco.studio.launch_web.launch` with a `LoopbackViewer`; returns its `ViewerHandle`."""
+    viewer_plugins, sim_plugins = plugin.split_plugins(plugins)
+
+    def target(endpoint) -> None:
+        viewer_protocol.run_viewer_loop(LoopbackViewer(config, endpoint, plugins=viewer_plugins))
+
+    return launch_thread.launch_thread(target, sim_plugins=sim_plugins)
+
+
 class LiveViewer:
     """Serves world `w` of a `BinEnv` to MuJoCo Studio in the browser (one port: page, model bundle, state stream).
 
@@ -142,7 +161,7 @@ class LiveViewer:
     def __init__(self, env, drivers: Sequence[str] = ("explorer",), port: int = 8080, title: str = "tacfind live"):
         self.env, self.port = env, port
         self.drivers = (*drivers, *BUILTIN)
-        self.model, self.data = env.mjm, mujoco.MjData(env.mjm)
+        self._load_model(0)
         self.bridge = Bridge(self.model, env.n, self.drivers)
         self.panel = Panel(env.n, self.drivers)
         self.config = viewer_protocol.ViewerConfig(title=title, http_port=port)
@@ -155,7 +174,7 @@ class LiveViewer:
     # ------------------------------------------------------------------------------------------------ lifecycle --
     def start(self) -> "LiveViewer":
         """Start the web server (daemon thread) and publish the model; returns self (usable as a context manager)."""
-        self.handle = launch_web.launch(self.config, plugins=[studio_app.App(), self.panel, self.bridge])
+        self.handle = launch_loopback(self.config, [studio_app.App(), self.panel, self.bridge])
         self.handle.sync(self.model, self.data)
         t0 = time.monotonic()
         while self.panel._viewer is None and time.monotonic() - t0 < 10:  # the viewer thread binds the port
@@ -210,11 +229,18 @@ class LiveViewer:
             env.override(self.world, None)
 
     # ------------------------------------------------------------------------------------------------ internals --
+    def _load_model(self, world: int) -> None:
+        """Display model with the objects `world` holds (every world has its own set in the slot bodies)."""
+        self.model = copy.copy(self.env.mjm)
+        self.env.paint(self.model, world)
+        self.data = mujoco.MjData(self.model)
+
     def _select(self, cmd: Commands) -> None:
         """Apply a world / driver change and a slider edit (the old world goes back to the default driver)."""
         env = self.env
         if cmd.world != self.world:
             env.override(self.world, None)
+            self._load_model(cmd.world)  # the next `sync` sends it and the page reloads itself
         if (cmd.world, cmd.driver) != (self.world, self.driver):
             self.q_manual = env.q_target[cmd.world].clone()  # entering manual holds the current targets
         self.world, self.driver = cmd.world, cmd.driver

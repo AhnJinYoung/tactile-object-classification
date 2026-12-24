@@ -67,7 +67,7 @@ heldout_probe:         # perception stages: zero-shot-object worlds scored witho
   n_envs: 512          # zero-shot worlds on each worker's GPU
   iters: 2             # rollouts per probe (the last one's windows are scored)
 live_port: null        # HTTP port: watch the training worlds live in the browser (spectating only; 0 = first free
-                       # port from 8080). No authentication: reach it only through an SSH tunnel.
+                       # port from 8080). Listens on 127.0.0.1 only: from another machine, tunnel it.
 wandb:
   enabled: false       # also log scalars and videos to Weights & Biases (pip install wandb; key from the env)
   project: tacfind
