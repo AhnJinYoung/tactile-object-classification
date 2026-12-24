@@ -32,6 +32,8 @@ above are then unchanged):
                   object contact force above `link_force_limit`, N; `pad_force_max`: a pad above it ends the episode
     grip          (`grip.py`) the lift reward of a clamped object also scales with how firm the grip is, and a
                   potential-based term pays firming up and charges loosening or dropping the same
+    posture       (`posture.py`) a small penalty for clearly odd hands: scissored fingers, a finger bent backwards,
+                  pushing with the sides or backs of the fingers
 Every mode also logs physical validity per step ("m/..."): the share of pad readings above 30 N and 50 N and of
 hand-object contacts deeper than 5 mm and 10 mm; and per finished episode ("ep/...") the coverage (mean fraction of
 surface points felt per touched object) and the number of objects touched. Success: a held object with
@@ -47,6 +49,8 @@ from tacfind.envs.clamp import Shake, held_tight, pad_clamp, part_contacts, rela
 from tacfind.envs.grab import Grab
 from tacfind.envs.grip import Grip
 from tacfind.envs.novelty import Novelty
+from tacfind.envs.palmar import Palmar, Stable
+from tacfind.envs.posture import Posture
 from tacfind.envs.press import Press
 from tacfind.envs.target_gate import TargetGate
 
@@ -81,6 +85,10 @@ class CollectTask:
         gr = getattr(c, "grip", None)
         self.grip = Grip(env, gr) if gr is not None and gr.enabled else None  # firm grip (grip.py); needs the clamp
         assert not self.grip or self.clamp, "collect.grip needs collect.clamp"
+        self.stable = Stable(env, cl) if self.clamp and getattr(cl, "level", "strict") == "stable" else None
+        po = getattr(c, "posture", None)
+        self.posture = Posture(env, po) if po is not None and hasattr(env, "mjm") else None
+        self.palmar = Palmar(env) if self.stable or self.posture else None  # palmar force on every object
         self.thumb = getattr(c, "thumb", None)  # thumb ladder and posture regulariser (all weights 0: off)
         gc = getattr(c, "grab_contact", None)  # grab primitive: closing on something rather than on air
         self.grab_contact = gc if gc is not None and gc.w else None
@@ -118,6 +126,8 @@ class CollectTask:
         self.novelty.reset(mask)
         if self.grip:
             self.grip.reset(mask)
+        if self.stable:
+            self.stable.reset(mask)
         if self.press:
             self.press.reset(mask)
         if self.gate:
@@ -153,7 +163,10 @@ class CollectTask:
             up = (self.grab.count["carried"] >= c.carried_steps) & (h > c.carried_clearance) & env.slot_valid
         elig = self.gate.is_target() if self.gate else env.slot_valid  # (N, K) objects whose grab-type shaping pays
         cl = self.clamp
-        strict, clamp = self._clamps(r, touch, h)  # (N, K) each; `clamp` is the configured level
+        palmar = self.palmar() if self.palmar else None
+        if self.stable:
+            self.stable.update(palmar)
+        strict, clamp = self._clamps(r, touch, up)  # (N, K) each; `clamp` is the configured level
         q = torch.where(clamp, 1.0, cl.q_low) if cl else torch.ones_like(h)  # lift quality of each object
         firm = self.grip.update(r["slot_force"]) if self.grip else None
         if self.grip:  # a barely clamped grasp keeps `floor` of the lift reward, a firm one earns all of it
@@ -200,6 +213,11 @@ class CollectTask:
         if getattr(c, "w_overforce", 0.0):
             excess = (raw - c.pad_force_limit).clamp(min=0).sum(1) + (link - c.link_force_limit).clamp(min=0)
             terms["r/overforce"] = c.w_overforce * excess
+        if self.posture:
+            penalty, odd = self.posture(palmar)
+            metrics |= odd
+            if self.posture.cfg.w:
+                terms["r/posture"] = penalty
         done = success | info["timeout"]
         terminal = (raw > c.pad_force_max).any(1) if getattr(c, "pad_force_max", None) else torch.zeros_like(done)
         wedge_end = self._wedge(up, clamp)
@@ -307,17 +325,19 @@ class CollectTask:
                 "c/hold_done": done_k.any(1).float(), "c/hold_drop": broken.sum(1).float(),
                 "c/hold_lost": (broken & ~up).sum(1).float()}  # the object left the hand, not only the clamp rule
 
-    def _clamps(self, r: dict, touch: torch.Tensor, h: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    def _clamps(self, r: dict, touch: torch.Tensor, up: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         """Strict pad clamp (tactile pads, `clamp.angle`, thumb) and the clamp of the configured `clamp.level`
-        (strict | relaxed: distal segments, `clamp.relaxed_angle`), both (N, K) bool on valid slots."""
+        (strict | relaxed: distal segments, `clamp.relaxed_angle` | grab: held tight | stable: `palmar.py` for the
+        carried objects `up`, held tight for the others), both (N, K) bool on valid slots."""
         cl, env = self.clamp, self.env
-        normal = r.get("normal_base", torch.zeros(*touch.shape[:2], 3, device=h.device))
+        normal = r.get("normal_base", torch.zeros(*touch.shape[:2], 3, device=up.device))
         strict = pad_clamp(touch, normal, cl.angle if cl else 120.0, cl.thumb if cl else True) & env.slot_valid
         level = getattr(cl, "level", "strict") if cl else "strict"
-        if level == "grab":  # whole-hand grab: two of thumb / fingers / palm squeeze from opposing sides
+        if level in ("grab", "stable"):  # whole-hand grab: two of thumb / fingers / palm squeeze from opposing sides
             touch_g, normal_g = part_contacts(env.sim.contacts(), env.group_of_geom, 3, env.tactile.obj_of_geom,
                                               env.obj_slot, env.k)
-            return strict, held_tight(touch_g, normal_g, cl.grab_angle) & env.slot_valid
+            tight = held_tight(touch_g, normal_g, cl.grab_angle if level == "grab" else cl.relaxed_angle)
+            return strict, (torch.where(up, self.stable.ok(), tight) if self.stable else tight) & env.slot_valid
         if level != "relaxed":
             return strict, strict
         t = env.tactile

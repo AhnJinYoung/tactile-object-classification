@@ -67,6 +67,7 @@ class HeldoutProbe:
         Returns:
             `heldout/...` scalars (device tensors) and `heldout_obj/<name>` shares of touched windows.
         """
+        self.state["env"].free_share = tr.env.free_share  # the same hand freedom as in training (soft coupling)
         if not tr.perceives(stage):
             return self.task_rates(tr, stage, it)
         score = Stage("heldout", stage.actor, 0, [], {"contrastive": 1.0, "confidence": 1.0}, 0.0, 1, stage.batch_size)
