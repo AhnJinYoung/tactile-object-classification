@@ -278,8 +278,10 @@ collect:                       # task collect: per-step weights, sense < lift < 
     angle: 120.0               # deg: least angle between the two pads' outward object normals
     relaxed_angle: 100.0       # deg: the same for the relaxed level
     grab_angle: 100.0          # deg: level grab - two of thumb / fingers / palm pushing this far apart (held tight)
-    palmar_share: 0.6          # level stable: least share of the hand's force on the object from palmar surfaces
-    slip_max: 0.05             # m/s, level stable: largest smoothed slip of the object relative to the palm
+    palmar_share: 0.5          # level stable: least share of the hand's force on the object from palmar surfaces. With
+                               # these two values it accepts 0.94 / 0.97 of v29's / v12's carried steps (relaxed: 0.95 /
+                               # 0.97) and 0.12 of v6's finger-side wedges (diagnostics/grip_check.py)
+    slip_max: 0.08             # m/s, level stable: largest smoothed slip of the object relative to the palm
     smooth: 0.3                # level stable: weight of the new step in the exponential means of force and slip
     thumb: true                # one of the two pads is the thumb's (adjacent fingers' pads face the same way)
     q_low: 0.15                # lift reward factor of a carried object that is not pad-clamped (1.0 when clamped)
@@ -308,7 +310,7 @@ collect:                       # task collect: per-step weights, sense < lift < 
     max_gap: 0.8               # rad: difference in MCP + PIP flexion between neighbouring fingers without penalty
     min_mcp: -0.05             # rad: a finger's MCP flexion below this is bent backwards
     force: 10.0                # N of non-palmar force on objects that count as a full violation
-    odd_force: 2.0             # N of it above which a step is counted in rollout/pose_odd_frac
+    odd_force: 5.0             # N of it above which a step is counted in rollout/pose_odd_frac
   thumb:                       # lead the thumb into opposition (collect.py `_ladder`; all 0: off)
     w_touch: 0.0               # per step while the thumb pad touches an object not carried (lowest rung) ...
     touch_budget: 1.0          # ... at most this many s per episode

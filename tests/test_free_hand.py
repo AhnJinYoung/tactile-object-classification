@@ -303,3 +303,21 @@ def test_presets():
             x.pop(k)
         x["policy"].pop("reset_log_std")
     assert a == b
+
+
+def test_preset_trains_and_opens_the_hand(tmp_path):
+    """v36b end to end on two CPU worlds: pregrasp bank with loose states, rollouts, updates, the freedom schedule."""
+    from test_train import make_cfg
+
+    from tacfind.train.logger import RunLogger
+    from tacfind.train.trainer import Trainer
+    cfg = make_cfg(tmp_path, "+experiment=blind_free_grip_ycb_scratch", "max_iters=null", "heldout_probe.every=0",
+                   "train.stages.collector.iters=2", "env.hand.free.anneal=1.0", "env.start.pregrasp.steps=60")
+    logger = RunLogger(cfg)
+    tr = Trainer(cfg, logger)
+    tr.run()
+    assert tr.env.soft_hand and tr.env.free_share == pytest.approx(0.1 + 0.9 * 0.5)  # the second of two iterations
+    rec = logger.records[-1]
+    assert {"rollout/pose_odd_frac", "rollout/nonpalmar_frac", "reward/posture", "reward/grip"} <= set(rec)
+    assert np.isfinite(rec["loss/policy"])
+    tr.close()
