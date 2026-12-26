@@ -193,6 +193,8 @@ def rates(s: dict) -> dict:
         out["rollout/success_loose"] = s["c/succ_loose"] / s["c/ep_loose"]
     if "c/wedge_end" in s:
         out["rollout/wedge_end_rate"] = s["c/wedge_end"] / n  # episodes ended by a carry without a clamp
+    if "c/left_end" in s:
+        out["rollout/left_end_rate"] = s["c/left_end"] / n  # ended: empty hand away from the search space
     if "c/timeout_end" in s:  # target gate (envs/target_gate.py): outcomes, picks, and the confidence the actor saw
         picks = s["success"] + s["wrong"]
         out |= {"rollout/timeout_rate": s["c/timeout_end"] / n, "rollout/pick_precision": s["success"] / picks,

@@ -3,8 +3,9 @@
 # (10 numbers z, built from DexYCB; control/latent_hand.py) plus small joint corrections, in place of v36's limited
 # freedom around one jaw. Against v36c (blind_free_grip_ycb_solid):
 #   actions     6 arm + 10 hand code + 22 corrections
-#   search      0.03 per new table cell swept below 2 cm while nothing is carried; finishing early pays up to 30
-#               leaving the space over the table costs, growing with the distance
+#   search      0.1 per new table cell swept below 2 cm while nothing is carried, 5 for the first touch of an object;
+#               an empty hand pays for leaving the space over the table, the episode ends 0.4 m from it; finishing
+#               early pays up to 30
 #   smoothness  action changes and idle finger motion cost, phased in with the search success (skill)
 #   shake       pulses grow with the same skill from 0.5-1.5 to 1.0-2.5 x the object's weight
 #   starts      near-object starts 50 % -> 5 % over the first quarter of the run
@@ -23,9 +24,13 @@ env:
                tip_normal, prev_action, hand_code, low_point]
   start: {pregrasp: {p_start: 0.5, p_end: 0.05, anneal: 0.25}}
   collect:
-    w_new_cell: 0.03
+    # search: in two short tries (w_away 0 and -0.05) the hand rose from the table without having touched anything: the
+    # lift learned from near starts, whose reward is far larger than all search terms were
+    w_away: -0.3
+    away_end: 0.4
+    w_first_touch: 5.0
+    w_new_cell: 0.1
     new_cell_free: true
-    w_away: -0.05   # without it the hand learned to leave the table (first try: 0.6 m from the objects at 32 M steps)
     tempo: {w_fast: 30.0, w_jerk: 0.3, w_motion: 0.1}
     skill: {enabled: true, goal: 0.6}   # v36b reached 0.47 search success at 600 M steps: 0.7 might never be met
     shake: {hard_scale: [1.0, 2.5]}

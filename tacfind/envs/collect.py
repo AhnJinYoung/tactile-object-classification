@@ -29,9 +29,10 @@ above are then unchanged):
                   the episode and w_new_object per object touched for the first time (`novelty.py`)
     new_cell      w_new_cell per table cell a fingertip visits for the first time in the episode; `new_cell_free`: not
                   while an object is carried
-    away          w_away (<= 0) x min(d / 0.25 m, 2), d = distance of the tcp from the search space (`Novelty.away`: over
-                  the zone, up to `away_height` above the table), while no pad feels an object and nothing is carried;
-                  logs "m/away_dist". Far from the table every other term is 0, so nothing else leads the hand back
+    away          w_away (<= 0) x d / 0.25 m, d = distance of the tcp from the search space (`Novelty.away`: over the
+                  zone, up to `away_height` above the table), while no pad feels an object and nothing is carried;
+                  beyond `away_end` m the world resets (a truncation, as below). Far from the table every other term is
+                  0, and the lift learned from near-object starts carries the empty hand up; logs "m/away_dist"
     tempo         (`tempo.py`) a bonus for finishing early and, scaled with the training's `skill`, a smoothness term
     overforce     w_overforce (<= 0) x the force above `pad_force_limit` on each pad plus the hand-link (non-pad)
                   object contact force above `link_force_limit`, N; `pad_force_max`: a pad above it ends the episode
@@ -204,11 +205,11 @@ class CollectTask:
             if getattr(c, "new_cell_free", False):
                 terms["r/new_cell"] = terms["r/new_cell"] * ~up.any(1)
         terms |= self._ladder(touch, up, clamp, elig) | self._search(r, sense)
-        reach = {}
+        reach, left = {}, torch.zeros_like(sense)
         if getattr(c, "w_away", 0.0):
-            d = self.novelty.away(c.away_height)
-            terms["r/away"] = c.w_away * (d / 0.25).clamp(max=2.0) * (~sense & ~up.any(1))
-            reach = {"m/away_dist": d}
+            d, empty = self.novelty.away(c.away_height), ~sense & ~up.any(1)
+            terms["r/away"] = c.w_away * d / 0.25 * empty
+            reach, left = {"m/away_dist": d}, empty & (d > (c.away_end or torch.inf))
         if self.grab_contact:  # grip > min_grip with >= 2 digits on one object, at most `budget` s per episode
             gc, env = self.grab_contact, self.env
             dig, _ = part_contacts(env.sim.contacts(), env.digit_of_geom, 5, env.tactile.obj_of_geom, env.obj_slot,
@@ -236,7 +237,7 @@ class CollectTask:
             metrics |= odd
             if self.posture.cfg.w:
                 terms["r/posture"] = penalty
-        done = success | info["timeout"]
+        done = success | info["timeout"] | left
         terminal = (raw > c.pad_force_max).any(1) if getattr(c, "pad_force_max", None) else torch.zeros_like(done)
         wedge_end = self._wedge(up, clamp)
         terminal = terminal | wedge_end | wrong  # a failure: no bootstrap
@@ -254,7 +255,8 @@ class CollectTask:
         episode = {"ep/coverage_frac": nov["coverage"] * done, "ep/objects_touched": nov["objects"].float() * done}
         if self.carry_cap:
             episode["ep/carry_budget_used"] = self.paid["carry"].float() / self.carry_cap * done
-        counts_extra = {"c/wedge_end": wedge_end.float(), "c/lift_clamped_strict": (up & strict).any(1).float()}
+        counts_extra = {"c/wedge_end": wedge_end.float(), "c/left_end": left.float(),
+                        "c/lift_clamped_strict": (up & strict).any(1).float()}
         if getattr(env, "grab", None) is not None:  # grab primitive: grip, squeeze force of the touching digits
             f = env.grab_force
             on = f > env.grab.touch
