@@ -28,18 +28,20 @@ _Updated after every change or finished experiment. Last update: 2026-12-26._
   |---|---|---|
   | Success | 90 % | 90 % |
   | Grip quality g / firm grip (share of the carrying time) | 0.55 / 50 % | 0.44 / 31 % |
-  | Object turns or shifts in the hand within 1 s | 29 % | 45 % |
+  | Object turns or shifts in the hand within 1 s | 28 % | 45 % |
   | Largest pad force, median (v36b's limit 18 N, v29's 16 N) | 21 N | 18 N |
   | Steps with an odd hand pose | 44 % | 28 % |
   | Search scenes, successful episodes | 54 of 64 | 58 of 64 |
+  | 30 objects x 10, near starts / search starts (no action noise) | 247 / 168 of 300 | 268 / 198 of 300 |
 
+  - v36b holds more firmly but lifts fewer objects: pitcher 0 against 10 of 10 and wrench 1 against 9 (near starts).
   - v35 collapsed: its policy updates became unstable at about 949 M and success fell to 0 from about 960 M. Its final
     checkpoint is unusable; the best saved copy is from about 640 M.
 
 ### Ongoing
 
 - **What:** v36a (`blind_free_grip_ycb`): v36b's settings from v29's weights, on the RTX PRO 5000 since 26 December 17:14,
-  up to 1 B env steps. Its A100 job had ended without training. Tests on single objects and the video of v36b.
+  up to 1 B env steps. Its A100 job had ended without training.
 - **Why:** the pair shows which start levels off higher. Against v29:
 
   | | v29 | v36a / v36b |

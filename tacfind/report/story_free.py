@@ -21,7 +21,9 @@ from tacfind.report.story_ycb import N_MEAN, collector_figure, mean_before  # no
 from tacfind.report.version_figs import save  # noqa: E402
 
 # Moments of the v36b video: (s, label). It opens with the uncut search scenes, 20 s each.
-FRAMES = tuple((20 * i + 10, f"search scene {i + 1},\n10 s") for i in range(7))
+FRAMES = ((12, "search scene 1:\ncarries the clamp"), (44, "search scene 3:\ncarries the golf ball"),
+          (76, "search scene 4:\ncarries a toy part"), (163.5, "failed search:\npushes, no lift"),
+          (240.4, "spray bottle,\nlifted"), (247.5, "skillet lid,\nlifted"), (268.4, "power drill,\nlifted"))
 V35_STEP = 944e6  # env steps at which v35 is compared: before its success fell to 0
 MEASURES = (("rollout/success_search", "success from search starts", 100, "% of episodes"),
             ("rollout/success_pregrasp", "success starting near an object", 100, "% of episodes"),
