@@ -37,14 +37,23 @@ _Updated after every change or finished experiment. Last update: 2026-12-26._
   - v36b holds more firmly but lifts fewer objects: pitcher 0 against 10 of 10 and wrench 1 against 9 (near starts).
   - v35 collapsed: its policy updates became unstable at about 949 M and success fell to 0 from about 960 M. Its final
     checkpoint is unusable; the best saved copy is from about 640 M.
+  - **Fault found on 26 December:** contacts between the fingers have been off since the first environment. The one-jaw rule
+    hid it from v10 on; v36 freed the fingers. Measured on 192 search episodes per cell (CPU, no action noise):
+
+    | | v29 | v36b | v36a at 176 M |
+    |---|---|---|---|
+    | Steps with fingers more than 5 mm inside each other | 2 % | 53 % | 39 % |
+    | Success, finger contacts off / on (same weights) | 96 % / 95 % | 89 % / 78 % | 63 % / 64 % |
 
 ### Ongoing
 
-- **What:** v36a (`blind_free_grip_ycb`): v36b's settings from v29's weights, on the RTX PRO 5000 since 26 December 17:14,
-  up to 1 B env steps. Its A100 job had ended without training.
-- **Why:** the pair shows which start levels off higher. Against v29:
+- **What:** v36c (`blind_free_grip_ycb_solid`): v36b again, from random weights in one stage, with solid fingers
+  (`hand.self_contact`) and a guard on policy updates (`ppo.max_kl`), on the RTX PRO 5000 since 26 December 22:33, 1 B env
+  steps. v36a is paused at 193 M.
+- **Why:** v36b learned with fingers that pass through each other. Checked on the GPU engine with random finger commands:
+  overlaps above 2 mm in 0.1 % of the samples (76 % without contacts), no contact overflow, about 10 % slower. Against v29:
 
-  | | v29 | v36a / v36b |
+  | | v29 | v36c |
   |---|---|---|
   | Fingers | one jaw, no spread | up to 0.6 rad around the jaw, 0.2 rad spread; opens from 10 % to 100 % over 40 % of the run |
   | A grip counts | thumb against a finger | at least half of the hand's force from palm-side surfaces, slip below 8 cm/s |
@@ -54,8 +63,8 @@ _Updated after every change or finished experiment. Last update: 2026-12-26._
   | Scenes | uniform | 30 % with 1-2 objects; rarely lifted objects up to 4 x as often |
   | Force limits | 80 % (16 N per pad) | 90 % (18 N per pad) |
 
-- **Prediction (not a result):** v36a ends at about 20:00 on 27 December. It may lose success while its hand opens (the first
-  40 % of the run), as v29 never trained the fingers separately.
+- **Prediction (not a result):** ends in the night of 27 to 28 December (about 28 h). Its success may stay below v36b's early on,
+  as fingers can no longer cross.
 
 ### Future works
 
@@ -63,7 +72,7 @@ In this order, at most 2 A100s at a time. All use the small networks; whether th
 
 | Step | What | Waits for |
 |---|---|---|
-| 1. v24d -> v25 -> v26 | Blind pinch from scratch on GSO (actor with the observation, noise capped), perception, find | v36a, v36b |
+| 1. v24d -> v25 -> v26 | Blind pinch from scratch on GSO (actor with the observation, noise capped), perception, find | v36c |
 | 2. v27, v28 | Softness per point (`exp/softness-points`): `+experiment=perception_soft_gso`, then `find_soft_gso` | v26 |
 | 3. v21-v23 | `+experiment=find_physics` / `find_dwell` / `find_dwell_physics`; evaluate as v15 and re-run the stress test | v28 |
 
