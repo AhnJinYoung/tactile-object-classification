@@ -7,6 +7,7 @@ from pathlib import Path
 
 import yaml
 
+from tacfind.report import story_search
 from tacfind.report.find_tables import compare_section
 from tacfind.report.story import story_data
 from tacfind.report.story_fail import config_diff, failure_table
@@ -116,3 +117,24 @@ g while carried: mean 0.430, >= 0.6: 0.296"""
                               "pad_max": 18.275, "odd": 0.12, "nonpalmar": 0.034}
     old = grip_log(text.replace("steps with an odd posture", "-"))  # logs older than the posture line
     assert old["odd"] != old["odd"] and old["success"] == 0.916
+
+
+def test_v37_tables_find_every_milestone(tmp_path: Path) -> None:
+    for m, wins in ((201, 6), (101, 2)):
+        for start in ("near", "search"):
+            for part in (1, 2):
+                folder = tmp_path / f"tests_{m}M" / f"{start}_{part}"
+                folder.mkdir(parents=True)
+                (folder / "results_train.json").write_text(json.dumps(
+                    {"objects": [{"object": f"o{part}", "successes": wins, "attempts": 10}]}))
+            folder = tmp_path / f"tests_{m}M" / f"fail_{start}"
+            folder.mkdir()
+            (folder / "clutter_failures_train.json").write_text(json.dumps(
+                [{"episodes": 64, "failures": 60, "types": {"never touched": 60}}, {"clip": "x"}]))
+    tests = story_search.milestone_tests(tmp_path)
+    assert story_search.checkpoint_table(tests)["rows"] == [["101 M", "4 of 20", "4 of 20"],
+                                                            ["201 M", "12 of 20", "12 of 20"]]
+    rows = story_search.scene_table(tests)["rows"]
+    assert [r[0] for r in rows] == [f"{m} M, {s}" for s in ("search start", "start near an object") for m in (101, 201)]
+    table = story_search.result_table([{"step": 1e6, "rollout/left_end_rate": 0.06}], [{"step": 1e6}], ("a", "b"), 1e6)
+    assert [r[-1] for r in table["rows"]] == ["6.0 %", "not logged"]
