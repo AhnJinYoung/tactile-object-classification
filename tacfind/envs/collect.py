@@ -27,7 +27,9 @@ above are then unchanged):
                   logs "m/reach_dist" (that d, capped at 1 m)
     sense_mode    "novel": no per-step sense; instead w_new_point per object surface point felt for the first time in
                   the episode and w_new_object per object touched for the first time (`novelty.py`)
-    new_cell      w_new_cell per table cell a fingertip visits for the first time in the episode
+    new_cell      w_new_cell per table cell a fingertip visits for the first time in the episode; `new_cell_free`: not
+                  while an object is carried
+    tempo         (`tempo.py`) a bonus for finishing early and, scaled with the training's `skill`, a smoothness term
     overforce     w_overforce (<= 0) x the force above `pad_force_limit` on each pad plus the hand-link (non-pad)
                   object contact force above `link_force_limit`, N; `pad_force_max`: a pad above it ends the episode
     grip          (`grip.py`) the lift reward of a clamped object also scales with how firm the grip is, and a
@@ -53,6 +55,7 @@ from tacfind.envs.palmar import Palmar, Stable
 from tacfind.envs.posture import Posture
 from tacfind.envs.press import Press
 from tacfind.envs.target_gate import TargetGate
+from tacfind.envs.tempo import Tempo
 
 TERMS = ("sense", "grab", "lift", "action_rate")
 
@@ -89,6 +92,9 @@ class CollectTask:
         po = getattr(c, "posture", None)
         self.posture = Posture(env, po) if po is not None and hasattr(env, "mjm") else None
         self.palmar = Palmar(env) if self.stable or self.posture else None  # palmar force on every object
+        tm = getattr(c, "tempo", None)
+        self.tempo = Tempo(env, tm) if tm is not None and (tm.w_fast or tm.w_jerk or tm.w_motion) else None
+        self.skill = 0.0  # [0, 1], set per iteration by a training run (tempo.py)
         self.thumb = getattr(c, "thumb", None)  # thumb ladder and posture regulariser (all weights 0: off)
         gc = getattr(c, "grab_contact", None)  # grab primitive: closing on something rather than on air
         self.grab_contact = gc if gc is not None and gc.w else None
@@ -145,7 +151,7 @@ class CollectTask:
 
         Args:
             r: tactile reading (`Tactile.read`). info: `BinEnv._labels` output (uses "height", "timeout").
-            action, prev_action: (N, 28) this and the previous action.
+            action, prev_action: (N, A) this and the previous action.
         Returns:
             reward (N,), done (N,) bool, and the logged fields: "r/<term>" (N,) per reward term, "sense" / "grab"
             (N,) bool, "success" (N,) bool, "wrong_pick" (N,) bool (target gate only), "lifted" (N,) long library
@@ -192,6 +198,8 @@ class CollectTask:
             terms["r/new_object"] = c.w_new_object * nov["new_objects"].float()
         if getattr(c, "w_new_cell", 0.0):
             terms["r/new_cell"] = c.w_new_cell * nov["new_cells"].float()
+            if getattr(c, "new_cell_free", False):
+                terms["r/new_cell"] = terms["r/new_cell"] * ~up.any(1)
         terms |= self._ladder(touch, up, clamp, elig) | self._search(r, sense)
         if self.grab_contact:  # grip > min_grip with >= 2 digits on one object, at most `budget` s per episode
             gc, env = self.grab_contact, self.env
@@ -213,6 +221,9 @@ class CollectTask:
         if getattr(c, "w_overforce", 0.0):
             excess = (raw - c.pad_force_limit).clamp(min=0).sum(1) + (link - c.link_force_limit).clamp(min=0)
             terms["r/overforce"] = c.w_overforce * excess
+        if self.tempo:
+            more, speed = self.tempo(success, ~sense & ~up.any(1), action, prev_action, self.skill)
+            terms, metrics = terms | more, metrics | speed
         if self.posture:
             penalty, odd = self.posture(palmar)
             metrics |= odd

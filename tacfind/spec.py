@@ -12,7 +12,8 @@ class EnvSpec:
 
     Attributes:
         obs_dim: size D_o of the per-step observation o_t (proprioception + tactile, normalised).
-        act_dim: action size (28 = 6 arm + 22 hand joint-target increments).
+        act_dim: action size (28 = 6 arm + 22 hand joint-target increments; `env.hand.mode: code`: 38 = 6 arm + 10 hand
+            code + 22 joint corrections, control/latent_hand.py).
         priv_dim: size of the privileged simulator state that only the critic sees (0 = none).
         actor_priv_dim: size of the privileged object input the actor also sees (teacher policy, `env.actor_priv`;
             0 = none).

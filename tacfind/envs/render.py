@@ -56,10 +56,11 @@ class WorldRenderer:
 
     def __call__(self, i: int, st: dict | None = None) -> np.ndarray:
         """RGB frame (H, W x n_views, 3) uint8 of world i, each view labelled in its top-right corner: its current
-        state, or a stored display state `st` (numpy "qpos", "tcp", "pts", "pts_valid" as in `BinEnv.world_state`)."""
+        state, or a stored display state `st` (numpy "qpos", "tcp", "pts", "pts_valid" as in `BinEnv.world_state`;
+        "table_dz" its table height, m)."""
         m, d = self.model, self.data
         st = self.env.world_state(i) if st is None else st
-        self.env.paint(m, i)
+        self.env.paint(m, i, st.get("table_dz"))
         d.qpos[:] = st["qpos"]
         mujoco.mj_forward(m, d)
         tiles = []

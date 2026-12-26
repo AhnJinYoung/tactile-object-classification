@@ -141,7 +141,7 @@ class ClipWriter:
                                                                       "-movflags", "+faststart"]) as out:
             for k, f in enumerate(fs):
                 st = {key: f[key][w].numpy() for key in ("qpos", "tcp", "pts", "pts_valid", "active_body",
-                                                         "target_slot", "target_lib", "target_present")}
+                                                         "target_slot", "target_lib", "target_present", "table_dz")}
                 img = self.ren(w, st)
                 tiles = [img[:, i * VIEW_SIZE[0]:(i + 1) * VIEW_SIZE[0]].copy() for i in range(len(VIEWS))]
                 if inset is not None:

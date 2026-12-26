@@ -109,7 +109,7 @@ class Tactile:
             pad centre N m; "point_tip" / "point_base" (N, 5, 3) force-weighted contact point m (tip frame relative to
             the pad centre); "normal_tip" / "normal_base" (N, 5, 3) outward unit normal of the touched object; "force"
             (N, 5) N (clipped at `force_clip`; "force_raw" unclipped); "valid" (N, 5) bool (force >= threshold);
-            "slot" (N, 5) long (-1 if invalid); "slot_force"
+            "slot" (N, 5) long (-1 if invalid or only on the table); "slot_force"
             (N, 5, K) N; "slot_point" (N, 5, K, 3) force-weighted contact point per object, base frame m.
             Invalid pads read zero.
         """
@@ -157,7 +157,7 @@ class Tactile:
             "force": mag,
             "force_raw": raw,
             "valid": valid,
-            "slot": torch.where(valid, slot_force.argmax(-1), -1),
+            "slot": torch.where(slot_force.amax(-1) > 0, slot_force.argmax(-1), -1),  # -1 on the table alone
             "slot_force": slot_force,
             "slot_point": acc_slot[..., 1:4] / acc_slot[..., :1].clamp(min=1e-9),
         }

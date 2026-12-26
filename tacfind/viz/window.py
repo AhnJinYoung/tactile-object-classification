@@ -70,11 +70,13 @@ class WindowViewer:
                 cmd.paused = not cmd.paused
         now = (cmd.world, id(self.env.reading))  # `env.reading` is replaced on every step and reset
         if now != self._shown:
+            moved = self.model.body("base").pos[2]
             with self.handle.lock():
                 if cmd.world != world:  # every world has its own objects in the slot bodies
                     self.env.paint(self.model, cmd.world)
                 self._copy()
-            self.handle.sync(state_only=cmd.world == world)
+            same = cmd.world == world and self.model.body("base").pos[2] == moved  # else the model changed too
+            self.handle.sync(state_only=same)
             self._shown = now
         if (text := self._text()) != self._shown_text:  # once a second: `set_texts` waits for a rendered frame
             self.handle.set_texts(text)
@@ -86,6 +88,7 @@ class WindowViewer:
         d.qpos[:], d.qvel[:] = env.sim.qpos[w].cpu().numpy(), env.sim.qvel[w].cpu().numpy()
         d.ctrl[:] = env.q_target[w].cpu().numpy()
         d.time = float(env.t[w]) * env.cfg.timestep * env.cfg.substeps
+        env.place_robot(self.model, w)
         mujoco.mj_forward(self.model, d)
 
     def _text(self) -> tuple:

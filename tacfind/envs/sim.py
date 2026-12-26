@@ -17,10 +17,10 @@ BAD_OVERFLOW = 1 | 2 | 4 | 8 | 16
 READ_FIELDS = ("qpos", "qvel", "xpos", "xmat", "geom_xpos", "site_xpos", "site_xmat", "subtree_com", "sensordata",
                "actuator_force")
 # model fields that can differ per world (domain randomisation); MuJoCo Warp batches them with put_model(batch_sizes)
-WORLD_FIELDS = ("body_mass", "body_subtreemass", "body_inertia", "body_ipos", "body_iquat", "body_invweight0",
+WORLD_FIELDS = ("body_pos", "body_mass", "body_subtreemass", "body_inertia", "body_ipos", "body_iquat", "body_invweight0",
                 "geom_friction", "geom_dataid", "geom_pos", "geom_quat", "geom_size", "geom_aabb", "geom_rbound",
                 "geom_solref", "geom_solimp", "dof_invweight0")  # randomisation and each world's objects
-# (object_sets.py; solref / solimp: GSO pieces with `objects.softness` on)
+# (object_sets.py; body_pos: the robot base, table_height.py; solref / solimp: GSO pieces with `objects.softness` on)
 
 
 class CpuSim:

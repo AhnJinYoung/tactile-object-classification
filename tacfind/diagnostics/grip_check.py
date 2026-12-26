@@ -27,6 +27,7 @@ from tacfind.envs.bin_env import REPO, plain
 from tacfind.envs.clamp import relaxed_clamp, tip_contacts
 from tacfind.envs.grip import Grip
 from tacfind.envs.palmar import Palmar, Stable
+from tacfind.control.latent_hand import use_run_code
 from tacfind.proc import set_title
 
 HORIZON = 20  # control steps = 1 s
@@ -92,6 +93,7 @@ def rollout(job: tuple) -> None:
     torch.set_num_threads(2)
     cfg = OmegaConf.load(Path(run) / "config.yaml")
     cfg.env = OmegaConf.merge(OmegaConf.load(REPO / "configs" / "env" / "bin.yaml"), cfg.env)  # keys newer than the run
+    use_run_code(cfg, Path(run))
     cfg.merge_with(OmegaConf.from_dotlist([
         "env.sim=cpu", "device=cpu", "gpus=null", "env.bank_size=32", f"n_envs={worlds}", f"seed={seed}",
         "env.n_threads=2", f"env.objects.n_sets={min(worlds, 5)}", "env.start.pregrasp.enabled=false",

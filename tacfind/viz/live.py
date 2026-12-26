@@ -211,7 +211,7 @@ class LiveViewer:
         """Before `env.step`: drive the shown world as the user chose, through `env.override`.
 
         Args:
-            actions: batched actions (N, 28) by driver name, for a selected driver other than the default.
+            actions: batched actions (N, 28) or (N, act_dim) by driver name, for a selected driver other than the default.
 
         Manual mapping: the Controls sliders set absolute joint targets q_des (28, rad, actuator order); each control
         step sends action = clip((q_des - q_target) / step_size, -1, 1), i.e. the target moves toward the slider at
@@ -275,6 +275,7 @@ class LiveViewer:
         d.ctrl[:] = (self.q_manual if self.driver == "manual" and self.q_manual is not None
                      else env.q_target[w]).cpu().numpy()  # slider positions: what drives the world
         d.time = float(s["t"]) * env.cfg.timestep * env.cfg.substeps
+        env.place_robot(self.model, w)
         mujoco.mj_forward(self.model, d)
         c = {k: v.cpu().numpy() for k, v in env.sim.contacts().items()}
         sel = c["valid"] & (c["world"] == w)
