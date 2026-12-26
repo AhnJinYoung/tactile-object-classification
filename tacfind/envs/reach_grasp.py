@@ -16,9 +16,9 @@ import torch
 from tacfind.envs.explorer import CLOSE, DESCEND, HOLD, MOVE, OPEN, PULL, RISE
 from tacfind.robots.poses import hand_hull, hand_rotation
 
-CANDIDATES = 16
+CANDIDATES = 32
 SECONDS = {MOVE: 1.6, DESCEND: 0.8, CLOSE: 0.7, HOLD: 0.3, PULL: 1.8, OPEN: 0.4, RISE: 0.5}  # phase limits
-APERTURES = 5  # opening levels of the pre posture between `close` and `open`
+APERTURES = 9  # opening levels of the hand from `close` to `open`
 BACK, LIFT = 0.09, 0.16  # m: the pre pose lies this far back along the palm normal; height of the lift
 SLAB = (0.02, 0.025)  # m: half sizes, across the fingers and in depth, of the object part that has to fit
 PALM_GAP, TABLE_GAP = 0.005, 0.004  # m kept free between palm and object, hand and table
@@ -36,7 +36,7 @@ def support_points(v: torch.Tensor, n: int = 400) -> torch.Tensor:
 class ReachGrasp:
     """Args: env: the `BinEnv` (with `arm_starts`). seed: of all draws. grasps: {name: node}: share, open / close hand
     postures (rad), heading / pitch / roll ranges (deg, `hand_rotation`), centre (grasp centre, palm frame, m), width (widest
-    object part, m), squeeze (hand target ahead of the joints while holding, rad), need (used by the bank).
+    object part, m), tall (only for objects at least this high, m), squeeze (hand target ahead of the joints while holding, rad), need (used by the bank).
 
     Attributes read by the bank: phase, timer, aim, kind (N,) long; pull (N,) bool.
     """
@@ -46,10 +46,10 @@ class ReachGrasp:
         self.poses, self.gen = env.arm_starts.poses, torch.Generator(dev).manual_seed(seed)
         t = lambda v: torch.tensor(np.asarray(v, float), dtype=torch.float32, device=dev)  # noqa: E731
         g = list(grasps.values())
-        self.share, self.close, self.width, self.squeeze = (t([getattr(x, k) for x in g]) for k in (
-            "share", "close", "width", "squeeze"))
+        self.share, self.close, self.width, self.squeeze, self.tall = (t([getattr(x, k) for x in g]) for k in (
+            "share", "close", "width", "squeeze", "tall"))
         self.angles = t([[x.heading, x.pitch, x.roll] for x in g]) * math.pi / 180  # (G, 3, 2)
-        level = torch.linspace(0.2, 1.0, APERTURES, device=dev)[:, None]
+        level = torch.linspace(0.0, 1.0, APERTURES, device=dev)[:, None]
         self.pre = torch.stack([t(x.close) + level * (t(x.open) - t(x.close)) for x in g])  # (G, A, n_hand)
         hulls = [[support_points(hand_hull(env, [p.tolist()])) for p in row] for row in self.pre]
         size = max(len(h) for row in hulls for h in row)
@@ -61,7 +61,7 @@ class ReachGrasp:
         z = lambda *s, dt=torch.float32: torch.zeros(self.n, *s, dtype=dt, device=dev)  # noqa: E731
         self.phase, self.timer, self.aim, self.kind = (z(dt=torch.long) for _ in range(4))
         self.pull = z(dt=torch.bool)  # the current plan is reachable
-        self.q = z(3, env.n_arm)  # arm angles: pre pose, grasp, lifted
+        self.q = z(4, env.n_arm)  # arm angles: pre pose, over the object, grasp, lifted
         self.open_hand, self.from_q = z(env.n_hand), z(env.n_arm)
 
     def _frame(self, centre: torch.Tensor) -> None:
@@ -99,41 +99,50 @@ class ReachGrasp:
         env, r, c = self.env, len(rows), CANDIDATES
         score = self._rand(r, env.k) + 2.0 * env.slot_valid[rows]
         aim = env.active[rows].gather(1, score.argmax(1, True))[:, 0]
-        kind = torch.searchsorted(self.share.cumsum(0) / self.share.sum(), self._rand(r)).clamp(max=len(self.share) - 1)
-        lo, hi = self.angles[kind].unbind(-1)  # (R, 3)
-        a = (lo[:, None] + (hi - lo)[:, None] * self._rand(r, c, 3)).flatten(0, 1)
-        rot = hand_rotation(*a.unbind(1)).view(r, c, 3, 3)
         body = env.obj_body[aim]
         pos, mat = env.to_base(env.sim.xpos)[rows, body], env.sim.xmat[rows, body]
         lib = env.lib_ids[env.world_objs[rows, aim]]
         cloud = torch.einsum("rij,rpj->rpi", mat, env.clouds[lib, :, :3])  # (R, P, 3) about the object's origin
+        high = pos[:, 2] + cloud[..., 2].amax(1) - env.table_z - env.height[rows]  # (R,) top of the object above the table
+        fits = self.share * (high[:, None] > self.tall)
+        kind = torch.multinomial(torch.where(fits.any(1, True), fits, self.share), 1, generator=self.gen)[:, 0]
+        lo, hi = self.angles[kind].unbind(-1)  # (R, 3)
+        a = (lo[:, None] + (hi - lo)[:, None] * self._rand(r, c, 3)).flatten(0, 1)
+        rot = hand_rotation(*a.unbind(1)).view(r, c, 3, 3)
         local = torch.einsum("rpi,rcij->rcpj", cloud, rot)  # (R, C, P, 3) in tcp axes
-        shift, width, far = self._place(local, self.centre[kind])
-        level = (self.gap[kind][:, None] < (width + 0.03)[..., None]).sum(-1).clamp(max=APERTURES - 1)  # (R, C)
+        shift, width, off = self._place(local, self.centre[kind])
+        level = torch.stack([(self.gap[kind][:, None] < (width + extra)[..., None]).sum(-1) for extra in (0.03, 0.0)])
+        level = level.clamp(max=APERTURES - 1)  # (2, R, C) opening for the approach and with the object between the pads
         goal = pos[:, None] - torch.einsum("rcij,rcj->rci", rot, shift)  # (R, C, 3) tcp, base frame
-        low = torch.einsum("rcj,rcvj->rcv", rot[:, :, 2], self.hull[kind[:, None], level]).amin(2)
         top = (env.table_z + env.height[rows] + TABLE_GAP)[:, None]
-        raised = (top - low - goal[..., 2]).clamp(min=0)
-        goal[..., 2] += raised
+        # the straight fingers of the open hand reach deeper than the closed ones: the arm sinks while the hand closes
+        low = torch.stack([torch.einsum("rcj,rcvj->rcv", rot[:, :, 2], self.hull[kind[:, None], lv]).amin(2) for lv in level])
+        above, raised = (top - low - goal[..., 2]).clamp(min=0)  # (R, C) each, m
+        up = torch.tensor([0.0, 0.0, 1.0], device=rows.device)
+        # back off along `depth`, where the object stays between the pads; hands that face sideways go straight up
+        away = -rot @ self.depth
+        away = torch.where(away[..., 2:] > 0.5, away / away[..., 2:].clamp(min=0.5), up)  # (R, C, 3) per m of height
+        goal = goal + raised[..., None] * away
         q, ok, clear = self.poses.solve(goal.flatten(0, 1), rot.flatten(0, 1))
         ok = (ok & (clear > top.expand(r, c).flatten())).view(r, c)
-        cost = (10.0 * ~ok + 4 * (width - self.width[kind][:, None]).clamp(min=0) / 0.02 + far.clamp(min=0) / 0.02
+        cost = (10.0 * ~ok + 4 * (width - self.width[kind][:, None]).clamp(min=0) / 0.02 + off / 0.02
                 + raised / 0.01 + 0.5 * self._rand(r, c))
         i, best = torch.arange(r, device=rows.device), cost.argmin(1)
         q, goal, rot, ok = q.view(r, c, -1)[i, best], goal[i, best], rot[i, best], ok[i, best]
-        up = torch.tensor([0.0, 0.0, 1.0], device=rows.device)
-        back, ok_b, _ = self.poses.solve(goal - BACK * rot[:, :, 0] + 0.02 * up, rot, q)
+        first = goal + ((above - raised).clamp(min=0)[..., None] * away)[i, best]
+        over, ok_o, _ = self.poses.solve(first, rot, q)
+        back, ok_b, _ = self.poses.solve(first - BACK * rot[:, :, 0] + 0.02 * up, rot, over)
         lift, ok_l, _ = self.poses.solve(goal + LIFT * up, rot, q)
-        self.aim[rows], self.kind[rows], self.pull[rows] = aim, kind, ok & ok_b & ok_l
-        self.q[rows] = torch.stack([back, q, lift], 1)
-        self.open_hand[rows] = self.pre[kind, level[i, best]]
+        self.aim[rows], self.kind[rows], self.pull[rows] = aim, kind, ok & ok_o & ok_b & ok_l
+        self.q[rows] = torch.stack([back, over, q, lift], 1)
+        self.open_hand[rows] = self.pre[kind, level[0][i, best]]
 
     def _place(self, local: torch.Tensor, centre: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         """Where the object goes in the hand. local: (R, C, P, 3) its surface in tcp axes; centre: (R, 3).
 
         Returns:
-            (R, C, 3) object origin in the tcp frame, m; (R, C) width of the part between thumb and fingers, m; (R, C) how
-            much farther from the palm than the grasp centre that part ends, m (negative: closer).
+            (R, C, 3) object origin in the tcp frame, m; (R, C) width of the part between thumb and fingers, m; (R, C)
+            distance of the object's middle from the grasp centre, along the palm, m.
         """
         r, c, n_pts = local.shape[:3]
         pick = (self._rand(r, c) * n_pts).long()[..., None, None].expand(-1, -1, 1, 3)
@@ -148,8 +157,9 @@ class ReachGrasp:
         under = (at[..., 1] > y0) & (at[..., 1] < y1) & (at[..., 2] > z0) & (at[..., 2] < z1)
         far = self.palm_x - at[..., 0].masked_fill(~under, torch.inf).amin(2)
         far = far.masked_fill(far.isinf(), 0.0)
-        shift = shift + far[..., None] * torch.tensor([1.0, 0.0, 0.0], device=local.device)  # the palm at the object
-        return shift, hi - lo, far
+        shift = shift + (far / self.depth[0])[..., None] * self.depth  # the palm at the object, still between the pads
+        off = (local.mean(2) + shift - centre[:, None])[..., 1:].norm(dim=-1)
+        return shift, hi - lo, off
 
     def act(self, obs: dict) -> torch.Tensor:
         """Actions (N, n_arm + n_hand) in [-1, 1] for the current state (uses obs["first"])."""
@@ -166,9 +176,9 @@ class ReachGrasp:
         self.phase, self.timer = nxt, torch.where(changed, 0, self.timer + 1)
         self.from_q = torch.where(changed[:, None], env.q_target[:, :env.n_arm], self.from_q)
         ph = self.phase
-        leg = torch.tensor([0, 1, 1, 1, 2, 2, 0], device=ph.device)[ph]
+        leg = torch.tensor([0, 1, 2, 2, 3, 3, 0], device=ph.device)[ph]
         goal = self.q[torch.arange(self.n, device=ph.device), leg]
-        slow = (ph == DESCEND) | (ph == PULL)  # straight-line joint motion over the first 70 % of the phase
+        slow = (ph == DESCEND) | (ph == CLOSE) | (ph == PULL)  # straight-line joint motion over the first 70 % of the phase
         s = ((self.timer + 1) / (0.7 * self.limit[ph])).clamp(max=1.0)[:, None]
         goal = torch.where(slow[:, None], self.from_q + s * (goal - self.from_q), goal)
         grip = (ph == CLOSE) | (ph == HOLD) | (ph == PULL)
