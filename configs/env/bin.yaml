@@ -97,7 +97,16 @@ hand:
                                # other, which only a coupled jaw (claw) mostly avoids
   pinky_cmc: 0.0               # rad: the pinned target of the pinky's palm joint under coupling
   mode: joints                 # joints: the policy's 28 joint increments | grab: whole-hand grab primitive
-                               # (control/grab.py; the grip rate is the mean of the action's flexion components)
+                               # (control/grab.py; the grip rate is the mean of the action's flexion components) |
+                               # code: a latent model of human hand poses + joint corrections (control/latent_hand.py;
+                               # the policy's action is then 6 + 10 + 22; needs coupling none)
+  code:
+    path: data/human/hand_code.pt   # built by tacfind/human/build.py; a run directory keeps its own copy
+    z_step: 0.15               # largest change of a code dimension per control step (z: std 1 over human poses)
+    z_max: 2.5                 # |z| limit
+    corr: 0.2                  # rad: largest correction per joint (or that of the episode's start pose, if larger)
+    corr_step: 0.02            # rad: largest change of a correction per control step
+    corr_leak: 0.02            # share of the correction that fades per control step
   grab:
     open: [0.9, -0.3, 0.2, 0.0, 0.1,  0.2, 0.0, 0.1, 0.1,  0.2, 0.0, 0.1, 0.1,  0.2, 0.0, 0.1, 0.1,
            0.0, 0.2, 0.0, 0.1, 0.1]   # the explorer's open hand
@@ -228,6 +237,8 @@ stagger_start: false           # true: the first reset gives every world a rando
 # tip_point      15  5 x contact point / 0.02 m, tip frame (0 if none)                Sharpa deformation map
 # tip_normal     15  5 x outward object normal, tip frame (0 if none)                 Sharpa deformation map
 # prev_action    28  last action in [-1, 1]                                           the policy's own output
+#                    (hand.mode code: 38, the policy's 6 + 10 + 22 output)
+# hand_code      10  hand.mode code only: the code z / z_max                         the policy's own state
 # options (envs/proprio.py; the Sharpa SDK's get_states() gives angles, velocities and torques at 500 Hz):
 # hand_tau       22  hand servo torque / the joint's vendor URDF effort                Sharpa SDK joint torque
 #                    (estimated from motor current), noise `hand_tau_noise`
@@ -348,6 +359,7 @@ collect:                       # task collect: per-step weights, sense < lift < 
   shake:                       # force pulses on a carried object during the hold (envs/clamp.py)
     enabled: false
     scale: [0.5, 1.5]          # pulse magnitude, x the object's weight (uniform)
+    hard_scale: null           # range at skill 1 (`skill` below), linear in between; null: always `scale`
     period: 0.2                # s between pulses; each pulse lasts one control step (0.05 s)
     min_height: 0.05           # m: only objects carried at least this high are shaken
   # options (null / 0 = off: the terms above unchanged); see envs/collect.py
@@ -366,8 +378,19 @@ collect:                       # task collect: per-step weights, sense < lift < 
   w_new_object: 0.2            # novel: per object touched for the first time in the episode
   novel_points: 128            # surface points per object tracked (a random subset of the cloud)
   w_new_cell: 0.0              # per table cell a fingertip visits for the first time (pad centre below cell_height)
+  new_cell_free: false         # true: no pay for new cells while an object is carried
   cell_size: 0.05              # m, grid over the object zone + 5 cm
   cell_height: 0.02            # m above the table top
+  tempo:                       # speed and smoothness (envs/tempo.py)
+    w_fast: 0.0                # x (1 - t / timeout) once, at the success
+    w_jerk: 0.0                # x skill x mean squared action change, a penalty per step
+    w_motion: 0.0              # x skill x mean hand target speed / hand_step, a penalty per step while no pad touches an
+                               # object and nothing is carried
+  skill:                       # [0, 1], per iteration of a training run (0 elsewhere): +rate while the mean success of the
+    enabled: false             # search-start episodes is at least `goal`, else -rate; scales tempo's penalties and moves
+    goal: 0.7                  # the shake to its hard_scale
+    rate: 0.004
+    decay: 0.9                 # exponential mean over iterations
   press:                       # softness: a slow, bounded press and hold (envs/press.py; w 0: off)
     w: 0.0                     # per step while a pad pushes on an object not carried within `force`, steadily ...
     force: [2.0, 8.0]          # N: raw pad force band (soft_decode: no softness signal in windows below 2 N)

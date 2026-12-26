@@ -58,6 +58,7 @@ run_stages: null       # run only these stages of the scheme, e.g. [encoder_ppo,
 max_iters: null        # cap on every stage's iterations (smoke tests)
 log_every: 1           # iterations between metrics.jsonl rows
 ckpt_every: 100        # iterations between ckpt/last.pt (weights) + a numbered copy, and at each stage end
+ckpt_steps: null       # also a numbered copy <stage>_<M>M.pt each time the env steps pass a multiple of this
 ckpt_latest_every: 10  # iterations between ckpt/latest.pt (full state for resume: train/checkpoint.py)
 resume: null           # run directory to continue in place (raise train.stages.<s>.iters to extend it)
 viz_every: 50          # iterations between rollout videos and curves.png (and at the end of each stage)

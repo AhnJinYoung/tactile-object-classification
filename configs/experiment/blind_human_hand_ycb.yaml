@@ -1,0 +1,30 @@
+# @package _global_
+# v37: one stage from random weights at 8 M parameters. The fingers are steered through a latent model of human hand poses
+# (10 numbers z, built from DexYCB; control/latent_hand.py) plus small joint corrections, in place of v36's limited
+# freedom around one jaw. Against v36c (blind_free_grip_ycb_solid):
+#   actions     6 arm + 10 hand code + 22 corrections
+#   search      0.03 per new table cell swept below 2 cm while nothing is carried; finishing early pays up to 30
+#   smoothness  action changes and idle finger motion cost, phased in with the search success (skill)
+#   shake       pulses grow with the same skill from 0.5-1.5 to 1.0-2.5 x the object's weight
+#   starts      near-object starts 50 % -> 5 % over the first quarter of the run
+defaults:
+  - blind_free_grip_ycb_solid
+  - override /scale: grasp_8m
+  - _self_
+name: blind_human_hand_ycb
+version: v37
+description: v37 human hand - fingers steered by a latent model of human poses, low sweep, early finish, smoothness and harder shakes with skill; 8 M, one stage.
+env:
+  hand: {mode: code, coupling: none}
+  obs_groups: [arm_q, arm_qd, hand_q, hand_qd, q_target, tcp_pose, tcp_wrench, tip_wrench, tip_contact, tip_point,
+               tip_normal, prev_action, hand_code]
+  start: {pregrasp: {p_start: 0.5, p_end: 0.05, anneal: 0.25}}
+  collect:
+    w_new_cell: 0.03
+    new_cell_free: true
+    tempo: {w_fast: 30.0, w_jerk: 0.3, w_motion: 0.1}
+    skill: {enabled: true}
+    shake: {hard_scale: [1.0, 2.5]}
+train: {stages: {collector: {iters: 2289}}}   # x 8192 worlds x 32 steps = 600 M env steps on one GPU
+ckpt_every: 96
+ckpt_steps: 100_000_000

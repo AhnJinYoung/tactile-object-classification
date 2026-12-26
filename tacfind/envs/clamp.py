@@ -15,7 +15,7 @@ Held tight (`clamp.level: grab`, the whole-hand grab): two of the groups {thumb 
 Stable (`clamp.level: stable`, `palmar.py`): a carried object counts when palmar surfaces of the hand hold it without
 slip; an object on the table when it is held tight as above, with `relaxed_angle`.
 Shake: while an object is carried at least `min_height` above the table, a force pulse of random direction and
-magnitude uniform in `scale` x the object's weight acts on its body for one control step every `period` s
+magnitude uniform in `scale` x the object's weight (moving to `hard_scale` with the training's skill, tempo.py) acts on its body for one control step every `period` s
 (`xfrc_applied`, per world, on the env device); nothing acts on objects that are not carried that high.
 """
 
@@ -117,6 +117,7 @@ class Shake:
 
     def __init__(self, env, cfg):
         self.env, self.lo, self.hi, self.min_h = env, cfg.scale[0], cfg.scale[1], cfg.min_height
+        self.hard = getattr(cfg, "hard_scale", None)  # the range at skill 1; None: always `scale`
         self.period = max(1, round(cfg.period / (env.cfg.timestep * env.cfg.substeps)))
         self.force = torch.zeros(env.n, env.k, 3, device=env.device)  # (N, K, 3) this step's pulse, N
 
@@ -131,7 +132,10 @@ class Shake:
         rows, body = torch.arange(env.n, device=env.device)[:, None], env.obj_body[env.active]
         weight = env.randomizer.mass[rows, body] * float(env.gravity.norm())  # (N, K), N
         u = torch.rand(env.n, env.k, generator=env.gen, device=env.device)
-        mag = (self.lo + (self.hi - self.lo) * u) * weight
+        lo, hi = self.lo, self.hi
+        if self.hard:
+            lo, hi = (a + (b - a) * env.task.skill for a, b in zip((lo, hi), self.hard))
+        mag = (lo + (hi - lo) * u) * weight
         direction = torch.nn.functional.normalize(torch.randn(env.n, env.k, 3, generator=env.gen, device=env.device),
                                                   dim=-1)
         self.force = direction * (mag * on)[..., None]

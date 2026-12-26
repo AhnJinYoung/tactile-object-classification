@@ -211,7 +211,7 @@ class LiveViewer:
         """Before `env.step`: drive the shown world as the user chose, through `env.override`.
 
         Args:
-            actions: batched actions (N, 28) by driver name, for a selected driver other than the default.
+            actions: batched actions (N, 28) or (N, act_dim) by driver name, for a selected driver other than the default.
 
         Manual mapping: the Controls sliders set absolute joint targets q_des (28, rad, actuator order); each control
         step sends action = clip((q_des - q_target) / step_size, -1, 1), i.e. the target moves toward the slider at

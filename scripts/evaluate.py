@@ -44,6 +44,7 @@ from pathlib import Path  # noqa: E402
 from hydra import compose, initialize_config_dir  # noqa: E402
 from omegaconf import OmegaConf  # noqa: E402
 
+from tacfind.control.latent_hand import use_run_code  # noqa: E402
 from tacfind.proc import set_title  # noqa: E402
 from tacfind.train.evaluate import evaluate  # noqa: E402
 from tacfind.train.logger import RunLogger  # noqa: E402
@@ -105,6 +106,7 @@ def main() -> None:
     if args.run:
         cfg = OmegaConf.merge(OmegaConf.load(args.run / "config.yaml"), OmegaConf.from_dotlist(args.overrides))
         cfg.init_from, source = str(args.run / "ckpt" / f"{args.ckpt}.pt"), args.run.name.split("_", 1)[-1]
+        use_run_code(cfg, args.run)
         cfg.init_only = None  # the run's own weights, as trained: none of the init-time transforms of a new run
         for k in ("from_blind", "reset_log_std", "floor_log_std"):
             if k in cfg.policy:

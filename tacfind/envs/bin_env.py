@@ -3,7 +3,7 @@
 (Module and class keep the historical name `bin_env.BinEnv`; there is no bin.)
 
 Sits between the physics backend (`sim.py`, `scene.py`, `tactile.py`) and the trainer: `BinEnv.step` turns (N, 28)
-joint-target increments into observations for the networks, privileged labels for the losses (`info`) and a shaped
+actions (joint-target increments; `hand.mode: code`: see `step`) into observations for the networks, privileged labels for the losses (`info`) and a shaped
 reward. Every quantity is a torch tensor on the simulation device; there are no per-world Python loops in the step path.
 """
 
@@ -19,6 +19,7 @@ import torch
 from tacfind.control.arm import ArmJacobian, dls_inverse
 from tacfind.control.coupling import couple, deviation, project
 from tacfind.control.grab import GrabHand, digit_forces
+from tacfind.control.latent_hand import LatentHand
 from tacfind.envs.collect import CollectTask
 from tacfind.envs.focus import Focus, weighted_pick
 from tacfind.envs.ik import lattice_q, solve_lattice
@@ -113,18 +114,26 @@ class BinEnv:
                                getattr(cfg, "tactile_table", False), getattr(cfg, "pad_force_clip", None))
         self.gen = torch.Generator(dev).manual_seed(seed)
         self._init_constants()
-        self.spec = EnvSpec(obs_dim=sum(GROUP_SIZES[g] for g in cfg.obs_groups), act_dim=N_ARM + N_HAND,
+        hand_cfg = getattr(cfg, "hand", None)
+        self.latent = LatentHand(hand_cfg.code, n_envs, self.q_lo[N_ARM:], self.q_hi[N_ARM:], cfg.hand_step, dev) if (
+            getattr(hand_cfg, "mode", "joints") == "code") else None  # fingers steered through the hand code
+        assert self.latent is None or hand_cfg.coupling == "none", "hand.mode code moves every finger: coupling none"
+        act_dim = N_ARM + (self.latent.n_act if self.latent else N_HAND)
+        self.group_sizes = GROUP_SIZES | ({"prev_action": act_dim, "hand_code": self.latent.dim} if self.latent else {})
+        self.spec = EnvSpec(obs_dim=sum(self.group_sizes[g] for g in cfg.obs_groups), act_dim=act_dim,
                             priv_dim=PRIV_PER_SLOT * cfg.n_slots, n_tips=N_TIPS, pt_dim=7,
                             actor_priv_dim=actor_priv_dim(cfg.n_slots) if getattr(cfg, "actor_priv", False) else 0)
         z = lambda *s, dt=torch.float32: torch.zeros(n_envs, *s, dtype=dt, device=dev)
-        self.q_target, self.prev_action, self.t = z(N_ARM + N_HAND), z(N_ARM + N_HAND), z(dt=torch.long)
+        self.q_target, self.prev_action, self.t = z(N_ARM + N_HAND), z(act_dim), z(dt=torch.long)
+        self.hand_move = z()  # mean |hand target change| of the last step, rad
         self.active, self.target = z(self.k, dt=torch.long), z(dt=torch.long)  # object bodies j per slot; target slot
         # `target_absent`: the target is a split object NOT on the table (its library index; -1 = the target is on it)
         self.target_absent, self.absent = bool(getattr(cfg, "target_absent", False)), z(dt=torch.long) - 1
         self.slot_valid, self.off_table = z(self.k, dt=torch.bool), z(self.k, dt=torch.bool)
         self.held = z(self.k, dt=torch.long)  # consecutive steps each object has been lifted
         self.target_z, self.last_touch = z(), z(self.clouds.shape[1], dt=torch.long)
-        self.override_mask, self.override_action = z(dt=torch.bool), z(N_ARM + N_HAND)
+        self.override_mask, self.override_action = z(dt=torch.bool), z(act_dim)
+        self.override_joints = z(dt=torch.bool)  # code mode: this override is in joint increments
         self.xfrc_park, self.xfrc_extra = z(self.mjm.nbody, 6), z(self.mjm.nbody, 6)  # parking + `perturb` wrenches
         self.xfrc_shake = z(self.mjm.nbody, 6)  # collect task: shake pulses on carried objects (clamp.py)
         self.randomizer = Randomizer(self)
@@ -142,7 +151,6 @@ class BinEnv:
         fc = getattr(cfg.objects, "focus", None)  # weighted start draws and few-object scenes, training only
         self.focus = Focus(self, fc) if focus and fc is not None and fc.enabled else None
         self.pregrasp = None  # pregrasp start bank (pregrasp.py), built by the trainer when `start.pregrasp` is on
-        hand_cfg = getattr(cfg, "hand", None)
         self.grab = GrabHand(hand_cfg.grab, n_envs, dev) if hand_cfg is not None and getattr(
             hand_cfg, "mode", "joints") == "grab" else None
         self.grab_force = torch.zeros(n_envs, 5, device=dev)
@@ -245,6 +253,9 @@ class BinEnv:
         Args:
             action: (N, 28) in [-1, 1], joint-target increments (6 arm then 22 hand) in units of the per-joint step.
                 Worlds with an override (`override`) use the override action instead.
+                With `hand.mode: code` the policy's action is (N, 6 + D + 22): arm as above, then the hand code and
+                the joint corrections (`control/latent_hand.py`). The width decides: a (N, 28) action still means joint
+                increments (scripted explorer, viewer sliders), after which the code is re-read from the targets.
 
         Returns:
             obs: "o" (N, D_o), "pts" (N, 5, 7) [pos_base m, normal_base, force N], "pts_valid" (N, 5) bool,
@@ -258,11 +269,19 @@ class BinEnv:
                 state (bootstrap the value). Task collect: success = any object lifted and held, plus the fields of
                 `CollectTask.__call__`.
         """
-        action = torch.where(self.override_mask[:, None], self.override_action, action.to(self.device)).clamp(-1, 1)
-        q = self.sim.qpos[:, self.qadr]
+        joints, by_joints = action.to(self.device), None
+        if self.latent:  # (N, 28) joint increments and which worlds use them; action (N, act_dim)
+            action, joints, by_joints = self._split_action(joints)
+        else:
+            action = joints = torch.where(self.override_mask[:, None], self.override_action, joints).clamp(-1, 1)
+        q, before = self.sim.qpos[:, self.qadr], self.q_target
         claw = self._coupled()
-        step = (couple(action) if claw else action) * self.step_size
-        target = torch.clamp(self.q_target + step, self.q_lo, self.q_hi)
+        step = (couple(joints) if claw else joints) * self.step_size
+        target = self.q_target + step
+        if self.latent:
+            hand = self.latent(action[:, N_ARM:], self.q_target[:, N_ARM:])
+            target = torch.cat([target[:, :N_ARM], torch.where(by_joints[:, None], target[:, N_ARM:], hand)], 1)
+        target = torch.clamp(target, self.q_lo, self.q_hi)
         self.q_target = torch.clamp(target, q - self.lead, q + self.lead)
         if claw:  # the four fingers stay one jaw: re-synchronised targets, abduction pinned (control/coupling.py)
             self.q_target = couple(self.q_target, self._pinned())
@@ -278,6 +297,9 @@ class BinEnv:
             lead = torch.where(over, self.comply_lead, self.lead[:N_ARM])
             self.q_target[:, :N_ARM] = torch.clamp(self.q_target[:, :N_ARM], q[:, :N_ARM] - lead, q[:, :N_ARM] + lead)
             self.arm_limited = over[:, 0]
+        if self.latent:
+            self.latent.sync(by_joints, self.q_target[:, N_ARM:])
+        self.hand_move = (self.q_target - before)[:, N_ARM:].abs().mean(1)
         self.sim.set_ctrl(self.q_target)
         self.sim.set_xfrc(self.xfrc_park + self.xfrc_extra + self.xfrc_shake)
         self.sim.step(self.cfg.substeps)
@@ -289,6 +311,8 @@ class BinEnv:
         info, n_dropped = self._labels(r)
         if getattr(self.cfg, "hand_force_cap", None):  # hand actuator torque / real limit (the cap bounds it)
             info |= self._hand_torque()
+        if self.latent:
+            info |= self.latent.metrics()
         if self.task:  # collect: any object, no target; every episode end is bootstrapped (see collect.py)
             reward, done, extra = self.task(r, info, action, self.prev_action)
             info |= extra | {"trunc": done & ~extra["terminal"]}  # wrong_pick: only with the target gate
@@ -327,6 +351,20 @@ class BinEnv:
             if k in obs:
                 obs[k] = torch.nan_to_num(obs[k])
         return obs, reward.float(), done, info
+
+    def _split_action(self, given: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        """Code mode: an action (N, 28) or (N, act_dim), and the overrides, as
+
+        Returns:
+            action (N, act_dim) in [-1, 1], hand part 0 where joint increments drive the hand; joints (N, 28) the joint
+            increments (hand part meaningful only there); by_joints (N,) bool.
+        """
+        wide = torch.nn.functional.pad(given, (0, self.spec.act_dim - given.shape[1]))
+        by_joints = torch.full_like(self.override_mask, given.shape[1] == N_ARM + N_HAND)
+        by_joints = torch.where(self.override_mask, self.override_joints, by_joints)
+        wide = torch.where(self.override_mask[:, None], self.override_action, wide).clamp(-1, 1)
+        arm, hand = wide[:, :N_ARM], wide[:, N_ARM:]
+        return torch.cat([arm, hand * ~by_joints[:, None]], 1), wide[:, :N_ARM + N_HAND], by_joints
 
     def _hand_torque(self) -> dict:
         """Hand actuator torque relative to the real limit, per step (logged as rollout/hand_torque_*): the largest of
@@ -387,10 +425,13 @@ class BinEnv:
         return {k: v.detach().cpu().numpy() for k, v in out.items()}
 
     def override(self, i: int, action: torch.Tensor | None) -> None:
-        """Drive world i with `action` (28,) from outside (e.g. a browser viewer); None hands it back to the caller."""
+        """Drive world i with `action` (28,) or (act_dim,) from outside (e.g. a browser viewer); None hands it back to
+        the caller."""
         self.override_mask[i] = action is not None
         if action is not None:
-            self.override_action[i] = torch.as_tensor(action, dtype=torch.float32, device=self.device)
+            action = torch.as_tensor(action, dtype=torch.float32, device=self.device)
+            self.override_action[i] = torch.nn.functional.pad(action, (0, self.spec.act_dim - len(action)))
+            self.override_joints[i] = len(action) == N_ARM + N_HAND
 
     def reset_worlds(self, mask: torch.Tensor) -> dict:
         """Start a new episode in the worlds where `mask` (N,) is set and refresh the readings (`world_state`).
@@ -499,6 +540,8 @@ class BinEnv:
                 deviation(start, self._pinned()), self.free_floor))
         self.sim.set_state(mask, qpos, torch.zeros(self.n, self.mjm.nv, device=self.device))
         self.q_target = torch.where(mask[:, None], start, self.q_target)
+        if self.latent:
+            self.latent.sync(mask, self.q_target[:, N_ARM:])
         self.sim.set_ctrl(self.q_target)
         self.randomizer.apply(mask)
         # parked objects float: an applied force cancels their (randomised) weight; objects on the table get none
@@ -780,6 +823,7 @@ class BinEnv:
             "tip_point": lambda: r["point_tip"].flatten(1) / 0.02,
             "tip_normal": lambda: r["normal_tip"].flatten(1),
             "prev_action": lambda: self.prev_action,
+            "hand_code": lambda: self.latent.obs(),
             "hand_tau": lambda: self.hand_tau(self.q_target[:, n_a:], q[:, n_a:], qd[:, n_a:], self.gen) /
             self.hand_tau.scale,
             "hand_err": lambda: (self.q_target[:, n_a:] - q[:, n_a:]) / self.q_scale[n_a:],

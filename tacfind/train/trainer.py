@@ -15,13 +15,15 @@ from pathlib import Path
 import torch
 from omegaconf import DictConfig
 
+from tacfind.control.latent_hand import use_run_code
 from tacfind.envs.bin_env import BinEnv
 from tacfind.envs.explorer import Explorer
 from tacfind.envs.spatial_memory import SpatialMemory
+from tacfind.envs.tempo import Skill
 from tacfind.networks.model import Percept, TacFind
 from tacfind.networks.scene_set import scene_top1
 from tacfind.train import dist
-from tacfind.train.checkpoint import load_resume, save_state
+from tacfind.train.checkpoint import load_resume, run_dir, save_state
 from tacfind.train.find import FindCaption, add_conf_sums, add_rel_sums, candidates
 from tacfind.train.logger import RunLogger, gpu_mem_gb, rates, to_floats
 from tacfind.train.losses import chamfer_loss, confidence_loss, contrastive_loss, ppo_loss, uniformity_loss
@@ -68,6 +70,8 @@ class Trainer:
         self.rank, self.world = dist.init(device, cfg.stall_timeout)
         seed = cfg.seed + self.rank  # each worker its own env and sampling streams
         torch.manual_seed(seed)
+        if cfg.resume:  # the hand code the run started with
+            use_run_code(cfg, run_dir(cfg.resume))
         self.env = env = BinEnv(cfg.env, cfg.n_envs, cfg.history, str(device), seed, split, focus=training)
         self.dev, self.N, self.T, self.H = env.device, cfg.n_envs, cfg.rollout_steps, cfg.history
         self.explorer = Explorer(env, seed)
@@ -77,6 +81,10 @@ class Trainer:
             self.model.load_state_dict(self.resumed["model"])
         elif cfg.init_from:  # weights (all, or the `init_only` modules); the optimiser starts fresh in run_stage
             self._init_weights(load_checkpoint(cfg.init_from, self.dev)["model"], cfg.get("init_only"))
+        sk = (cfg.env.get("collect") or {}).get("skill")  # success-driven schedule of smoothness and shake (envs/tempo.py)
+        self.skill = Skill(sk, (self.resumed or {}).get("skill")) if training and env.task and sk and sk.enabled else None
+        if logger and env.latent:
+            env.latent.save(logger.dir)
         self.cap_log_std()  # a fresh, loaded or resumed policy starts at or below the cap
         if self.world > 1:
             dist.broadcast_module(self.model)
@@ -205,9 +213,13 @@ class Trainer:
                 self.env.free_share = free.start + (1 - free.start) * min(1.0, self.progress / free.anneal)
             if self.env.focus:  # draw weights from the lifts so far (envs/focus.py); every worker: reduced sums
                 self.env.focus.update(self.world)
+            if self.skill:
+                self.env.task.skill = self.skill.value
             roll = self.collect(stage, it)
             t1 = time.time()
             upd = self.update(stage, opt, params)
+            if self.skill:  # every worker: reduced sums
+                upd |= self._update_skill(roll)
             if self.probe and (self.perceives(stage) or self.find) and (it % self.probe.every == 0
                                                                        or it == stage.iters - 1):
                 upd |= self.probe.run(self, stage, it)  # every worker: the metrics are reduced in _log
@@ -218,6 +230,9 @@ class Trainer:
             if self.log and (it + 1) % cfg.ckpt_every == 0:
                 self.save("last", stage, it)
                 self.save(f"{stage.name}_{it + 1:06d}", stage, it)  # numbered weights at the coarse interval
+            every = cfg.get("ckpt_steps")
+            if self.log and every and self.env_steps // every > (self.env_steps - self.N * self.T * self.world) // every:
+                self.save(f"{stage.name}_{self.env_steps // every * every / 1e6:.0f}M", stage, it)
             if self.log and ((it + 1) % cfg.ckpt_latest_every == 0 or it == stage.iters - 1):
                 self.save_latest(stage, it, opt)
             if self.log and it % cfg.viz_every == 0 and it < stage.iters - 1:  # the last iteration plots below
@@ -232,6 +247,13 @@ class Trainer:
             self.save(stage.name, stage, stage.iters - 1)
             self.save("last", stage, stage.iters - 1)
             self._plot()
+
+    def _update_skill(self, roll: dict) -> dict:
+        """The iteration's search-start success of all workers moves the skill (one host sync). Returns the log."""
+        counts = [roll.get("c/succ_search", roll["success"]), roll.get("c/ep_search", roll["episodes"])]
+        used = self.skill.value
+        self.skill.update(*dist.all_sum(torch.stack(counts).float(), self.world).tolist())
+        return {"skill/value": used, "skill/success_mean": self.skill.mean}
 
     @staticmethod
     def perceives(stage: Stage) -> bool:
@@ -255,12 +277,17 @@ class Trainer:
     def save_latest(self, stage: Stage, it: int, opt: torch.optim.Optimizer) -> None:
         """ckpt/latest.pt: everything a resume needs (checkpoint.py), written atomically."""
         save_state(self.log.dir / "ckpt" / "latest.pt", model=self.model.state_dict(), optim=opt.state_dict(),
-                   stage=stage.name, iter=it, env_steps=self.env_steps, time=self.log.elapsed())
+                   stage=stage.name, iter=it, env_steps=self.env_steps, time=self.log.elapsed(),
+                   **self._skill_state())
 
     def save(self, tag: str, stage: Stage, it: int) -> None:
         """ckpt/<tag>.pt: model weights and where training stood."""
-        torch.save({"model": self.model.state_dict(), "stage": stage.name, "iter": it, "env_steps": self.env_steps},
+        torch.save({"model": self.model.state_dict(), "stage": stage.name, "iter": it, "env_steps": self.env_steps,
+                    **self._skill_state()},
                    self.log.dir / "ckpt" / f"{tag}.pt")
+
+    def _skill_state(self) -> dict:
+        return {"skill": self.skill.state()} if self.skill else {}
 
     def _log(self, stage: Stage, it: int, roll: dict, upd: dict, t_roll: float, t_iter: float) -> None:
         """Metrics of the iteration over all workers (rollout sums added, means and losses averaged); rank 0 writes."""

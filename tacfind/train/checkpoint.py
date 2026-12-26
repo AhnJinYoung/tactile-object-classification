@@ -34,7 +34,8 @@ def load_resume(resume: str, device) -> dict:
     """The state to continue from: latest.pt, else the weights-only last.pt (then "optim" is None).
 
     Returns:
-        {"model", "optim" (or None), "stage", "iter" (last finished iteration), "env_steps", "time" (s, or None)}.
+        {"model", "optim" (or None), "stage", "iter" (last finished iteration), "env_steps", "time" (s, or None),
+        "skill" (envs/tempo.py; only runs with `collect.skill`)}.
     """
     ckpt = run_dir(resume) / "ckpt"
     full = ckpt / "latest.pt"

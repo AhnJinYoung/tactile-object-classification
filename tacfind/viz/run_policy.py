@@ -13,6 +13,7 @@ from pathlib import Path
 import torch
 from omegaconf import DictConfig, OmegaConf
 
+from tacfind.control.latent_hand import use_run_code
 from tacfind.train.trainer import load_checkpoint
 from tacfind.viz.showcase import build
 
@@ -25,6 +26,7 @@ def run_config(run: Path, overrides: list[str]) -> DictConfig:
     """The run's resolved config (the newest config_resume<k>.yaml, else config.yaml) for viewing, + `overrides`."""
     resumed = sorted(run.glob("config_resume*.yaml"), key=lambda p: int(p.stem.removeprefix("config_resume")))
     cfg = OmegaConf.load(resumed[-1] if resumed else run / "config.yaml")
+    use_run_code(cfg, run)
     return OmegaConf.merge(cfg, OmegaConf.from_dotlist([*VIEW, *overrides]))
 
 
@@ -88,7 +90,7 @@ class RunPolicy:
 
     @torch.no_grad()
     def act(self, obs: dict) -> torch.Tensor:
-        """Mean actions (N, 28) for the observation of `BinEnv.step` / `reset`; call once per step, in order. A world
+        """Mean actions (N, act_dim) for the observation of `BinEnv.step` / `reset`; call once per step, in order. A world
         whose obs["first"] is set starts with an empty history."""
         self.refresh()
         tr, last = self.trainer, self.env.last
