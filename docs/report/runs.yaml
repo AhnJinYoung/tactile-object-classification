@@ -567,4 +567,4 @@
     points), at a table 0.50 to 0.65 m high. The policy gets only what the real robot can measure. Random in training because it differs on the real robot:
     table height, lean and position of the robot, delays, joint offsets, motor stiffness and strength, friction, sensor gain
     and dead points.
-  outcome: "In preparation; starts on the A100 cluster after its short test."
+  outcome: "Waiting in the queue of the A100 cluster since 27 December 03:00 (2 A100s, 600 M env steps)."

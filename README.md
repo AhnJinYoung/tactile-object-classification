@@ -67,12 +67,15 @@ _Updated after every change or finished experiment. Last update: 2026-12-27._
   | Finger motion | penalty on fast changes | also a penalty on idle motion, stronger as the skill grows |
   | Shaking of the held object | fixed strength | stronger as the skill grows |
 
-- **Second setting, for the A100 cluster (v38, in preparation):** a Unitree G1 on a chair with the BrainCo Revo 2 Touch hand
+- **Second setting, in the queue of the A100 cluster since 27 December 03:00 (v38, 2 A100s):** a Unitree G1 on a chair with the
+  BrainCo Revo 2 Touch hand
   (pressure version: 9 points per finger and 46 on the palm, no shear) at a table 0.50 to 0.65 m high; 3 to 5 objects in a
-  0.20 x 0.50 m zone. Approved on 27 December. The policy gets only what the real robot can measure (no wrist force sensor,
+  0.20 x 0.50 m zone. Same task, rewards and network size as v37. The policy gets only what the real robot can measure (no wrist force sensor,
   91 pressures), and what differs on the real robot is random: table height, lean and position of the robot, delays, joint offsets,
   motor stiffness and strength, friction, gain and dead points of the pressure sensor. Measured in the scene (branch
-  `exp/g1-revo2`): 96 to 100 % of the zone is reachable with a fixed waist; arm motors at most 40 % of their limit with 0.5 kg.
+  `exp/g1-revo2`): 96 to 100 % of the zone is reachable with a fixed waist; arm motors at most 40 % of their limit with 0.5 kg. Known
+  limits: the arm pushes with about 40 N in most directions but up to 160 N in some (to be limited before the real robot), and
+  few starts next to an object exist for the chain, the wrench, the plate, the dice and the pitcher.
 - **Prediction (not a result):** v37 needs about 24 h for 600 M env steps (38 s per iteration measured over the first 60).
 
 ### Future works
@@ -81,7 +84,7 @@ In this order, at most 2 A100s at a time. All use the small networks; whether th
 
 | Step | What | Waits for |
 |---|---|---|
-| 0. v38, G1 matcher | The matcher of v37 for the Unitree G1 with the Revo 2 Touch hand, on the A100 cluster | its code and a short test |
+| 0. v38, G1 matcher | The matcher of v37 for the Unitree G1 with the Revo 2 Touch hand, on the A100 cluster | a free place on the cluster |
 | 1. v24d -> v25 -> v26 | Blind pinch from scratch on GSO (actor with the observation, noise capped), perception, find | v37 |
 | 2. v27, v28 | Softness per point (`exp/softness-points`): `+experiment=perception_soft_gso`, then `find_soft_gso` | v26 |
 | 3. v21-v23 | `+experiment=find_physics` / `find_dwell` / `find_dwell_physics`; evaluate as v15 and re-run the stress test | v28 |
