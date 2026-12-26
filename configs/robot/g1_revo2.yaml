@@ -1,12 +1,72 @@
 # @package env
 # Seated Unitree G1, right arm (7 joints) + right BrainCo Revo 2 Touch hand (6 motors, 11 joints), in place of the UR10e +
-# Sharpa hand. Env frame: table top z = 0, the robot looks along -x (g1_env.py): x_env = -x_G1, y_env = -y_G1.
+# Sharpa hand of configs/env/bin.yaml. Env frame: table top z = 0, the robot looks along -x (tacfind/robots/g1_env.py):
+# x_env = -x_G1, y_env = -y_G1. Hand postures: thumb metacarpal, thumb proximal, index, middle, ring, pinky, rad.
 robot: g1_revo2
-arm_home: [-1.781, -1.414, 0.630, 0.204, 0.041, 0.170, 1.039]
-arm_range: [3.2, 3.2, 3.2, 3.2, 3.2, 3.2, 3.2]
+arm_home: [-1.25, -1.12, 0.39, 0.93, -0.23, -0.07, 0.69]   # also the posture the inverse kinematics prefers (elbow out)
+arm_range: [1.6, 1.9, 1.5, 2.0, 1.8, 1.7, 1.1]             # largest distance from it over 330 solved poses in the zone
 hand_home: [0.8, 0.1, 0.2, 0.2, 0.2, 0.2]
+arm_step: 0.05                 # rad per control step: 1 rad/s
+hand_step: 0.08                # 1.6 rad/s (URDF: 2.3-2.6)
+# The G1 has no force sensor at the wrist: the arm's targets never lead its joints by more than what pushes with about
+# `arm_force_limit` N at the grasp centre (gain x lead = force x lever), but by enough to move
+arm_force_limit: 40.0
+min_arm_lead: 0.09
+max_lead: [0.4, 0.12]          # arm (the limit above is tighter), hand (full motor torque at 0.1)
 hand: {mode: joints, coupling: none, self_contact: true}
-hand_force_cap: 0.9
-table: {size: [0.6, 1.1], edge_x: -0.2, height: 0.57, thickness: 0.02, legs: true}
-floor_z: -0.66
-zone: {center: [-0.35, 0.10], size: [0.20, 0.50], cells: [2, 4]}
+hand_force_cap: 0.9            # x the URDF effort
+table: {size: [0.6, 1.1], edge_x: -0.2, height: 0.57, thickness: 0.02, legs: true}   # height: nominal, above the floor
+floor_z: -0.66                 # under the feet at the highest table
+zone: {center: [-0.35, 0.10], size: [0.20, 0.50]}
+objects: {packing: darts, packing_gap: 0.01}   # random spots, largest object first (envs/packing.py)
+randomize: {table_height: [-0.07, 0.08], table_band: 0.025}   # table top 0.50 .. 0.65 m above the floor
+start:
+  hand_posture: claw
+  claw: {wide: [0.8, 0.1, 0.1, 0.1, 0.1, 0.1], narrow: [1.3, 0.3, 0.5, 0.5, 0.5, 0.5], aperture: [0.0, 1.0]}
+  # random search starts (envs/arm_starts.py): poses drawn; hand angles, deg (robots/poses.py); tcp heights, m
+  pose: {count: 8192, heading: [-20, 50], pitch: [0, 25], roll: [-10, 40], bottom: 0.08, top: 0.30}
+  pregrasp:
+    types:                     # scripted grasps (envs/reach_grasp.py); null: a type of the UR10e's presets, not used
+      pinch: null
+      whole_hand: null
+      hook: null
+      tips:                    # thumb against index and middle, from above or tilted
+        share: 0.4
+        open: [1.3, 0.2, 0.05, 0.05, 0.05, 0.05]
+        close: [1.3, 0.8, 0.85, 0.85, 0.4, 0.4]
+        heading: [-30, 60]
+        pitch: [0, 30]
+        roll: [-20, 50]
+        centre: [0.054, 0.017, 0.092]
+        width: 0.07
+        squeeze: 0.10
+        need: [thumb_pad, finger_pad]
+      grab_top:                # all fingers and the thumb around the object, palm close to it, from above
+        share: 0.3
+        open: [1.3, 0.1, 0.05, 0.05, 0.05, 0.05]
+        close: [1.3, 0.8, 1.4, 1.4, 1.4, 1.4]
+        heading: [-30, 60]
+        pitch: [0, 20]
+        roll: [-20, 45]
+        centre: [0.046, 0.005, 0.088]
+        width: 0.08
+        squeeze: 0.10
+        need: [thumb, fingers]
+      grab_side:               # the same from the side: the palm faces the robot's midline
+        share: 0.3
+        open: [1.3, 0.1, 0.05, 0.05, 0.05, 0.05]
+        close: [1.3, 0.8, 1.4, 1.4, 1.4, 1.4]
+        heading: [-30, 45]
+        pitch: [-5, 20]
+        roll: [55, 95]
+        centre: [0.046, 0.005, 0.088]
+        width: 0.08
+        squeeze: 0.10
+        need: [thumb, fingers]
+collect: {cell_size: 0.04}     # 0.30 x 0.60 m around the zone: 8 x 15 cells
+render:                        # from the robot's right front, from its right side, and near the hand (offset from the tcp, m)
+  camera: {lookat: [-0.24, 0.08, 0.10], distance: 1.45, azimuth: 322.0, elevation: -24.0}
+  views:
+    overview: {lookat: [-0.24, 0.08, 0.10], distance: 1.45, azimuth: 322.0, elevation: -24.0}
+    side: {lookat: [-0.32, 0.05, 0.10], distance: 1.0, azimuth: 270.0, elevation: -8.0}
+    hand: {track: tcp, lookat: [0.0, 0.0, -0.02], distance: 0.5, azimuth: 325.0, elevation: -18.0}

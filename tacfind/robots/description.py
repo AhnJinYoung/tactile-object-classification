@@ -2,7 +2,8 @@
 
 `env.robot` picks one (`robot_of`); the scene, `BinEnv`, inverse kinematics, start bank, touch, reward and render code
 read sizes and names from it instead of assuming one robot. In every scene the hand's elements carry the prefix `hand/`,
-its fingers are named `_<finger>_` (thumb .. pinky), the robot's joints come first and its fixed base body is `base`.
+its fingers are named `_<finger>_` (thumb .. pinky), an idle second hand has another prefix, the robot's joints come first
+and its fixed base body is `base`.
 """
 
 from collections.abc import Callable

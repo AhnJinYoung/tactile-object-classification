@@ -20,13 +20,14 @@ from tacfind.control.arm import ArmJacobian, dls_inverse
 from tacfind.control.coupling import couple, deviation, project
 from tacfind.control.grab import GrabHand, digit_forces
 from tacfind.control.latent_hand import LatentHand
+from tacfind.envs.arm_starts import ArmStarts
 from tacfind.envs.collect import CollectTask
 from tacfind.envs.focus import Focus, weighted_pick
 from tacfind.envs.ik import height_range, lattice_q, solve_lattice
 from tacfind.envs.memory import MEM_DIM, TouchMemory
 from tacfind.envs.object_sets import draw_sets, object_rows, paint, world_fields
 from tacfind.envs.objects import build_library, split_indices
-from tacfind.envs.packing import ShelfPacker
+from tacfind.envs.packing import ShelfPacker, throw
 from tacfind.envs.privileged import ObjectGeometry, actor_priv_dim, rot6d
 from tacfind.envs.proprio import HandTorque
 from tacfind.envs.randomize import Randomizer
@@ -248,10 +249,14 @@ class BinEnv:
         mujoco.mj_jacSite(m, d, jacp, None, self.tcp_site)
         lever = np.linalg.norm(jacp[:, self.vadr[:self.n_arm].cpu().numpy()], axis=0)
         limit = getattr(cfg, "arm_force_limit", None) or 0.0
-        self.comply_lead = t(limit * lever / m.actuator_gainprm[:self.n_arm, 0])
+        self.comply_lead = t(limit * lever / m.actuator_gainprm[:self.n_arm, 0]).clamp(
+            min=getattr(cfg, "min_arm_lead", 0.0))
         self.arm_limited = t(np.zeros(self.n), torch.bool)  # (N,) the compliance acted this step
         self.low_point = LowPoint(self)
-        if cfg.start.random:  # tcp lattice over the zone with the home orientation (shared with the explorer)
+        self.arm_starts = ArmStarts(self) if cfg.start.random and self.n_arm > 6 else None  # a 7-joint arm
+        if self.arm_starts:
+            self.start_top = self.arm_starts.top
+        elif cfg.start.random:  # tcp lattice over the zone with the home orientation (shared with the explorer)
             axes, q = solve_lattice(self, 0.0)
             self.start_axes, self.start_q = [t(a) for a in axes], t(q)[None]
             self.tilt_prob = getattr(cfg.start, "tilt_prob", 0.0)
@@ -319,7 +324,10 @@ class BinEnv:
             self.q_target[:, self.n_arm:] = torch.clamp(hand, self.q_lo[self.n_arm:], self.q_hi[self.n_arm:])
             self.grab_force = force
         if getattr(self.cfg, "arm_force_limit", None):  # compliance: under a large contact force the arm cannot push
-            over = (self.hand_contact_force().norm(dim=1) > self.cfg.arm_force_limit)[:, None]  # harder (`comply_lead`)
+            if self.robot.wrist_sensor:  # harder (`comply_lead`)
+                over = (self.hand_contact_force().norm(dim=1) > self.cfg.arm_force_limit)[:, None]
+            else:  # a robot that cannot measure the force never gets a larger lead
+                over = torch.ones(self.n, 1, dtype=torch.bool, device=self.device)
             lead = torch.where(over, self.comply_lead, self.lead[:self.n_arm])
             self.q_target[:, :self.n_arm] = torch.clamp(self.q_target[:, :self.n_arm], q[:, :self.n_arm] - lead, q[:, :self.n_arm] + lead)
             self.arm_limited = over[:, 0]
@@ -516,10 +524,13 @@ class BinEnv:
         self.place_robot(model, i, height)
 
     def place_robot(self, model: mujoco.MjModel, i: int, height: float | None = None) -> None:
-        """The robot base of a CPU model at world i's table height (or at `height`, m)."""
+        """The robot base of a CPU model at world i's table height (or at `height`, m), and the floor under a robot that
+        stands on it (`table.height`; for the pictures: the physics keeps one floor below the lowest case)."""
+        height = float((self.height[i] if self.tables else 0.0) if height is None else height)
         if self.tables:
-            height = float(self.height[i] if height is None else height)
             model.body("base").pos[2] = self.mjm.body("base").pos[2] - height
+        if getattr(self.cfg.table, "height", None):
+            model.geom("floor").pos[2] = self.table_z - self.cfg.table.height - height
 
     # ---------------------------------------------------------------------------------------------- internals --
     def _drop(self, mask: torch.Tensor) -> None:
@@ -527,6 +538,7 @@ class BinEnv:
         random (one per cell of a grid over the zone, cells shuffled, random 3-D orientation; an object whose bounding
         circle meets that of an earlier slot is left out, so a world with large objects holds fewer than n_active, at
         least one; `objects.inside_table` first moves each centre so that its bounding circle lies on the table top) |
+        darts (`packing.throw`: random spots, largest object first) |
         shelf (`packing.py`: resting faces, real footprints packed on shelves with a finger clearance)."""
         cfg, n, k, dev = self.cfg, self.n, self.k, self.device
         keys = torch.rand(n, k, generator=self.gen, device=dev)  # a random order of the world's slot bodies
@@ -535,6 +547,10 @@ class BinEnv:
         self.slot_valid = torch.where(mask[:, None], torch.arange(k, device=dev) < n_act[:, None], self.slot_valid)
         if self.packer is not None:
             xy, z, quat = self.packer.place(mask)
+        elif cfg.objects.packing == "darts":
+            xy, radius, valid = throw(self)
+            self.slot_valid = torch.where(mask[:, None], valid, self.slot_valid)
+            z, quat = self.table_z + radius + 0.005, None
         else:
             xy, radius = self._scatter(mask)
             z, quat = self.table_z + radius + 0.005, None
@@ -562,7 +578,7 @@ class BinEnv:
         """`packing: random`: centres xy (N, K, 2) on a shuffled grid over the zone and bounding radii (N, K), m; slots
         whose bounding circle meets an earlier one's become invalid."""
         cfg, n, k, dev = self.cfg, self.n, self.k, self.device
-        size, ncell = torch.tensor(cfg.zone.size, device=dev), torch.tensor(getattr(cfg.zone, "cells", GRID), device=dev)
+        size, ncell = torch.tensor(cfg.zone.size, device=dev), torch.tensor(GRID, device=dev)
         cell = torch.rand(n, int(ncell.prod()), generator=self.gen, device=dev).argsort(1)[:, :k]  # (N, K)
         cxy = torch.stack([cell % ncell[0], cell // ncell[0]], -1) + 0.5  # cell centres in cell units
         radius = self.clouds[self.lib_of(self.active), :, :3].norm(dim=-1).amax(-1)  # (N, K)
@@ -629,6 +645,8 @@ class BinEnv:
         the lattice top."""
         if not self.cfg.start.random:
             return None
+        if self.arm_starts:
+            return self.arm_starts.draw(self.bank_top[pick], self.height, self.gen)
         if self.tables:
             return self.tables.start_q(pick)
         u = torch.rand(self.n, 3, generator=self.gen, device=self.device)

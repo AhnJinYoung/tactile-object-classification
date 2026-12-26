@@ -1,0 +1,23 @@
+# @package _global_
+# v38: the matcher for the seated G1 with the Revo 2 Touch hand, one stage from random weights at 8 M parameters. The task,
+# rewards and schedules are v37's (blind_human_hand_ycb); what differs comes from the robot:
+#   robot       configs/robot/g1_revo2.yaml: 7 arm + 6 motor targets, no hand code, table top 0.50-0.65 m above the floor
+#   touch       91 pressure points in place of the pads' force, point and normal; no wrist force: arm motor torques
+#   scenes      3 to 5 objects in the 0.20 x 0.50 m the arm reaches
+#   forces      hand motors at most 0.9 x their effort; pads above 13.5 N cost (0.9 x the 15 N pinch force of the manual)
+defaults:
+  - blind_human_hand_ycb
+  - /robot/g1_revo2
+  - _self_
+name: blind_g1_revo2_ycb
+version: v38
+description: v38 G1 - seated Unitree G1 with the BrainCo Revo 2 Touch hand (91 pressure points), table 0.50-0.65 m, v37's task and rewards; 8 M, one stage.
+env:
+  n_slots: 5
+  n_active: [3, 5]
+  objects: {n_sets: 12}
+  obs_groups: [arm_q, arm_qd, hand_q, hand_qd, q_target, tcp_pose, hand_tau, tip_contact, prev_action, low_point]
+  collect:
+    pad_force_limit: 13.5
+    grip: {force_cap: 13.5}
+    posture: null

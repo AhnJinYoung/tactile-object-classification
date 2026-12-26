@@ -43,7 +43,7 @@ class PregraspBank:
         loose = getattr(cfg, "loose", None)
         self.loose = loose if loose is not None and loose.enabled else None
         types = getattr(cfg, "types", None)
-        self.types = vars(plain(types)) if types else None  # {name: node}
+        self.types = {k: g for k, g in vars(plain(types)).items() if g} if types else None  # {name: node}
         if self.types:
             assert cfg.capture == "touch" and all(set(g.need) <= set(PARTS) for g in self.types.values())
             self.need = torch.tensor([[p in g.need for p in PARTS] for g in self.types.values()], device=env.device)
@@ -53,11 +53,12 @@ class PregraspBank:
         """Collect the states (`cfg.steps` explorer steps on all worlds) and attach the bank to the env
         (`env.pregrasp`). seed: of the explorer's draws. Returns statistics for the run summary."""
         from tacfind.envs.explorer import CLOSE, HOLD, Explorer
+        from tacfind.envs.reach_grasp import ReachGrasp
         env, cfg, t0 = self.env, self.cfg, time.time()
         ex_cfg = env.cfg.explorer
         saved = ex_cfg.p_pull, ex_cfg.pull_target
         ex_cfg.p_pull, ex_cfg.pull_target = 1.0, 0.0  # every cycle the tilted pinch, on any object
-        ex = self.ex = Explorer(env, seed=seed, grasps=self.types)
+        ex = self.ex = (ReachGrasp if env.arm_starts else Explorer)(env, seed=seed, grasps=self.types)
         ex_cfg.p_pull, ex_cfg.pull_target = saved
         coupling = env.cfg.hand.coupling, env.soft_hand
         if self.types:  # tripod and hook postures need independent fingers

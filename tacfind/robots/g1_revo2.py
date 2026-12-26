@@ -38,6 +38,7 @@ WRIST_LINK = (0.08457647, (0.022004, 0.000495, 0.000539), (4.93e-5, 5.97e-5, 3.9
 SEATED = {"hip_pitch": -1.52, "hip_roll": 0.10, "hip_yaw": 0.0, "knee": 1.50, "ankle_pitch": 0.02, "ankle_roll": -0.10}
 LEFT_ARM = dict(shoulder_pitch=0.10, shoulder_roll=0.28, shoulder_yaw=0.0, elbow=1.35, wrist_roll=0.0, wrist_pitch=0.0,
                 wrist_yaw=0.0)  # hangs beside the chair, so that only the thighs limit how low the table can be
+PREFIX = {"right": HAND, "left": "idle_hand/"}  # everything named `hand/` is the hand that feels and grasps
 LEFT_HAND = 0.12  # flexion of the resting left hand, fraction of each motor's range
 # right arm start, rad: palm down 11 cm above the highest usable table (0.85 m) and at least 6 cm from every lower one,
 # so one start pose serves all heights and tells the policy nothing about the table
@@ -103,11 +104,12 @@ def g1_spec(root: Path, waist_free: bool) -> mujoco.MjSpec:
         g1.add_mesh(name=f"{side}_adapter", file=str((root / ADAPTER_DIR / f"{side}_base2_link.STL").resolve()))
         wrist.add_geom(name=f"{side}_adapter", type=mujoco.mjtGeom.mjGEOM_MESH, meshname=f"{side}_adapter",
                        pos=ADAPTER_POS, rgba=DARK, group=2, contype=0, conaffinity=0, mass=ADAPTER_MASS)
-        g1.attach(hand_spec(root, side), frame=wrist.add_frame(pos=MOUNT_POS, quat=quat(MOUNT_RPY[side])), prefix=HAND)
+        g1.attach(hand_spec(root, side), frame=wrist.add_frame(pos=MOUNT_POS, quat=quat(MOUNT_RPY[side])),
+                  prefix=PREFIX[side])
     sign = {"left": 1.0, "right": -1.0}  # roll and yaw joints mirror
     pose = {f"{s}_{j}_joint": q * (sign[s] if "roll" in j or "yaw" in j else 1.0)
             for s in sign for j, q in SEATED.items()} | {f"left_{j}_joint": q for j, q in LEFT_ARM.items()}
-    pose |= {n: LEFT_HAND * g1.joint(n).range[1] for n in (f"{HAND}left_{j}_joint" for j in MOTORS)}
+    pose |= {n: LEFT_HAND * g1.joint(n).range[1] for n in (f"{PREFIX['left']}left_{j}_joint" for j in MOTORS)}
     pose |= {e.name1: e.data[1] * pose[e.name2] for e in g1.equalities if e.name2 in pose}
     freeze(g1, pose | ({} if waist_free else dict.fromkeys(WAIST, 0.0)))
     return g1

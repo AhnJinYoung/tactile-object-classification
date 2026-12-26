@@ -38,8 +38,8 @@ def palmar_directions(env) -> torch.Tensor:
             out[b] = rot.T @ root[:, 0]
             continue
         if env.robot.palmar is not None:
-            finger = next(f for f in env.robot.palmar if f"_{f}_" in name)
-            out[b] = rot.T @ root @ torch.tensor(env.robot.palmar[finger])
+            face = next((v for f, v in env.robot.palmar.items() if f"_{f}_" in name), (1.0, 0.0, 0.0))  # else the palm
+            out[b] = rot.T @ root @ torch.tensor(face)
             continue
         link = b
         while not m.joint(int(m.body_jntadr[link])).name.endswith(FLEXION):

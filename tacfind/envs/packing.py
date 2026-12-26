@@ -4,6 +4,7 @@ the turned surface cloud) are packed largest first on shelves across the zone wi
 the leftover room is then spread at random between objects and shelves, and the layout is mirrored at random, so no
 cell or corner belongs to an object. Used by `BinEnv._drop` while the bank is built; episodes copy bank states.
 All worlds at once as tensor ops (a loop over the K slots only).
+`objects.packing: darts` (`throw`): random spots without a grid, for a zone too small for one cell per object.
 """
 
 import mujoco
@@ -155,3 +156,24 @@ class ShelfPacker:
         w, x, y, z = q.unbind(-1)
         c, s = h.cos(), h.sin()
         return torch.stack([c * w - s * z, c * x - s * y, c * y + s * x, c * z + s * w], -1)
+
+
+def throw(env, tries: int = 32) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    """`packing: darts`: largest object first, each at the first of `tries` uniform spots in the zone whose bounding circle
+    keeps `objects.packing_gap` from the earlier ones; an object without such a spot is left out.
+
+    Returns:
+        xy (N, K, 2) centres and radii (N, K), m; valid (N, K) bool: the slots that found a spot.
+    """
+    n, k, dev = env.n, env.k, env.device
+    size, centre = (torch.tensor(v, device=dev) for v in (env.cfg.zone.size, env.cfg.zone.center))
+    radius = env.clouds[env.lib_of(env.active), :, :3].norm(dim=-1).amax(-1)  # (N, K)
+    spots = centre + (torch.rand(n, k, tries, 2, generator=env.gen, device=dev) - 0.5) * size
+    order = torch.where(env.slot_valid, radius, -1.0).argsort(1, descending=True)
+    rows, xy, valid = torch.arange(n, device=dev), spots[:, :, 0].clone(), torch.zeros_like(env.slot_valid)
+    for j in order.unbind(1):
+        room = torch.cdist(spots[rows, j], xy) - radius[:, None] - radius[rows, j, None, None] - env.cfg.objects.packing_gap
+        free = (room.masked_fill(~valid[:, None], 1.0) >= 0).all(2)  # (N, T) clear of the objects placed so far
+        xy[rows, j] = spots[rows, j, free.float().argmax(1)]
+        valid[rows, j] = free.any(1) & env.slot_valid[rows, j]
+    return xy, radius, valid

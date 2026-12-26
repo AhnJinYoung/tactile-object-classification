@@ -176,7 +176,8 @@ objects:
                                # target one of the two (same shape, different softness)
   inside_table: false          # true: spawn centres moved so each bounding circle lies on the table top
   packing: random              # random: shuffled grid, random 3-D orientation, bounding circles | shelf: resting faces,
-                               # real footprints packed on shelves (envs/packing.py; the GSO set)
+                               # real footprints packed on shelves (envs/packing.py; the GSO set) | darts: random spots,
+                               # largest object first (envs/packing.py; small zones)
   packing_gap: 0.03            # shelf: m between footprints
   yaw_jitter: 15.0             # shelf: deg, uniform +- around the four box-aligned yaws
   min_objects: 1               # the bank keeps only scenes with at least this many objects

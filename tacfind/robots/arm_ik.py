@@ -1,6 +1,8 @@
-"""Batched inverse kinematics of the G1's right arm (optionally with the waist) on a torch device: put the grasp centre
-(`hand/right_tcp`) at a point with the palm facing a given direction; the turn about the palm normal stays free.
-Used by the reach check and to pose the arm for pictures.
+"""Batched inverse kinematics of the G1's right arm (optionally with the waist) on a torch device.
+
+`ArmIK.solve`: grasp centre (`hand/right_tcp`) at a point with the palm facing a given direction, the turn about the palm
+normal free (reach check, pictures). `ArmIK.solve_pose`: a full hand pose, the spare seventh joint kept near a preferred
+arm posture (start poses and scripted grasps of the environment, `poses.py`).
 """
 
 import mujoco
@@ -48,12 +50,15 @@ class ArmIK:
         """Grasp centre (N, 3) m, hand rotation (N, 3, 3) (x = palm normal, z = fingers) and the Jacobian (N, 6, J)."""
         n, k, axes, origins = len(q), 0, [], []
         p, r = torch.zeros(n, 3, device=self.device), torch.eye(3, device=self.device).expand(n, 3, 3)
+        links = []
         for pos, rot, axis in self.chain:
             p, r = p + r @ pos, r @ rot
             if axis is not None:
                 axes.append(r @ axis)
                 origins.append(p)
                 r, k = r @ _rot(axis, q[:, k]), k + 1
+                links.append((p, r))
+        self.links = links  # (position (N, 3), rotation (N, 3, 3)) of the body behind every joint at the last call
         w, o = torch.stack(axes, 2), torch.stack(origins, 2)
         return p, r, torch.cat([torch.cross(w, p[:, :, None] - o, dim=1), w], 1)
 
@@ -76,6 +81,27 @@ class ArmIK:
             jac = torch.cat([jac[:, :3], 0.3 * turn @ jac[:, 3:]], 1)
             step = jac.mT @ torch.linalg.solve(jac @ jac.mT + eye, err.clamp(-0.08, 0.08)[:, :, None])
             q = torch.clamp(q + step[:, :, 0], self.lo, self.hi)
+
+    def solve_pose(self, goal: torch.Tensor, rot: torch.Tensor, q: torch.Tensor, rest: torch.Tensor,
+                   iters: int = 100) -> tuple[torch.Tensor, torch.Tensor]:
+        """From the starts q (N, J) towards goal (N, 3) m and hand rotation rot (N, 3, 3); joint motion that does not
+        move the hand goes towards the posture `rest` (J,), rad.
+
+        Returns:
+            (N, J) joint angles, rad; (N,) bool: within 3 mm and 2 degrees.
+        """
+        eye6, eye = 1e-3 * torch.eye(6, device=self.device), torch.eye(len(self.joints), device=self.device)
+        for i in range(iters + 1):
+            p, r, jac = self.forward(q)
+            turn = 0.5 * torch.cross(r, rot, dim=1).sum(2)  # sin(angle) x axis of the rotation still missing
+            if i == iters:
+                aligned = (torch.einsum("nij,nij->n", r, rot) - 1) / 2 > np.cos(np.radians(2.0))
+                return q, ((goal - p).norm(dim=1) < 0.003) & aligned
+            err = torch.cat([goal - p, 0.3 * turn], 1).clamp(-0.08, 0.08)  # 0.3 m weighs radians against metres
+            jac = torch.cat([jac[:, :3], 0.3 * jac[:, 3:]], 1)
+            pinv = jac.mT @ torch.linalg.inv(jac @ jac.mT + eye6)  # (N, J, 6)
+            spare = (eye - pinv @ jac) @ (0.1 * (rest - q))[:, :, None]
+            q = torch.clamp(q + (pinv @ err[:, :, None] + spare)[:, :, 0], self.lo, self.hi)
 
 
 def arm_pose(m: mujoco.MjModel, goal: tuple, hand: tuple = HAND_HOME, normal: tuple = (0.0, 0.0, -1.0),

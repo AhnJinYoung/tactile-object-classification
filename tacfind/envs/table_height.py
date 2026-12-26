@@ -40,16 +40,21 @@ class TableHeight:
         self.value = torch.zeros(env.n, device=dev)
         self.base = env.mjm.body("base").id
         self.body_pos = torch.as_tensor(env.mjm.body_pos, dtype=torch.float32, device=dev)  # (nbody, 3)
-        self.top = env.table_z + env.cfg.explorer.z_range[1]  # highest start of the tcp, table frame, m
-        tilts = [0.0] + [env.cfg.explorer.grasp_tilt] * (len(env.start_q) - 1)
-        self.clear = torch.stack([torch.as_tensor(env.ik_clear[t], dtype=torch.float32, device=dev) for t in tilts])
         self.table_geom = env.mjm.geom("table").id
         self.arm_geom = torch.zeros(env.mjm.ngeom, dtype=torch.bool, device=dev)
         self.arm_geom[arm_links(env.mjm, env.robot)] = True
+        self.leads = None
+        if env.arm_starts:  # its own start poses (arm_starts.py)
+            self.top = env.arm_starts.top
+            return
+        self.top = env.table_z + env.cfg.explorer.z_range[1]  # highest start of the tcp, table frame, m
+        tilts = [0.0] + [env.cfg.explorer.grasp_tilt] * (len(env.start_q) - 1)
+        self.clear = torch.stack([torch.as_tensor(env.ik_clear[t], dtype=torch.float32, device=dev) for t in tilts])
         self.centre = torch.tensor(env.cfg.zone.center, device=dev)
         self.size = torch.tensor(env.cfg.zone.size, device=dev)
         self.best = self._best_spots()
-        self.leads = self._comply_leads() if getattr(env.cfg, "arm_force_limit", None) else None
+        if getattr(env.cfg, "arm_force_limit", None):
+            self.leads = self._comply_leads()
 
     def draw(self, mask: torch.Tensor) -> None:
         """New uniform heights for the worlds in `mask` (N,)."""

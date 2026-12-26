@@ -1,5 +1,8 @@
-"""MuJoCo simulation of the blind bin search: scene, tactile sensing, vectorised environment, scripted explorer."""
+"""Simulation environments. `BinEnv` loads on first use: the robot modules need the scene's constants, `BinEnv` the robots."""
 
-from tacfind.envs.bin_env import BinEnv
 
-__all__ = ["BinEnv"]
+def __getattr__(name: str):
+    if name == "BinEnv":
+        from tacfind.envs.bin_env import BinEnv
+        return BinEnv
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
