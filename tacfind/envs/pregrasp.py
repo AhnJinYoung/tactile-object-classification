@@ -169,6 +169,8 @@ class PregraspBank:
         deepest = lambda sel: torch.zeros(env.n, device=env.device).scatter_reduce(  # noqa: E731
             0, w, depth * sel, "amax")
         bad_table = deepest(on_table) > cfg.max_table_depth
+        if env.tables:  # a high table can also meet the arm
+            bad_table |= env.tables.arm_on_table(cfg.max_table_depth)
         bad_obj = deepest(~on_table) > cfg.max_object_depth
         lifted = (env._extent_z() > 0.01) & env.slot_valid  # every object still resting on the table
         lifted = (lifted if carried is None else lifted & (env.active != carried[:, None])).any(1)

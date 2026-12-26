@@ -97,7 +97,7 @@ def test_start_states_fit_the_table(env):
         lowest = env._extent_z()[env.slot_valid]
         assert (lowest.abs() < 0.01).all()  # objects rest on the table
         table, obj = hand_contacts(env)
-        assert not (table | obj).any()
+        assert not (table | obj).any() and not env.tables.arm_on_table(0.0).any()
         pads = env.geometry.pads()[..., 2] - env.table_z
         assert (pads > 0).all() and (env.sim.site_xpos[:, env.tcp_site, 2] <= env.tables.top + 0.01).all()
 

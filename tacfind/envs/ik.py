@@ -39,7 +39,8 @@ def solve_lattice(env, tilt: float = 0.0) -> tuple[list, np.ndarray]:
     """Arm joint angles reaching each tcp position of a lattice over the zone, tcp orientation = home tilted by `tilt`
     (cached on the env: the explorer and the start pose share the straight-down lattice). Base frame. With random table
     heights the z axis covers every height at the same spacing, each column is solved from the home height upwards and
-    downwards (one IK branch), and `env.ik_cells[tilt]` (nx-1, ny-1, nz-1) bool marks the cells the arm really reaches.
+    downwards (one IK branch), and `env.ik_clear[tilt]` (nx-1, ny-1, nz-1) holds per cell the highest table top, m, that
+    the arm links clear in it (`arm_clearance`; -inf: the arm does not reach the cell).
 
     Returns:
         axes: 3 coordinate arrays (x, y, z) of the lattice, m.
@@ -88,7 +89,8 @@ def solve_lattice(env, tilt: float = 0.0) -> tuple[list, np.ndarray]:
         err = error(p)
         return np.linalg.norm(err[:3]) < tol_p and np.linalg.norm(err[3:]) < tol_r
 
-    ok, mid = np.ones(out.shape[:3], bool), int(np.abs(axes[2] - z_home).argmin())
+    ok, clear, links = np.ones(out.shape[:3], bool), np.zeros(out.shape[:3]), arm_links(m) if heights else []
+    mid = int(np.abs(axes[2] - z_home).argmin())
     runs = [range(mid, nz), range(mid - 1, -1, -1)] if heights else [range(nz)]
     for ix, iy in np.ndindex(out.shape[:2]):
         for run in runs:
@@ -98,16 +100,39 @@ def solve_lattice(env, tilt: float = 0.0) -> tuple[list, np.ndarray]:
                 out[ix, iy, iz] = solve(p, 200 if good else 30)  # beyond the reach: few more tries
                 if heights:
                     good = ok[ix, iy, iz] = reached(p, 5e-3, 0.05)
+                    clear[ix, iy, iz] = arm_clearance(m, d, links, env.cfg.table.edge_x)
     if heights:  # a cell is usable if its corners are solutions and interpolating between them works (one branch)
-        cells = np.zeros(np.array(ok.shape) - 1, bool)
+        cells = np.full(np.array(ok.shape) - 1, -np.inf)
         for c in np.ndindex(cells.shape):
             box = tuple(slice(i, i + 2) for i in c)
             if ok[box].all():
                 d.qpos[q_arm] = out[box].reshape(8, 6).mean(0)
-                cells[c] = reached(np.array([axes[k][c[k]:c[k] + 2].mean() for k in range(3)]), 0.02, 0.1)
-        env.__dict__.setdefault("ik_cells", {})[tilt] = cells
+                if reached(np.array([axes[k][c[k]:c[k] + 2].mean() for k in range(3)]), 0.02, 0.1):
+                    cells[c] = min(clear[box].min(), arm_clearance(m, d, links, env.cfg.table.edge_x))
+        env.__dict__.setdefault("ik_clear", {})[tilt] = cells
     cache[tilt] = axes, out
     return axes, out
+
+
+def arm_links(m: mujoco.MjModel) -> list[int]:
+    """Collision geoms of the moving arm links (capsules and the last cylinder), without the hand."""
+    name = lambda g: m.body(int(m.geom_bodyid[g])).name  # noqa: E731
+    return [g for g in range(m.ngeom) if m.geom_contype[g] and m.geom_bodyid[g] > 0
+            and not name(g).startswith(("hand/", "obj"))]
+
+
+def arm_clearance(m: mujoco.MjModel, d: mujoco.MjData, links: list[int], edge_x: float) -> float:
+    """Highest table top (base frame, m) that stays below every arm link where the link is over the table (x below the
+    near edge `edge_x`), at the current kinematics: a higher table meets the arm, mostly the upper arm at that edge."""
+    top = np.inf
+    for g in links:
+        r, half = m.geom_size[g][:2]
+        p = d.geom_xpos[g] + np.linspace(-half, half, 21)[:, None] * d.geom_xmat[g].reshape(3, 3)[:, 2]
+        out = np.maximum(0.0, p[:, 0] - edge_x)  # how far each axis point is outside the edge
+        near = out < r
+        if near.any():
+            top = min(top, float((p[near, 2] - np.sqrt(r * r - out[near] ** 2)).min()))
+    return top
 
 
 def _cell(axes: list[torch.Tensor], p: torch.Tensor) -> tuple[list, list]:
@@ -120,10 +145,12 @@ def _cell(axes: list[torch.Tensor], p: torch.Tensor) -> tuple[list, list]:
     return corner, frac
 
 
-def lattice_ok(axes: list[torch.Tensor], cells: torch.Tensor, p: torch.Tensor, which: torch.Tensor) -> torch.Tensor:
-    """(N,) bool: the arm reaches p (N, 3) (base frame) in lattice `which` (N,); cells (L, nx-1, ny-1, nz-1) bool."""
+def lattice_clear(axes: list[torch.Tensor], clear: torch.Tensor, p: torch.Tensor,
+                  which: torch.Tensor) -> torch.Tensor:
+    """(N,) highest table top, m, the arm clears with the tcp at p (N, 3) (base frame) in lattice `which` (N,);
+    -inf: out of reach. clear: (L, nx-1, ny-1, nz-1), `env.ik_clear`."""
     (i, j, k), _ = _cell(axes, p)
-    return cells[which, i, j, k]
+    return clear[which, i, j, k]
 
 
 def lattice_q(axes: list[torch.Tensor], q_lattice: torch.Tensor, p: torch.Tensor,

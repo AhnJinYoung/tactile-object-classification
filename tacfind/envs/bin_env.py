@@ -40,8 +40,9 @@ REPO = Path(__file__).resolve().parents[2]
 N_ARM, N_HAND = 6, 22
 GROUP_SIZES = {"arm_q": 6, "arm_qd": 6, "hand_q": 22, "hand_qd": 22, "q_target": 28, "tcp_pose": 9, "tcp_wrench": 6,
                "tip_wrench": 30, "tip_force": 5, "tip_contact": 5, "tip_point": 15, "tip_normal": 15, "prev_action": 28,
-               "hand_tau": 22, "hand_err": 22, "low_point": 1}  # options: joint torque / vendor effort (proprio.py), target - angle,
-# height of the lowest pad above its lowest so far (table_height.py)
+               "hand_tau": 22, "hand_err": 22, "low_point": 1}
+# options: hand_tau joint torque / vendor effort (proprio.py), hand_err target - angle, low_point height of the lowest
+# pad above its lowest so far (table_height.py)
 GRID = (3, 4)  # cells of the object zone (x, y): one object per cell, so up to 12 objects never overlap
 PRIV_PER_SLOT = 10  # object position relative to the tcp (3), 6-D rotation (6), is-target flag (1)
 # priv is padded to cfg.n_slots slots: empty slots are all zeros (their is-target flag included)
@@ -440,7 +441,8 @@ class BinEnv:
     def place_robot(self, model: mujoco.MjModel, i: int, height: float | None = None) -> None:
         """The robot base of a CPU model at world i's table height (or at `height`, m)."""
         if self.tables:
-            model.body("base").pos[2] = self.mjm.body("base").pos[2] - float(self.height[i] if height is None else height)
+            height = float(self.height[i] if height is None else height)
+            model.body("base").pos[2] = self.mjm.body("base").pos[2] - height
 
     # ---------------------------------------------------------------------------------------------- internals --
     def _drop(self, mask: torch.Tensor) -> None:

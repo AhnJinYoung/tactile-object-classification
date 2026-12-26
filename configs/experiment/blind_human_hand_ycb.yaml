@@ -10,6 +10,8 @@ version: v37
 description: v37 - v36c with a random table height of +-0.5 m per episode.
 env:
   # --- table height (envs/table_height.py) ---
+  # Above about +0.1 m the upper arm meets the near table edge (table.edge_x -0.10, 10 cm from the robot's axis): at +0.5 m
+  # the straight hand reaches 35 % of the zone, the tilted one 8 % (edge at -0.30: 100 % and 65 %).
   randomize: {table_height: [-0.5, 0.5]}
   tactile_table: true
   arm_range: [1.2, 2.1, 2.4, 2.6, 1.5, 2.0]   # largest measured need: [0.95, 1.97, 2.27, 2.50, 0.68, 0.95] rad
