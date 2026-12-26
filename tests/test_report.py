@@ -309,8 +309,8 @@ def test_reports_tab_lists_versions_newest_first(tmp_path):
         {"version": "v3", "stage": "representation", "remark": "not fetched", "date": "2026-11-01", "run": "x_v3"}]))
     page, data, copied = build(runs, tmp_path / "build", tmp_path / "notes.yaml", versions=versions)
     tab = data["reports"]
-    assert [v["version"] for v in tab["versions"]] == ["v2", "v3", "v1"]  # date, then version number
-    v2, v3, v1 = tab["versions"]
+    assert [v["version"] for v in tab["versions"]] == ["v3", "v2", "v1"]  # by version number, not by date
+    v3, v2, v1 = tab["versions"]
     assert v2["title"] == "v2 - actor - 8M - second ★" and v1["title"] == "v1 - matcher"
     assert v2["steps"] == 8 * 1024 and v2["rewardShort"] == "sense, grab"
     assert ["contacts", "stiff (rigid 0.004 s, pad 0.012 s)"] in v2["defines"] and v2["lifted"] == 1
@@ -328,7 +328,7 @@ def test_reports_tab_lists_versions_newest_first(tmp_path):
     readme = tmp_path / "README.md"
     readme.write_text(f"# x\n{README_BEGIN}\nold\n{README_END}\nrest\n")
     assert update_readme(tab, readme)
-    assert readme.read_text().splitlines()[4].startswith("| v2 | actor - 8M - second ★ |")
+    assert readme.read_text().splitlines()[5].startswith("| v2 | actor - 8M - second ★ |")  # v3 is on line 4
 
 
 def test_ranking_picks_the_top_versions_without_the_reward():
