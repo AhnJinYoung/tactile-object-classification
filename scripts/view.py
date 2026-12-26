@@ -37,7 +37,7 @@ import torch  # noqa: E402
 from omegaconf import OmegaConf  # noqa: E402
 
 from tacfind.envs import BinEnv  # noqa: E402
-from tacfind.envs.explorer import Explorer  # noqa: E402
+from tacfind.envs.explorer import scripted  # noqa: E402
 from tacfind.viz import LiveViewer  # noqa: E402
 from tacfind.viz.run_policy import RunPolicy, run_config  # noqa: E402
 from tacfind.viz.window import KEYS, WindowViewer  # noqa: E402
@@ -110,7 +110,7 @@ def explorer_env(args: argparse.Namespace) -> tuple[BinEnv, dict]:
         print("[view] MuJoCo Warp on the CPU is far slower than real time; pass sim=cpu without a GPU", flush=True)
     print(f"[view] building {args.worlds} worlds ({cfg.sim} on {device}, bank {cfg.bank_size}) ...", flush=True)
     env = BinEnv(cfg, args.worlds, args.history, device, args.seed, args.split)
-    return env, {"explorer": Explorer(env, args.seed).act}
+    return env, {"explorer": scripted(env, args.seed).act}
 
 
 def run_policy(args: argparse.Namespace) -> RunPolicy:

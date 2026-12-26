@@ -22,7 +22,7 @@ from hydra import compose, initialize_config_dir  # noqa: E402
 from PIL import Image, ImageDraw  # noqa: E402
 
 from tacfind.envs.bin_env import REPO, BinEnv  # noqa: E402
-from tacfind.envs.explorer import Explorer  # noqa: E402
+from tacfind.envs.explorer import scripted  # noqa: E402
 from tacfind.envs.render import WorldRenderer, caption  # noqa: E402
 from tacfind.envs.scene import ROBOT  # noqa: E402
 from tacfind.proc import set_title  # noqa: E402
@@ -191,7 +191,7 @@ def main() -> None:
     g = torch.Generator(env.device).manual_seed(1)
     report["random"] = record(env, lambda o: torch.rand(env.n, env.n_arm + env.n_hand, generator=g, device=env.device) * 2 - 1,
                               round(args.random_s / dt), args.scenes, out / "preview_random.mp4", "random", 7)
-    report["explorer"] = record(env, Explorer(env, cfg.seed).act, round(args.explorer_s / dt), args.scenes,
+    report["explorer"] = record(env, scripted(env, cfg.seed).act, round(args.explorer_s / dt), args.scenes,
                                 out / "preview_explorer.mp4", "explorer", 7)
     (out / "sanity.json").write_text(json.dumps(report, indent=1))
     print(json.dumps({k: report[k] for k in ("random", "explorer")}, indent=1))

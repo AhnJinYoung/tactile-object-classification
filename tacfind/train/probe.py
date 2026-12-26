@@ -16,7 +16,7 @@ import torch
 from omegaconf import DictConfig
 
 from tacfind.envs.bin_env import BinEnv
-from tacfind.envs.explorer import Explorer
+from tacfind.envs.explorer import scripted
 from tacfind.train.logger import rates
 from tacfind.train.rollout import Rollout
 from tacfind.train.stages import Stage
@@ -41,7 +41,7 @@ class HeldoutProbe:
         lib_pos[env.lib_ids] = torch.arange(len(env.lib_ids), device=tr.dev)
         zeros = lambda dt=torch.float32: torch.zeros(cfg.n_envs, dtype=dt, device=tr.dev)  # noqa: E731
         self.state = dict(env=env, N=cfg.n_envs, buf=Rollout(cfg.n_envs, tr.T, tr.H, len(env.clouds), tr.dev),
-                          obs=env.reset(), clouds=env.clouds[env.lib_ids], lib_pos=lib_pos, explorer=Explorer(env, seed),
+                          obs=env.reset(), clouds=env.clouds[env.lib_ids], lib_pos=lib_pos, explorer=scripted(env, seed),
                           ep_ret=zeros(), ep_len=zeros(), contact_steps=zeros(torch.long), clip=None, live=None,
                           augment=False, memory=tr.new_memory(env))
         with self.lent(tr):

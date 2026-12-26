@@ -52,13 +52,12 @@ class PregraspBank:
     def build(self, seed: int = 1) -> dict:
         """Collect the states (`cfg.steps` explorer steps on all worlds) and attach the bank to the env
         (`env.pregrasp`). seed: of the explorer's draws. Returns statistics for the run summary."""
-        from tacfind.envs.explorer import CLOSE, HOLD, Explorer
-        from tacfind.envs.reach_grasp import ReachGrasp
+        from tacfind.envs.explorer import CLOSE, HOLD, scripted
         env, cfg, t0 = self.env, self.cfg, time.time()
         ex_cfg = env.cfg.explorer
         saved = ex_cfg.p_pull, ex_cfg.pull_target
         ex_cfg.p_pull, ex_cfg.pull_target = 1.0, 0.0  # every cycle the tilted pinch, on any object
-        ex = self.ex = (ReachGrasp if env.arm_starts else Explorer)(env, seed=seed, grasps=self.types)
+        ex = self.ex = scripted(env, seed=seed, grasps=self.types)
         ex_cfg.p_pull, ex_cfg.pull_target = saved
         coupling = env.cfg.hand.coupling, env.soft_hand
         if self.types:  # tripod and hook postures need independent fingers

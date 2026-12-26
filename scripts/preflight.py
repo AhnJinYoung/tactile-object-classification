@@ -78,9 +78,9 @@ def checks(cfg, device: str, state: dict) -> dict:
 
     def environment():
         from tacfind.envs.bin_env import BinEnv
-        from tacfind.envs.explorer import Explorer
+        from tacfind.envs.explorer import scripted
         env = state["env"] = BinEnv(cfg.env, 2, cfg.history, device, cfg.seed)
-        explorer, obs = Explorer(env), env.reset()
+        explorer, obs = scripted(env), env.reset()
         for _ in range(5):
             obs, reward, _, _ = env.step(explorer.act(obs))
         assert torch.isfinite(obs["o"]).all() and torch.isfinite(reward).all(), "non-finite observation or reward"

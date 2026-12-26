@@ -17,7 +17,7 @@ from omegaconf import DictConfig
 
 from tacfind.control.latent_hand import use_run_code
 from tacfind.envs.bin_env import BinEnv
-from tacfind.envs.explorer import Explorer
+from tacfind.envs.explorer import scripted
 from tacfind.envs.spatial_memory import SpatialMemory
 from tacfind.envs.tempo import Skill
 from tacfind.networks.model import Percept, TacFind
@@ -74,7 +74,7 @@ class Trainer:
             use_run_code(cfg, run_dir(cfg.resume))
         self.env = env = BinEnv(cfg.env, cfg.n_envs, cfg.history, str(device), seed, split, focus=training)
         self.dev, self.N, self.T, self.H = env.device, cfg.n_envs, cfg.rollout_steps, cfg.history
-        self.explorer = Explorer(env, seed)
+        self.explorer = scripted(env, seed)
         self.model = TacFind(cfg, env.spec).to(self.dev)
         self.resumed = load_resume(cfg.resume, self.dev) if cfg.resume else None  # pause / resume, checkpoint.py
         if self.resumed:

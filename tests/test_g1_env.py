@@ -7,8 +7,8 @@ import torch
 from hydra import compose, initialize_config_dir
 
 from tacfind.envs.bin_env import BinEnv
+from tacfind.envs.explorer import scripted
 from tacfind.envs.packing import throw
-from tacfind.envs.reach_grasp import ReachGrasp
 
 ROOT = Path(__file__).resolve().parents[1]
 pytestmark = pytest.mark.skipif(not (ROOT / "third_party/revo2_description").exists(), reason="G1 assets not fetched")
@@ -120,8 +120,7 @@ def test_thrown_objects_keep_apart(env):
 
 def test_scripted_grasps_reach_and_are_never_cut_off(env):
     """Most plans are reachable, the hand gets to objects, and no cycle (lift included) ends for leaving the zone."""
-    types = {k: g for k, g in vars(env.cfg.start.pregrasp.types).items() if g}
-    ex, obs = ReachGrasp(env, 0, types), env.reset()
+    ex, obs = scripted(env), env.reset()
     touched, planned = torch.zeros(N, dtype=torch.bool), []
     for _ in range(120):
         obs, _, _, info = env.step(ex.act(obs))

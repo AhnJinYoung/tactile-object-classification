@@ -40,6 +40,15 @@ def hand_points(env: BinEnv, posture) -> tuple[np.ndarray, np.ndarray, np.ndarra
     return (pinch - tcp) @ rot, (np.vstack(verts) - tcp) @ rot, rot
 
 
+def scripted(env: BinEnv, seed: int = 0, grasps: dict | None = None):
+    """The scripted actor of the env's robot (`act(obs)` -> joint actions): `ReachGrasp` for a robot with free arm start
+    poses (the G1), else `Explorer`. grasps: {name: node} of the pull grasps (None: the actor's own default)."""
+    if not env.arm_starts:
+        return Explorer(env, seed, grasps)
+    from tacfind.envs.reach_grasp import ReachGrasp
+    return ReachGrasp(env, seed, grasps or {k: g for k, g in vars(env.cfg.start.pregrasp.types).items() if g})
+
+
 class Explorer:
     """Batched scripted explorer.
 
