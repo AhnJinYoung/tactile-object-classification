@@ -265,17 +265,19 @@ def test_env_target_absent(cfg):
     env.sim.pool.shutdown()
 
 
-def test_leaving_the_search_space_costs_until_an_object_is_touched():
-    task = make(options(w_away=-0.05, away_height=0.15))
+def test_an_empty_hand_pays_for_leaving_the_search_space():
+    task = make(options(w_away=-0.05, away_height=0.15, away_end=0.4))
     a, info = torch.zeros(N, 28), {"height": torch.zeros(N, K), "timeout": torch.zeros(N, dtype=torch.bool)}
 
-    def term(tcp, r=None):  # tcp (N, 3), m; the space: +-0.5 m, up to 0.15 m
+    def step(tcp, r=None):  # tcp (N, 3), m; the space: +-0.5 m, up to 0.15 m
         world = SimpleNamespace(sim=SimpleNamespace(site_xpos=torch.tensor(tcp)[:, None]), tcp_site=0, table_z=0.0)
         space = SimpleNamespace(env=world, lo=torch.tensor([-0.5, -0.5]), size=torch.tensor([1.0, 1.0]))
         task.novelty.away = lambda height: Novelty.away(space, height)
-        return task(r or reading({}), info, a, a)[2]["r/away"].tolist()
+        _, done, out = task(r or reading({}), info, a, a)
+        assert not out["terminal"].any()  # leaving is a truncation
+        return out["r/away"].tolist(), done.tolist()
 
-    inside, above, far = [0.4, 0.0, 0.1], [0.0, 0.0, 0.40], [0.0, 3.5, 0.1]
-    assert term([inside, above]) == pytest.approx([0.0, -0.05])
-    assert term([above, far]) == pytest.approx([-0.05, -0.10])  # no more than two units
-    assert term([above, above], reading({(0, 1): [2]})) == pytest.approx([0.0, -0.05])  # touching an object: free
+    inside, above, far = [0.4, 0.0, 0.1], [0.0, 0.0, 0.40], [0.0, 1.0, 0.1]  # 0, 0.25 and 0.5 m away
+    assert step([inside, above]) == (pytest.approx([0.0, -0.05]), [False, False])
+    assert step([above, far]) == (pytest.approx([-0.05, -0.10]), [False, True])
+    assert step([far, far], reading({(0, 1): [2]})) == (pytest.approx([0.0, -0.10]), [False, True])  # touching: free
