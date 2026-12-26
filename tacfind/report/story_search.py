@@ -1,0 +1,77 @@
+"""Story block of v37 (`tacfind.report.story`): the matcher with the learned hand model and random table height,
+compared with v36b. Interim: rerun it after every milestone, it finds all fetched ones by itself. Laptop side, CPU
+(matplotlib, ffmpeg). Input: `runs/reports/<version>/metrics.jsonl` (v37, v36b) and, for v37,
+`milestones/v37_<M>M.mp4` and `tests_<M>M/` (near_* / search_*: evaluation json, fail_near / fail_search: failure
+json) of the checkpoint at M million env steps. Output: story.json, curves and page videos in
+`runs/reports/v37/story/`; captions are the `story/v37/*` comments of docs/report/notes.yaml.
+"""
+
+import json
+from pathlib import Path
+
+from tacfind.report.story import last_mean, pct
+from tacfind.report.story_free import object_counts, video_sections
+from tacfind.report.story_grip import SCENE_HEAD, scene_row
+from tacfind.report.story_ycb import collector_figure
+
+PANELS = (("rollout/success_search", "success from search starts", 100, "% of episodes"),
+          ("rollout/success_pregrasp", "success starting near an object", 100, "% of episodes"),
+          ("rollout/first_touch_within_5s_search", "search: touch within 5 s", 100, "% of episodes"),
+          ("rollout/left_end_rate", "ended by leaving the table (only v37)", 100, "% of episodes"),
+          ("rollout/pose_odd_frac", "odd hand pose", 100, "% of steps"))
+COLUMNS = (("rollout/success_pregrasp", "Success, near an object"),
+           ("rollout/success_search", "Success, search starts"),
+           ("rollout/first_touch_within_5s_search", "Search: touch within 5 s"),
+           ("rollout/idle_frac", "Hand high, touching nothing"), ("rollout/pose_odd_frac", "Odd hand pose"),
+           ("rollout/left_end_rate", "Episodes ended by leaving"))
+STARTS = (("search", "search start"), ("near", "start near an object"))
+
+
+def milestone_tests(store: Path) -> dict[int, Path]:
+    """{million env steps: folder} of the fetched `tests_<M>M` folders, ascending."""
+    return dict(sorted((int(p.name[len("tests_"):-1]), p) for p in store.glob("tests_*M") if p.is_dir()))
+
+
+def result_table(run: list[dict], ref: list[dict], names: tuple[str, str], step: float) -> dict:
+    """`COLUMNS` of run and reference at the same env step (mean of the last 10 logs)."""
+    show = lambda v: "not logged" if v != v else pct(v)  # noqa: E731
+    return {"head": ["Version, env steps", *[label for _, label in COLUMNS]],
+            "rows": [[f"{n}, {step / 1e6:.0f} M", *[show(last_mean(rows, k, step)) for k, _ in COLUMNS]]
+                     for n, rows in zip(names, (run, ref))]}
+
+
+def checkpoint_table(tests: dict[int, Path]) -> dict:
+    """Successes over all training objects per milestone, one object on the table, from both kinds of start."""
+    total = lambda t, s: "{} of {}".format(*map(sum, zip(*object_counts(t, s).values())))  # noqa: E731
+    return {"head": ["Env steps", "Success, hand starts near the object", "Success, search start"],
+            "rows": [[f"{m} M", total(t, "near"), total(t, "search")] for m, t in tests.items()]}
+
+
+def scene_table(tests: dict[int, Path]) -> dict:
+    """How the episodes in scenes with several objects end, per start and milestone (counts)."""
+    counts = lambda t, s: json.loads((t / f"fail_{s}" / "clutter_failures_train.json").read_text())[0]  # noqa: E731
+    return {"head": ["Env steps, start", *SCENE_HEAD],
+            "rows": [scene_row(f"{m} M, {label}", counts(t, start))
+                     for start, label in STARTS for m, t in tests.items()]}
+
+
+def build_v37(store: Path, ref_store: Path) -> None:
+    """Curves, videos and story.json of v37 from `store` (= runs/reports/v37), compared with v36b in `ref_store`."""
+    from tacfind.report.versions import read_run
+    run, ref, names = read_run(store), read_run(ref_store)["rows"], ("v37", "v36b")
+    rows, tests, out = run["rows"], milestone_tests(store), store / "story"
+    planned = run["cfg"]["train"]["stages"]["collector"]["iters"] * rows[0]["step"] / 1e6
+    newest = max(tests)
+    out.mkdir(parents=True, exist_ok=True)
+    collector_figure(rows, ref, names, out / "curves.webp", PANELS, "upper left", x_max=planned)
+    state = "Interim result" if rows[-1]["step"] / 1e6 < planned else "Result"
+    sections = [
+        *video_sections(store, out),  # newest first; the page opens with them
+        {"id": "result", "heading": f"{state} at {newest} M of {planned:.0f} M env steps",
+         "table": result_table(rows, ref, names, newest * 1e6)},
+        {"id": "curves", "heading": "v37 against v36b over training", "figure": "curves.webp"},
+        {"id": "objects", "heading": "Checkpoints: 30 training objects, 10 attempts each",
+         "table": checkpoint_table(tests)},
+        {"id": "scenes", "heading": "Checkpoints: scenes with several objects", "table": scene_table(tests)},
+        {"id": "next", "heading": "What we expect next (prediction)"}]
+    (out / "story.json").write_text(json.dumps({"sections": sections}, indent=1))

@@ -36,9 +36,9 @@ def mean_before(rows: list[dict], key: str, step: float, n: int = N_MEAN) -> flo
 
 
 def collector_figure(run: list[dict], ref: list[dict], names: tuple[str, str], path: Path, panels: tuple = PANELS,
-                     legend: str = "lower right") -> None:
-    """2 x 3 `panels` against million env steps, run (orange) and reference (blue), gates of `PANELS` dashed; the
-    legend sits at `legend` in the first panel."""
+                     legend: str = "lower right", x_max: float = 1050) -> None:
+    """Up to 2 x 3 `panels` against million env steps (0 to `x_max`), run (orange) and reference (blue), gates of
+    `PANELS` dashed; the legend sits at `legend` in the first panel."""
     with plt.rc_context(BIG):
         fig, axes = plt.subplots(2, 3, figsize=(16, 8.4))
         for ax, (key, title, scale, unit) in zip(axes.flat, panels):
@@ -52,7 +52,9 @@ def collector_figure(run: list[dict], ref: list[dict], names: tuple[str, str], p
             ax.set_ylim(0, 0.8 if key == "ppo/action_std" else scale)
             ax.set_title(title, loc="left")
             ax.set_ylabel(unit)
-            ax.set_xlim(0, 1050)
+            ax.set_xlim(0, x_max)
+        for ax in axes.flat[len(panels):]:
+            ax.set_visible(False)
         axes[0, 0].legend(loc=legend, frameon=False)
         for ax in axes[1]:
             ax.set_xlabel("million env steps")
