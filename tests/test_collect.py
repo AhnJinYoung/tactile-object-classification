@@ -8,6 +8,7 @@ import torch
 from tacfind.envs.bin_env import BinEnv
 from tacfind.envs.collect import CollectTask
 from tacfind.envs.explorer import Explorer
+from tacfind.envs.novelty import Novelty
 
 N, K = 2, 3
 
@@ -262,3 +263,19 @@ def test_env_target_absent(cfg):
     assert env.target_present.tolist() == [True, False, False, False]
     assert int(env.target_lib()[0]) == int(env.lib_of(env.active_target())[0])
     env.sim.pool.shutdown()
+
+
+def test_leaving_the_search_space_costs_until_an_object_is_touched():
+    task = make(options(w_away=-0.05, away_height=0.15))
+    a, info = torch.zeros(N, 28), {"height": torch.zeros(N, K), "timeout": torch.zeros(N, dtype=torch.bool)}
+
+    def term(tcp, r=None):  # tcp (N, 3), m; the space: +-0.5 m, up to 0.15 m
+        world = SimpleNamespace(sim=SimpleNamespace(site_xpos=torch.tensor(tcp)[:, None]), tcp_site=0, table_z=0.0)
+        space = SimpleNamespace(env=world, lo=torch.tensor([-0.5, -0.5]), size=torch.tensor([1.0, 1.0]))
+        task.novelty.away = lambda height: Novelty.away(space, height)
+        return task(r or reading({}), info, a, a)[2]["r/away"].tolist()
+
+    inside, above, far = [0.4, 0.0, 0.1], [0.0, 0.0, 0.40], [0.0, 3.5, 0.1]
+    assert term([inside, above]) == pytest.approx([0.0, -0.05])
+    assert term([above, far]) == pytest.approx([-0.05, -0.10])  # no more than two units
+    assert term([above, above], reading({(0, 1): [2]})) == pytest.approx([0.0, -0.05])  # touching an object: free

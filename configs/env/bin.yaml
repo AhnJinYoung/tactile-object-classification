@@ -390,6 +390,9 @@ collect:                       # task collect: per-step weights, sense < lift < 
   new_cell_free: false         # true: no pay for new cells while an object is carried
   cell_size: 0.05              # m, grid over the object zone + 5 cm
   cell_height: 0.02            # m above the table top
+  w_away: 0.0                  # (<= 0) per step x min(d / 0.25 m, 2), d = distance of the tcp from the space over the zone
+                               # (+ 5 cm), while no pad feels an object and nothing is carried
+  away_height: 0.15            # m above the table: top of that space
   tempo:                       # speed and smoothness (envs/tempo.py)
     w_fast: 0.0                # x (1 - t / timeout) once, at the success
     w_jerk: 0.0                # x skill x mean squared action change, a penalty per step

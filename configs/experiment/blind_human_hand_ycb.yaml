@@ -4,6 +4,7 @@
 # freedom around one jaw. Against v36c (blind_free_grip_ycb_solid):
 #   actions     6 arm + 10 hand code + 22 corrections
 #   search      0.03 per new table cell swept below 2 cm while nothing is carried; finishing early pays up to 30
+#               leaving the space over the table costs, growing with the distance
 #   smoothness  action changes and idle finger motion cost, phased in with the search success (skill)
 #   shake       pulses grow with the same skill from 0.5-1.5 to 1.0-2.5 x the object's weight
 #   starts      near-object starts 50 % -> 5 % over the first quarter of the run
@@ -24,6 +25,7 @@ env:
   collect:
     w_new_cell: 0.03
     new_cell_free: true
+    w_away: -0.05   # without it the hand learned to leave the table (first try: 0.6 m from the objects at 32 M steps)
     tempo: {w_fast: 30.0, w_jerk: 0.3, w_motion: 0.1}
     skill: {enabled: true, goal: 0.6}   # v36b reached 0.47 search success at 600 M steps: 0.7 might never be met
     shake: {hard_scale: [1.0, 2.5]}
