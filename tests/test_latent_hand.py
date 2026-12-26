@@ -135,7 +135,7 @@ def test_speed_limits_and_corrections(cfg, tmp_path):
 
 def test_wanted_pose_stays_near_the_target(cfg, tmp_path):
     """A code that asks for 0.09 rad per step against 0.042: the target follows at full speed, the wanted pose stays
-    within `lead`, and a reversed command turns the target within 3 steps, also after a blocked target."""
+    within `lead`, and a reversed command turns the target within 4 steps (0.4 / 0.13 rad), also after a block."""
     hand = make_env(cfg, tmp_path).latent
     hand.code = SimpleNamespace(decode=lambda z: 0.6 * z[:, :1].expand(-1, 22))
     hand.z[:], hand.c[:], hand.cap[:] = 0, 0, 0.2
@@ -152,9 +152,9 @@ def test_wanted_pose_stays_near_the_target(cfg, tmp_path):
             hand(a, q)
         assert (hand.want - q).abs().max() <= hand.cfg.lead + 1e-5
         path = [q]
-        for _ in range(3):
+        for _ in range(4):
             path.append(hand(-a, path[-1]))
-        assert (path[3] < path[2]).all()
+        assert (path[4] < path[3]).all()
         q = path[-1]
     far = hand.want + 0.5  # the target jumped away: moves towards it always pass
     z = hand.z.clone()
