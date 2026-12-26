@@ -185,6 +185,8 @@ class PregraspBank:
                  } if self.loose else {}  # hand target - angle (rad): the squeeze; a touch state starts without
         if self.types:
             extra["kind"] = ex.kind[ok]
+        if env.tables:  # the state only fits the table height it was built at
+            extra["table"] = env.height[ok]
         return extra | {"arm": q[ok, :6], "hand": q[ok, 6:], "pose": env._obj_rows(env.sim.qpos, env.obj_qadr, 7)[ok],
                 "active": env.active[ok], "valid": env.slot_valid[ok], "set": env.world_set[ok],
                 "aim_lib": env.lib_of(ex.aim)[ok]}

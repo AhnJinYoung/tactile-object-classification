@@ -80,7 +80,7 @@ class Recorder:
         if on.any():
             keep = ~done  # info fields of a finished world belong to its last episode
             st = {"qpos": env.sim.qpos, "tcp": env.sim.site_xpos[:, env.tcp_site], "pts": r["point_base"],
-                  "pts_valid": r["valid"], "force": force, "lift": info["r/lift"] * keep,
+                  "pts_valid": r["valid"], "table_dz": env.height, "force": force, "lift": info["r/lift"] * keep,
                   "carried": (info["m/lifted_frac"] > 0) & keep, "height": h * keep,
                   "clamp": (get("clamp") > 0) & keep, "strict": (get("c/lift_clamped_strict") > 0) & keep,
                   "hold": get("hold_s") * keep, "shake": get("shake_n") * keep,
@@ -165,7 +165,7 @@ class Clips:
         out, meta = [], []
         for f in frames:
             if f["on"][w] and int(f["ep"][w]) in ep_range:
-                st = {k: f[k][w].numpy() for k in ("qpos", "tcp", "pts", "pts_valid")}
+                st = {k: f[k][w].numpy() for k in ("qpos", "tcp", "pts", "pts_valid", "table_dz")}
                 out.append(caption(self.ren(w, st), text(f, w, self.dt, head(int(f["ep"][w])), self.names,
                                                          self.hold_time)))
                 meta.append({k: float(f[k][w].float().max()) for k in ("hold", "clamp", "height", "carried")})

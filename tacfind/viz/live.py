@@ -275,6 +275,7 @@ class LiveViewer:
         d.ctrl[:] = (self.q_manual if self.driver == "manual" and self.q_manual is not None
                      else env.q_target[w]).cpu().numpy()  # slider positions: what drives the world
         d.time = float(s["t"]) * env.cfg.timestep * env.cfg.substeps
+        env.place_robot(self.model, w)
         mujoco.mj_forward(self.model, d)
         c = {k: v.cpu().numpy() for k, v in env.sim.contacts().items()}
         sel = c["valid"] & (c["world"] == w)

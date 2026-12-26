@@ -197,6 +197,8 @@ randomize:
   friction_per_part: false     # physics-gap checks: one friction_scale factor per collision hull
   ranges: config               # config: mass_scale / friction_scale for every object | material (gso67): each
                                # object's mass range and each piece's material friction range (envs/randomize.py)
+  table_height: [0.0, 0.0]     # m, uniform per world and reset, relative to `table.top_z` (envs/table_height.py: the
+                               # robot base moves, the world frame stays the table's); [0, 0]: off
   force_noise: 0.05            # std of Gaussian noise on each fingertip force component, N (moment: x 0.01 m)
   force_threshold: [0.15, 0.25]   # per-world contact threshold, N (replaces force_threshold when enabled)
 
@@ -232,6 +234,8 @@ stagger_start: false           # true: the first reset gives every world a rando
 # hand_tau       22  hand servo torque / the joint's vendor URDF effort                Sharpa SDK joint torque
 #                    (estimated from motor current), noise `hand_tau_noise`
 # hand_err       22  hand target - angle, same scaling as hand_q (a torque proxy under the position servo)
+# low_point       1  height of the lowest fingertip pad above the lowest any pad has    UR + Sharpa kinematics
+#                    reached this episode / 0.25 m, clamped to [0, 4]
 hand_tau_noise: [0.0, 0.0]     # std of the hand_tau noise: [N m, fraction of the reading] (sensor spec 0.003, 0.05)
 obs_groups: [arm_q, arm_qd, hand_q, hand_qd, q_target, tcp_pose, tcp_wrench, tip_wrench, tip_contact, tip_point,
              tip_normal, prev_action]

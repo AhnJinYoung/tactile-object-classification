@@ -28,9 +28,18 @@ def tilt_rotation(tilt: float, rot_tcp: np.ndarray) -> np.ndarray:
     return rot.reshape(3, 3)
 
 
+def height_range(cfg) -> tuple[float, float]:
+    """Range of the table height above the nominal table, m (`randomize.table_height`, table_height.py); (0, 0): off."""
+    r = getattr(cfg, "randomize", None)
+    lo, hi = getattr(r, "table_height", None) or (0.0, 0.0)
+    return (float(lo), float(hi)) if r is not None and getattr(r, "enabled", True) else (0.0, 0.0)
+
+
 def solve_lattice(env, tilt: float = 0.0) -> tuple[list, np.ndarray]:
     """Arm joint angles reaching each tcp position of a lattice over the zone, tcp orientation = home tilted by `tilt`
-    (cached on the env: the explorer and the start pose share the straight-down lattice).
+    (cached on the env: the explorer and the start pose share the straight-down lattice). Base frame. With random table
+    heights the z axis covers every height at the same spacing, each column is solved from the home height upwards and
+    downwards (one IK branch), and `env.ik_cells[tilt]` (nx-1, ny-1, nz-1) bool marks the cells the arm really reaches.
 
     Returns:
         axes: 3 coordinate arrays (x, y, z) of the lattice, m.
@@ -43,34 +52,78 @@ def solve_lattice(env, tilt: float = 0.0) -> tuple[list, np.ndarray]:
     d = mujoco.MjData(m)
     d.qpos[:] = env.qpos0.cpu().numpy()
     mujoco.mj_kinematics(m, d)
-    rot_home = d.site_xmat[env.tcp_site].reshape(3, 3)
+    rot_home, z_home = d.site_xmat[env.tcp_site].reshape(3, 3), d.site_xpos[env.tcp_site, 2]
     rot_goal = tilt_rotation(tilt, rot_home) @ rot_home
     half = np.asarray(env.cfg.zone.size) / 2 + cfg.lattice_margin
     axes = [np.linspace(c - h, c + h, n) for c, h, n in zip(env.cfg.zone.center, half, cfg.lattice[:2])]
-    axes.append(np.linspace(*cfg.z_range, cfg.lattice[2]))
+    (z0, z1), nz, (lo_h, hi_h) = cfg.z_range, cfg.lattice[2], height_range(env.cfg)
+    heights = lo_h != 0 or hi_h != 0
+    if heights:
+        nz = int(np.ceil((z1 - z0 + hi_h - lo_h) / ((z1 - z0) / (nz - 1)) - 1e-6)) + 1
+    axes.append(np.linspace(z0 + lo_h, z1 + hi_h, nz))
     q_arm, dofs = env.qadr[:N_ARM].cpu().numpy(), env.vadr[:N_ARM].cpu().numpy()
     lo, hi = env.q_lo[:N_ARM].cpu().numpy(), env.q_hi[:N_ARM].cpu().numpy()
-    out = np.zeros((*cfg.lattice, 6))
+    q_home = env.q_home[:N_ARM].cpu().numpy()
+    out = np.zeros((len(axes[0]), len(axes[1]), nz, 6))
     jacp, jacr = np.zeros((3, m.nv)), np.zeros((3, m.nv))
-    for ix, x in enumerate(axes[0]):
-        for iy, y in enumerate(axes[1]):
-            d.qpos[q_arm] = env.q_home[:N_ARM].cpu().numpy()
-            for iz, z in enumerate(axes[2]):
-                for _ in range(200):
-                    mujoco.mj_kinematics(m, d)
-                    mujoco.mj_comPos(m, d)
-                    rot = d.site_xmat[env.tcp_site].reshape(3, 3)
-                    err = np.concatenate([np.array([x, y, z]) - d.site_xpos[env.tcp_site],
-                                          0.5 * np.cross(rot, rot_goal, axis=0).sum(1)])  # small-angle rotation error
-                    mujoco.mj_jacSite(m, d, jacp, jacr, env.tcp_site)
-                    jac = np.vstack([jacp[:, dofs], jacr[:, dofs]])
-                    dq = jac.T @ np.linalg.solve(jac @ jac.T + 1e-4 * np.eye(6), np.clip(err, -0.05, 0.05))
-                    d.qpos[q_arm] = np.clip(d.qpos[q_arm] + dq, lo, hi)
-                    if np.linalg.norm(err) < 1e-4:
-                        break
-                out[ix, iy, iz] = d.qpos[q_arm]
+
+    def error(p) -> np.ndarray:  # position (m) and small-angle rotation error of the current pose
+        mujoco.mj_kinematics(m, d)
+        rot = d.site_xmat[env.tcp_site].reshape(3, 3)
+        return np.concatenate([p - d.site_xpos[env.tcp_site], 0.5 * np.cross(rot, rot_goal, axis=0).sum(1)])
+
+    def solve(p, iterations: int = 200) -> np.ndarray:
+        for _ in range(iterations):
+            err = error(p)
+            mujoco.mj_comPos(m, d)
+            mujoco.mj_jacSite(m, d, jacp, jacr, env.tcp_site)
+            jac = np.vstack([jacp[:, dofs], jacr[:, dofs]])
+            dq = jac.T @ np.linalg.solve(jac @ jac.T + 1e-4 * np.eye(6), np.clip(err, -0.05, 0.05))
+            d.qpos[q_arm] = np.clip(d.qpos[q_arm] + dq, lo, hi)
+            if np.linalg.norm(err) < 1e-4:
+                break
+        return d.qpos[q_arm].copy()
+
+    def reached(p, tol_p: float, tol_r: float) -> bool:
+        err = error(p)
+        return np.linalg.norm(err[:3]) < tol_p and np.linalg.norm(err[3:]) < tol_r
+
+    ok, mid = np.ones(out.shape[:3], bool), int(np.abs(axes[2] - z_home).argmin())
+    runs = [range(mid, nz), range(mid - 1, -1, -1)] if heights else [range(nz)]
+    for ix, iy in np.ndindex(out.shape[:2]):
+        for run in runs:
+            d.qpos[q_arm], good = out[ix, iy, mid] if run.step < 0 else q_home, True
+            for iz in run:
+                p = np.array([axes[0][ix], axes[1][iy], axes[2][iz]])
+                out[ix, iy, iz] = solve(p, 200 if good else 30)  # beyond the reach: few more tries
+                if heights:
+                    good = ok[ix, iy, iz] = reached(p, 5e-3, 0.05)
+    if heights:  # a cell is usable if its corners are solutions and interpolating between them works (one branch)
+        cells = np.zeros(np.array(ok.shape) - 1, bool)
+        for c in np.ndindex(cells.shape):
+            box = tuple(slice(i, i + 2) for i in c)
+            if ok[box].all():
+                d.qpos[q_arm] = out[box].reshape(8, 6).mean(0)
+                cells[c] = reached(np.array([axes[k][c[k]:c[k] + 2].mean() for k in range(3)]), 0.02, 0.1)
+        env.__dict__.setdefault("ik_cells", {})[tilt] = cells
     cache[tilt] = axes, out
     return axes, out
+
+
+def _cell(axes: list[torch.Tensor], p: torch.Tensor) -> tuple[list, list]:
+    """Lattice cell (3 x (N,) long) of the points p (N, 3), clamped to the lattice, and the fractions inside it."""
+    corner, frac = [], []
+    for k, ax in enumerate(axes):
+        u = ((p[:, k] - ax[0]) / (ax[1] - ax[0])).clamp(0, len(ax) - 1 - 1e-4)
+        corner.append(u.floor().long())
+        frac.append(u - u.floor())
+    return corner, frac
+
+
+def lattice_ok(axes: list[torch.Tensor], cells: torch.Tensor, p: torch.Tensor, which: torch.Tensor) -> torch.Tensor:
+    """(N,) bool: the arm reaches p (N, 3) (base frame) in lattice `which` (N,); cells (L, nx-1, ny-1, nz-1) bool."""
+    (i, j, k), _ = _cell(axes, p)
+    return cells[which, i, j, k]
 
 
 def lattice_q(axes: list[torch.Tensor], q_lattice: torch.Tensor, p: torch.Tensor,
@@ -83,11 +136,7 @@ def lattice_q(axes: list[torch.Tensor], q_lattice: torch.Tensor, p: torch.Tensor
     Returns:
         (N, 6) arm joint angles, rad.
     """
-    corner, frac = [], []
-    for k, ax in enumerate(axes):
-        u = ((p[:, k] - ax[0]) / (ax[1] - ax[0])).clamp(0, len(ax) - 1 - 1e-4)
-        corner.append(u.floor().long())
-        frac.append(u - u.floor())
+    corner, frac = _cell(axes, p)
     which = torch.zeros(len(p), dtype=torch.long, device=p.device) if which is None else which
     out = 0.0
     for c in np.ndindex(2, 2, 2):

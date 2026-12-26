@@ -102,9 +102,9 @@ class Explorer:
         return float(err)
 
     def arm_q(self, p: torch.Tensor, tilted: torch.Tensor | None = None) -> torch.Tensor:
-        """Trilinear lattice interpolation: tcp positions p (N, 3) m -> (N, 6) arm angles, rad. tilted (N,): lattice, 0
+        """Trilinear lattice interpolation: tcp positions p (N, 3) world frame, m -> (N, 6) arm angles, rad. tilted (N,): lattice, 0
         or False = fingers down, 1 + i = pull grasp i (True: the first)."""
-        return lattice_q(self.axes, self.q_lattice, p, None if tilted is None else tilted.long())
+        return lattice_q(self.axes, self.q_lattice, self.env.to_base(p), None if tilted is None else tilted.long())
 
     def _rand(self, *shape) -> torch.Tensor:
         return torch.rand(self.n, *shape, generator=self.gen, device=self.env.device)

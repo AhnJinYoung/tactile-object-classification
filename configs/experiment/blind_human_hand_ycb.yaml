@@ -1,0 +1,17 @@
+# @package _global_
+# v37 (matcher): v36c's settings with the 8 M network. Table part: the table height is random per episode, +-0.5 m, and
+# the pads feel the table (the blind hand cannot find an unknown table otherwise).
+defaults:
+  - blind_free_grip_ycb_solid
+  - override /scale: grasp_8m
+  - _self_
+name: blind_human_hand_ycb
+version: v37
+description: v37 - v36c with a random table height of +-0.5 m per episode.
+env:
+  # --- table height (envs/table_height.py) ---
+  randomize: {table_height: [-0.5, 0.5]}
+  tactile_table: true
+  arm_range: [1.2, 2.1, 2.4, 2.6, 1.5, 2.0]   # largest measured need: [0.95, 1.97, 2.27, 2.50, 0.68, 0.95] rad
+  obs_groups: [arm_q, arm_qd, hand_q, hand_qd, q_target, tcp_pose, tcp_wrench, tip_wrench, tip_contact, tip_point,
+               tip_normal, prev_action, low_point]
