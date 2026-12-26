@@ -93,6 +93,8 @@ hand:
     spread: 0.2                # rad: finger abduction and the pinky's palm joint around their pinned targets
     start: 0.1                 # share of the ranges at the start of the stage
     anneal: 0.4                # share of the stage until they are fully open
+  self_contact: false          # true: different fingers collide (scene.add_finger_pairs); false: they pass through each
+                               # other, which only a coupled jaw (claw) mostly avoids
   pinky_cmc: 0.0               # rad: the pinned target of the pinky's palm joint under coupling
   mode: joints                 # joints: the policy's 28 joint increments | grab: whole-hand grab primitive
                                # (control/grab.py; the grip rate is the mean of the action's flexion components)

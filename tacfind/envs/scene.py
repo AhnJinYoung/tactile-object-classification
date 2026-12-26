@@ -10,6 +10,7 @@ weight cancelled by an applied force (set by `BinEnv`), so they never touch anyt
 """
 
 import re
+from itertools import combinations
 from pathlib import Path
 
 import mujoco
@@ -25,7 +26,8 @@ HAND = "hand/"  # name prefix of every hand element
 FINGERS = ("thumb", "index", "middle", "ring", "pinky")
 ARM_JOINTS = ("shoulder_pan", "shoulder_lift", "elbow", "wrist_1", "wrist_2", "wrist_3")
 # Collision bitmasks (contact iff contype_a & conaffinity_b or contype_b & conaffinity_a): robot-robot contacts are
-# off (saves the costly finger mesh-mesh tests), everything else collides.
+# off (saves the costly finger mesh-mesh tests; `hand.self_contact` adds those between different fingers as explicit
+# pairs), everything else collides.
 ROBOT, STATIC, OBJECT, HULL_HOLDER = 1, 2, 4, 8
 GEOM_TYPE = {
     "box": mujoco.mjtGeom.mjGEOM_BOX,
@@ -44,6 +46,7 @@ MAX_HULLS = 5  # CoACD hulls per YCB object (at most; see ycb.py)
 # against a rubber-like fingertip), condim and solref / solimp, by MuJoCo's rule that the higher-priority geom's contact
 # parameters are used (MuJoCo docs, Modeling > Contact parameters; mujoco_warp collision_core.contact_material_params).
 GSO_PRIORITY = 3
+FINGER_LINKS = ("PP", "MP", "DP", "elastomer")  # collision geoms of a finger beyond its base joint; the thumb has no MP
 NULL_MESH = "null"  # 1 mm tetrahedron for the unused hull geoms of a slot
 RGBA = ((0.85, 0.35, 0.25, 1), (0.25, 0.55, 0.85, 1), (0.95, 0.75, 0.2, 1), (0.6, 0.4, 0.8, 1), (0.9, 0.5, 0.7, 1))
 
@@ -101,9 +104,23 @@ def robot_spec(cfg, root: Path) -> mujoco.MjSpec:
     for kind in ("force", "torque"):
         arm.add_sensor(name=f"flange_{kind}", type=getattr(mujoco.mjtSensor, f"mjSENS_{kind.upper()}"),
                        objtype=mujoco.mjtObj.mjOBJ_SITE, objname=f"{HAND}flange")
+    if getattr(cfg.hand, "self_contact", False):
+        add_finger_pairs(arm, cfg)
     for key in arm.keys:  # the menagerie keyframe does not cover the objects added later
         arm.delete(key)
     return arm
+
+
+def add_finger_pairs(spec: mujoco.MjSpec, cfg) -> None:
+    """Contacts between the links of different fingers, as stiff as the rigid contacts: without them freely moving
+    fingers pass through each other (v36b: more than 5 mm deep in half of the steps). Straight or jointly flexed
+    fingers do not touch, so a rest pose gets no force."""
+    links = {f: [f"{HAND}right_{f}_{x}" for x in FINGER_LINKS if (f, x) != ("thumb", "MP")] for f in FINGERS}
+    for a, b in combinations(FINGERS, 2):
+        for g1 in links[a]:
+            for g2 in links[b]:
+                spec.add_pair(geomname1=g1, geomname2=g2, condim=3, friction=[0.8, 0.8, 0.005, 0.0001, 0.0001],
+                              solref=[cfg.contact_stiff.rigid, 1.0])
 
 
 def _quat_mul(a: np.ndarray, b: np.ndarray) -> np.ndarray:

@@ -16,11 +16,32 @@ from tacfind.envs.bin_env import BinEnv, plain
 from tacfind.envs.grip import Grip
 from tacfind.envs.palmar import Palmar, Stable
 from tacfind.envs.posture import posture_parts
+from tacfind.envs.scene import build_scene
 
 CONFIGS = Path(__file__).resolve().parents[1] / "configs"
 BIN = plain(OmegaConf.load(CONFIGS / "env" / "bin.yaml"))
 FLEX_COLS, PIN_COLS = torch.tensor(FLEX) + 6, torch.tensor(PINNED) + 6
 PIN = torch.tensor([0.0, 0.0, 0.0, 0.1, 0.0])
+
+
+# --------------------------------------------------------------------------------------------------- finger contact --
+@pytest.mark.parametrize("solid", [False, True])
+def test_fingers_pass_through_each_other_only_without_self_contact(solid):
+    cfg = plain(OmegaConf.load(CONFIGS / "env" / "bin.yaml"))
+    cfg.contact, cfg.hand.self_contact = "stiff", solid
+    m = build_scene(cfg, CONFIGS.parent / cfg.assets, [])
+    d = mujoco.MjData(m)
+    mujoco.mj_forward(m, d)
+    assert d.ncon == 0  # the straight hand touches nothing
+    act = [m.actuator(i).name.split("/")[-1] for i in range(m.nu)]
+    d.ctrl[:6] = d.qpos[:6]
+    squeeze = {"index_MCP_AA": 0.2, "middle_MCP_AA": -0.2}  # tilt the two fingers towards each other
+    for i, n in enumerate(act):
+        d.ctrl[i] = next((q for k, q in squeeze.items() if k in n), d.ctrl[i])
+    mujoco.mj_step(m, d, nstep=500)
+    closed = sum(abs(d.joint(f"hand/right_{k}").qpos[0]) for k in squeeze)
+    assert (closed < 0.3) == solid, closed  # commanded: 0.4 rad together
+    assert not solid or (d.ncon > 0 and d.contact.dist.min() > -0.002)
 
 
 # ---------------------------------------------------------------------------------------------------- soft coupling --

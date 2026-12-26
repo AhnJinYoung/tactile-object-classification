@@ -1,0 +1,12 @@
+# @package _global_
+# v36c: v36b again, from random weights in a single stage, with fingers that collide with each other. In v36a / v36b the
+# freed fingers passed through each other (robot-robot contacts were off). Also new: an update ends at once when a
+# minibatch's KL exceeds 0.2 (v35 collapsed by updates that were too large; v36b had 94 updates above 0.1).
+defaults:
+  - blind_free_grip_ycb_scratch
+  - _self_
+name: blind_free_grip_ycb_solid
+version: v36c
+description: v36c free grip - v36b's settings from random weights, with contacts between the fingers.
+ppo: {max_kl: 0.2}
+env: {hand: {self_contact: true}}

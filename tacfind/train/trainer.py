@@ -471,7 +471,8 @@ class Trainer:
 
     # ----------------------------------------------------------------------------------------------- update --
     def update(self, stage: Stage, opt: torch.optim.Optimizer, params: list) -> dict:
-        """Epochs of minibatch steps on the rollout; PPO stops early when the epoch's mean KL exceeds target_kl."""
+        """Epochs of minibatch steps on the rollout; PPO stops early when the epoch's mean KL exceeds target_kl, and
+        at once, before the step, when one minibatch's KL exceeds `ppo.max_kl` (v35 collapsed by such updates)."""
         cfg, N, policy = self.cfg, self.N, "ppo" in stage.loss  # a frozen policy may act without being trained
         adv = ret = None
         if policy:
@@ -492,13 +493,18 @@ class Trainer:
         # the largest contact pool over the workers (smaller pools make smaller minibatches)
         size = dist.all_max(len(pool), self.world) if stage.contact_only else self.T * N
         n_mb = math.ceil(size / stage.batch_size)
-        terms_all = defaultdict(list)
+        terms_all, max_kl, halt = defaultdict(list), cfg.ppo.get("max_kl") if policy else None, False
         for epoch in range(stage.epochs):
             mbs = pool[torch.randperm(len(pool), device=self.dev)].tensor_split(n_mb)
             for mb in mbs:
                 t, n = mb // N, mb % N
                 total, terms = self.losses(stage, t, n, adv[t, n] if policy else None,
                                            ret[t, n] if policy else None) if len(mb) else (None, {})
+                if max_kl is not None:  # the global mean: every worker stops together (NaN stops too)
+                    kl = terms.get("ppo/kl", torch.zeros((), device=self.dev)).detach()
+                    halt = not dist.reduce_dict({"kl": kl}, self.world, True)["kl"] <= max_kl
+                    if halt:
+                        break
                 opt.zero_grad(set_to_none=True)
                 if total is None or total.requires_grad:  # None: an empty minibatch still joins the all-reduce
                     if total is not None:
@@ -513,12 +519,15 @@ class Trainer:
                     self.cap_log_std()
                 for k, v in terms.items():
                     terms_all[k].append(v.detach())
+            if halt:
+                break
             if policy and dist.reduce_dict({"kl": torch.stack(terms_all["ppo/kl"][-len(mbs):]).mean()}, self.world,
                                            True)["kl"] > cfg.ppo.target_kl:
                 break  # one host sync per epoch; the global mean: every worker stops together
         terms_all["rollout/contact_window_frac"] = [has_contact.float().mean()]
         out = {k: torch.stack(v).float().nanmean() for k, v in terms_all.items()}
-        return out | extra | ({"ppo/epochs": epoch + 1} if policy else {})
+        return out | extra | ({"ppo/epochs": epoch + 1} if policy else {}) | (
+            {"ppo/halted": float(halt)} if max_kl is not None else {})
 
     def _aux_losses(self, w: dict, t: torch.Tensor, n: torch.Tensor, aux: dict) -> tuple[torch.Tensor, dict]:
         """Belief, grasp-confidence and imitation losses of the structured policy (`structured_loss.py`)."""

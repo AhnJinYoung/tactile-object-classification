@@ -45,6 +45,7 @@ ppo:
   value_coef: 0.5      # value loss weight inside the ppo term
   entropy_coef: 0.001  # entropy bonus weight inside the ppo term
   target_kl: 0.02      # stop the epochs of an update when their mean approximate KL exceeds this
+  max_kl: null         # end an update at once, before the step, when a single minibatch's KL exceeds this (null: off)
 loss:
   temperature: 0.1     # InfoNCE temperature of the contrastive loss
   uniform_t: 2.0       # kernel sharpness of the uniformity loss
