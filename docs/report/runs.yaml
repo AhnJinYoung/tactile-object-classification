@@ -540,14 +540,14 @@
   stage: matcher
   remark: "human-like hand, random table height"
   star: true
-  date: 2026-12-26
+  date: 2026-12-27
   run: "*_v37_blind_human_hand_ycb"
   compare_with: v36b
-  status: planned
+  status: running
   model: "8 M network; YCB with the new split as v29"
   changes: >-
     A new matcher from random weights in a single stage. The fingers are steered through a hand model learned from human
     grasps (DexYCB) plus a small correction per joint. The table height is random by up to 0.5 m in both directions and
     never told to the policy. Rewards for touching new places and for finishing early, a penalty on idle finger motion.
     Solid fingers as in v36c.
-  outcome: "Being built; starts as soon as its short test passes."
+  outcome: "Running on the RTX PRO 5000 since 27 December 00:09; 600 M env steps planned (about 22.5 hours, estimated from the first 14 iterations)."

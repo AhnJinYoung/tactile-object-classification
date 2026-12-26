@@ -15,7 +15,7 @@ page from opening outside the organization).
 
 ## Current state
 
-_Updated after every change or finished experiment. Last update: 2026-12-26._
+_Updated after every change or finished experiment. Last update: 2026-12-27._
 
 ### Previous work done
 
@@ -47,9 +47,9 @@ _Updated after every change or finished experiment. Last update: 2026-12-26._
 
 ### Ongoing
 
-- **What:** v37 (`blind_human_hand_ycb`), the next matcher, is being built and starts on the RTX PRO 5000 as soon as its
-  short test passes: 8 M network, random weights, one stage, 600 M env steps. v36c (v36b with solid fingers) made room for
-  it: paused at 27.8 M of 1000 M env steps, checkpoint kept.
+- **What:** v37 (`blind_human_hand_ycb`), the next matcher, trains on the RTX PRO 5000 since 27 December 00:09: 8 M network,
+  random weights, one stage, 600 M env steps. v36c (v36b with solid fingers) made room for it: paused at 27.8 M of 1000 M env
+  steps, checkpoint kept.
 - **Why:** three goals: no more episodes that never touch the target, no idle finger motion with a hand that looks human,
   and more than 95 % success with a tight hold. Checked on v10, v12, v29 and v36b in the same scenes (192 episodes with one
   object, no action noise): 22 to 62 episodes never touch the target, although the hand passes within 6 cm of it in most of
@@ -59,15 +59,16 @@ _Updated after every change or finished experiment. Last update: 2026-12-26._
   | | v36c | v37 |
   |---|---|---|
   | Finger commands | 22 joints, one by one | 10 numbers of a hand model learned from human grasps (DexYCB) + a small correction per joint |
-  | Table height | fixed | random, up to 0.5 m lower or higher, never told to the policy |
+  | Table height | fixed | random, up to 0.5 m lower or higher, never told to the policy; near table edge 30 cm from the robot axis instead of 10 cm, or the arm hits it at high tables |
   | Search | reward per step | also a reward for touching new places, a bonus for finishing early |
   | Finger motion | penalty on fast changes | also a penalty on idle motion, stronger as the skill grows |
   | Shaking of the held object | fixed strength | stronger as the skill grows |
 
 - **Second setting, for the A100 cluster:** a Unitree G1 on a chair with the BrainCo Revo 2 Touch hand (pressure version:
-  9 points per finger and 46 on the palm, no shear) at a table of random height. The scene is being built; pictures first,
-  training only after they are approved.
-- **Prediction (not a result):** v37 needs about 22 h for 600 M env steps.
+  9 points per finger and 46 on the palm, no shear) at a table of random height. The scene is built (branch `exp/g1-revo2`);
+  training only after its pictures are approved. Measured: table heights of 0.50 to 0.65 m fit over the thighs, and 96 to 100 %
+  of a 0.20 x 0.50 m object zone is reachable there with a fixed waist; arm motors at most 40 % of their limit with 0.5 kg.
+- **Prediction (not a result):** v37 needs about 22.5 h for 600 M env steps (35 s per iteration measured over the first 14).
 
 ### Future works
 
