@@ -29,6 +29,9 @@ above are then unchanged):
                   the episode and w_new_object per object touched for the first time (`novelty.py`)
     new_cell      w_new_cell per table cell a fingertip visits for the first time in the episode; `new_cell_free`: not
                   while an object is carried
+    away          w_away (<= 0) x min(d / 0.25 m, 2), d = distance of the tcp from the search space (`Novelty.away`: over
+                  the zone, up to `away_height` above the table), while no pad feels an object and nothing is carried;
+                  logs "m/away_dist". Far from the table every other term is 0, so nothing else leads the hand back
     tempo         (`tempo.py`) a bonus for finishing early and, scaled with the training's `skill`, a smoothness term
     overforce     w_overforce (<= 0) x the force above `pad_force_limit` on each pad plus the hand-link (non-pad)
                   object contact force above `link_force_limit`, N; `pad_force_max`: a pad above it ends the episode
@@ -201,6 +204,11 @@ class CollectTask:
             if getattr(c, "new_cell_free", False):
                 terms["r/new_cell"] = terms["r/new_cell"] * ~up.any(1)
         terms |= self._ladder(touch, up, clamp, elig) | self._search(r, sense)
+        reach = {}
+        if getattr(c, "w_away", 0.0):
+            d = self.novelty.away(c.away_height)
+            terms["r/away"] = c.w_away * (d / 0.25).clamp(max=2.0) * (~sense & ~up.any(1))
+            reach = {"m/away_dist": d}
         if self.grab_contact:  # grip > min_grip with >= 2 digits on one object, at most `budget` s per episode
             gc, env = self.grab_contact, self.env
             dig, _ = part_contacts(env.sim.contacts(), env.digit_of_geom, 5, env.tactile.obj_of_geom, env.obj_slot,
@@ -211,12 +219,11 @@ class CollectTask:
             terms["r/press"] = self.press(raw, touch, up)
         if getattr(c, "w_success", 0.0):
             terms["r/success"] = c.w_success * success.float()
-        reach = {}
         if getattr(c, "w_reach", 0.0):
             d = env.geometry.grasp_distance().amin(1)  # (N,) inf when nothing is left on the table
             free = ~(held | up if self.stable else held).any(1)  # stable: any carried object counts as held
             terms["r/reach"] = c.w_reach * (1 - torch.tanh(d / c.reach_scale)) * free
-            reach = {"m/reach_dist": d.clamp(max=1.0)}
+            reach |= {"m/reach_dist": d.clamp(max=1.0)}
         link, metrics = self._physical(r, raw)
         if getattr(c, "w_overforce", 0.0):
             excess = (raw - c.pad_force_limit).clamp(min=0).sum(1) + (link - c.link_force_limit).clamp(min=0)

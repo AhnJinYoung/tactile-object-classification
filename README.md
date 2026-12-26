@@ -47,8 +47,9 @@ _Updated after every change or finished experiment. Last update: 2026-12-27._
 
 ### Ongoing
 
-- **What:** v37 (`blind_human_hand_ycb`), the next matcher, trains on the RTX PRO 5000 since 27 December 00:09: 8 M network,
-  random weights, one stage, 600 M env steps. v36c (v36b with solid fingers) made room for it: paused at 27.8 M of 1000 M env
+- **What:** v37 (`blind_human_hand_ycb`), the next matcher, trains on the RTX PRO 5000 since 27 December 01:30: 8 M network,
+  random weights, one stage, 600 M env steps. A first try was stopped at 33 M steps: in search episodes the arm learned to swing
+  up and off the table (mean distance to the nearest object 0.18 m at 10 M, 0.61 m at 32 M), because no reward reached it there. v36c (v36b with solid fingers) made room for it: paused at 27.8 M of 1000 M env
   steps, checkpoint kept.
 - **Why:** three goals: no more episodes that never touch the target, no idle finger motion with a hand that looks human,
   and more than 95 % success with a tight hold. Checked on v10, v12, v29 and v36b in the same scenes (192 episodes with one
@@ -60,15 +61,17 @@ _Updated after every change or finished experiment. Last update: 2026-12-27._
   |---|---|---|
   | Finger commands | 22 joints, one by one | 10 numbers of a hand model learned from human grasps (DexYCB) + a small correction per joint |
   | Table height | fixed | random, up to 0.5 m lower or higher, never told to the policy; near table edge 30 cm from the robot axis instead of 10 cm, or the arm hits it at high tables |
-  | Search | reward per step | also a reward for touching new places, a bonus for finishing early |
+  | Search | reward per step | also a reward for touching new places, a bonus for finishing early, a cost for leaving the space over the table |
   | Finger motion | penalty on fast changes | also a penalty on idle motion, stronger as the skill grows |
   | Shaking of the held object | fixed strength | stronger as the skill grows |
 
-- **Second setting, for the A100 cluster:** a Unitree G1 on a chair with the BrainCo Revo 2 Touch hand (pressure version:
-  9 points per finger and 46 on the palm, no shear) at a table of random height. The scene is built (branch `exp/g1-revo2`);
-  training only after its pictures are approved. Measured: table heights of 0.50 to 0.65 m fit over the thighs, and 96 to 100 %
-  of a 0.20 x 0.50 m object zone is reachable there with a fixed waist; arm motors at most 40 % of their limit with 0.5 kg.
-- **Prediction (not a result):** v37 needs about 22.5 h for 600 M env steps (35 s per iteration measured over the first 14).
+- **Second setting, for the A100 cluster (v38, in preparation):** a Unitree G1 on a chair with the BrainCo Revo 2 Touch hand
+  (pressure version: 9 points per finger and 46 on the palm, no shear) at a table 0.50 to 0.65 m high; 3 to 5 objects in a
+  0.20 x 0.50 m zone. Approved on 27 December. The policy gets only what the real robot can measure (no wrist force sensor,
+  91 pressures), and what differs on the real robot is random: table height, lean and position of the robot, delays, joint offsets,
+  motor stiffness and strength, friction, gain and dead points of the pressure sensor. Measured in the scene (branch
+  `exp/g1-revo2`): 96 to 100 % of the zone is reachable with a fixed waist; arm motors at most 40 % of their limit with 0.5 kg.
+- **Prediction (not a result):** v37 needs about 24 h for 600 M env steps (38 s per iteration measured over the first 60).
 
 ### Future works
 
@@ -76,7 +79,7 @@ In this order, at most 2 A100s at a time. All use the small networks; whether th
 
 | Step | What | Waits for |
 |---|---|---|
-| 0. G1 matcher | The matcher of v37 for the Unitree G1 with the Revo 2 Touch hand, on the A100 cluster | pictures approved |
+| 0. v38, G1 matcher | The matcher of v37 for the Unitree G1 with the Revo 2 Touch hand, on the A100 cluster | its code and a short test |
 | 1. v24d -> v25 -> v26 | Blind pinch from scratch on GSO (actor with the observation, noise capped), perception, find | v37 |
 | 2. v27, v28 | Softness per point (`exp/softness-points`): `+experiment=perception_soft_gso`, then `find_soft_gso` | v26 |
 | 3. v21-v23 | `+experiment=find_physics` / `find_dwell` / `find_dwell_physics`; evaluate as v15 and re-run the stress test | v28 |
@@ -114,7 +117,7 @@ page's Reports tab.
 <!-- runs:begin (generated from docs/report/runs.yaml) -->
 | Version | Name | Date | Reward | Physics | Env steps | Status | Outcome |
 |---|---|---|---|---|---|---|---|
-| v37 | matcher - human-like hand, random table height ★ | 2026-12-26 |  |  | n/a | planned | Being built; starts as soon as its short test passes. |
+| v37 | matcher - human-like hand, random table height ★ | 2026-12-27 |  |  | n/a | running | Running on the RTX PRO 5000 since 27 December 00:09; 600 M env steps planned (about 22.5 hours, estimated from the first 14 iterations). |
 | v36c | matcher - free grip, solid fingers, from scratch ★ | 2026-12-26 |  |  | n/a | stopped | Paused by the user at 27.8 M of 1000 M env steps on 26 December (50 minutes) to make room for v37; its checkpoint is kept and can be continued. |
 | v36b | matcher - free grip, from scratch ★ | 2026-12-24 | new_point, new_object, lift, reach, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 1000.3 M | done | Finished 1000 M env steps on 25 December (25.5 h on one RTX PRO 5000). Holds more firmly than v29 (firm grip 50 % of the carrying time against 31 %, same rule), but lifts fewer of the 30 objects: 247 against 268 of 300 attempts from near starts, 168 against 198 of 300 from search starts, mostly because of the pitcher, the wrench and the bleach bottle. More odd hand poses (44 % against 28 %) and more pad force (median 21 N against 18 N). |
 | v36a | matcher - free grip, continued from v29 ★ | 2026-12-26 | new_point, new_object, lift, reach, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 37.2 M | stopped | Paused at 193 M env steps on 26 December: its fingers passed through each other (more than 5 mm deep in 39 % of the steps at 176 M), and the user prefers matchers trained in a single stage. Replaced by v36c; the checkpoint is kept. |

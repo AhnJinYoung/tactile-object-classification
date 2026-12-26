@@ -27,7 +27,7 @@ class Novelty:
         self.thumb_scale = getattr(c, "thumb_point_scale", 1.0)  # a point first felt by the thumb pad counts this much
         self.cell, self.cell_h = getattr(c, "cell_size", 0.05), getattr(c, "cell_height", 0.02)
         size = torch.tensor(env.cfg.zone.size, device=dev) + 0.1  # the zone plus 5 cm around it
-        self.lo = torch.tensor(env.cfg.zone.center, device=dev) - size / 2
+        self.size, self.lo = size, torch.tensor(env.cfg.zone.center, device=dev) - size / 2
         self.ncell = [math.ceil(float(s) / self.cell) for s in size]
         self.seen = torch.zeros(n, env.k, self.p, dtype=torch.bool, device=dev)  # (N, K, P) surface points felt
         self.touched = torch.zeros(n, env.k, dtype=torch.bool, device=dev)  # (N, K) objects touched
@@ -73,3 +73,11 @@ class Novelty:
         coverage = (frac * self.touched).sum(1) / self.touched.sum(1).clamp(min=1)
         return {"new_points": new_points, "new_objects": first.sum(1), "new_cells": new_cells, "coverage": coverage,
                 "objects": self.touched.sum(1)}
+
+    def away(self, height: float) -> torch.Tensor:
+        """(N,) distance of the tcp from the search space, m: the box over the zone plus 5 cm, from the table top up to
+        `height` m; zero inside it."""
+        env, tcp = self.env, self.env.sim.site_xpos[:, self.env.tcp_site]
+        lo = torch.cat([self.lo, self.lo.new_tensor([env.table_z])])
+        hi = torch.cat([self.lo + self.size, self.lo.new_tensor([env.table_z + height])])
+        return ((lo - tcp).clamp(min=0) + (tcp - hi).clamp(min=0)).norm(dim=1)
