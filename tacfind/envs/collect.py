@@ -31,8 +31,9 @@ above are then unchanged):
                   while an object is carried
     away          w_away (<= 0) x d / 0.25 m, d = distance of the tcp from the search space (`Novelty.away`: over the
                   zone, up to `away_height` above the table), while no pad feels an object and nothing is carried;
-                  beyond `away_end` m the world resets (a truncation, as below). Far from the table every other term is
-                  0, and the lift learned from near-object starts carries the empty hand up; logs "m/away_dist"
+                  beyond `away_end` m the episode fails (terminal) and costs w_left (<= 0) once. Far from the table
+                  every other term is 0, and the lift learned from near-object starts carries the empty hand up; logs
+                  "m/away_dist"
     tempo         (`tempo.py`) a bonus for finishing early and, scaled with the training's `skill`, a smoothness term
     overforce     w_overforce (<= 0) x the force above `pad_force_limit` on each pad plus the hand-link (non-pad)
                   object contact force above `link_force_limit`, N; `pad_force_max`: a pad above it ends the episode
@@ -210,6 +211,7 @@ class CollectTask:
             d, empty = self.novelty.away(c.away_height), ~sense & ~up.any(1)
             terms["r/away"] = c.w_away * d / 0.25 * empty
             reach, left = {"m/away_dist": d}, empty & (d > (c.away_end or torch.inf))
+            terms["r/left"] = c.w_left * left.float()
         if self.grab_contact:  # grip > min_grip with >= 2 digits on one object, at most `budget` s per episode
             gc, env = self.grab_contact, self.env
             dig, _ = part_contacts(env.sim.contacts(), env.digit_of_geom, 5, env.tactile.obj_of_geom, env.obj_slot,
@@ -237,10 +239,10 @@ class CollectTask:
             metrics |= odd
             if self.posture.cfg.w:
                 terms["r/posture"] = penalty
-        done = success | info["timeout"] | left
+        done = success | info["timeout"]
         terminal = (raw > c.pad_force_max).any(1) if getattr(c, "pad_force_max", None) else torch.zeros_like(done)
         wedge_end = self._wedge(up, clamp)
-        terminal = terminal | wedge_end | wrong  # a failure: no bootstrap
+        terminal = terminal | wedge_end | wrong | left  # a failure: no bootstrap
         done = done | terminal
         if self.grip:
             terms["r/grip"] = self.grip.improve(terminal)

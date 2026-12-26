@@ -266,7 +266,7 @@ def test_env_target_absent(cfg):
 
 
 def test_an_empty_hand_pays_for_leaving_the_search_space():
-    task = make(options(w_away=-0.05, away_height=0.15, away_end=0.4))
+    task = make(options(w_away=-0.05, away_height=0.15, away_end=0.4, w_left=-10.0))
     a, info = torch.zeros(N, 28), {"height": torch.zeros(N, K), "timeout": torch.zeros(N, dtype=torch.bool)}
 
     def step(tcp, r=None):  # tcp (N, 3), m; the space: +-0.5 m, up to 0.15 m
@@ -274,7 +274,7 @@ def test_an_empty_hand_pays_for_leaving_the_search_space():
         space = SimpleNamespace(env=world, lo=torch.tensor([-0.5, -0.5]), size=torch.tensor([1.0, 1.0]))
         task.novelty.away = lambda height: Novelty.away(space, height)
         _, done, out = task(r or reading({}), info, a, a)
-        assert not out["terminal"].any()  # leaving is a truncation
+        assert out["terminal"].equal(done) and out["r/left"].equal(-10.0 * done)  # leaving is a failure
         return out["r/away"].tolist(), done.tolist()
 
     inside, above, far = [0.4, 0.0, 0.1], [0.0, 0.0, 0.40], [0.0, 1.0, 0.1]  # 0, 0.25 and 0.5 m away

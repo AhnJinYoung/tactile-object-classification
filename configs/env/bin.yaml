@@ -436,7 +436,8 @@ collect:                       # task collect: per-step weights, sense < lift < 
   w_away: 0.0                  # (<= 0) per step x d / 0.25 m, d = distance of the tcp from the space over the zone (+ 5 cm),
                                # while no pad feels an object and nothing is carried
   away_height: 0.10            # m above the table: top of that space (fingertips 2 to 6 cm above the table)
-  away_end: null               # m: the episode ends when d is larger than this (bootstrapped like a time-out); null: never
+  away_end: null               # m: the episode fails when d is larger than this; null: never
+  w_left: 0.0                  # (<= 0) once, when it fails so
   tempo:                       # speed and smoothness (envs/tempo.py)
     w_fast: 0.0                # x (1 - t / timeout) once, at the success
     w_jerk: 0.0                # x skill x mean squared action change, a penalty per step

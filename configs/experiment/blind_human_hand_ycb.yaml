@@ -28,7 +28,8 @@ env:
     # search: in two short tries (w_away 0 and -0.05) the hand rose from the table without having touched anything: the
     # lift learned from near starts, whose reward is far larger than all search terms were
     w_away: -0.3
-    away_end: 0.4
+    away_end: 0.4  # a failure: as a truncation its bootstrapped value made leaving pay (0.78 of the episodes at 80 M)
+    w_left: -10.0
     w_first_touch: 5.0
     w_new_cell: 0.1
     new_cell_free: true
