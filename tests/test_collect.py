@@ -155,6 +155,19 @@ def test_success_bonus_once_and_defaults_unchanged():
     assert torch.allclose(r1 - r0, torch.tensor([20.0, 0.0])) and o1["r/success"].tolist() == [20.0, 0.0]
 
 
+def test_pressing_on_the_table_alone_costs_a_share_of_the_overforce():
+    """20 N on the index pad, limit 18 N: the full price on an object, `overforce_table` of it on the table, the full
+    price there too once the policy is skilled."""
+    task = make(options(w_overforce=-0.02, pad_force_limit=18.0, link_force_limit=50.0, overforce_table=0.1))
+    a, info = torch.zeros(N, 28), {"height": torch.zeros(N, K), "timeout": torch.zeros(N, dtype=torch.bool)}
+    r = reading({(0, 0): [1]})  # world 0: on an object; world 1: the pad feels only the table
+    r["force_raw"] = torch.zeros(N, 5)
+    r["force_raw"][:, 1] = 20.0
+    assert torch.allclose(task(r, info, a, a)[2]["r/overforce"], torch.tensor([-0.04, -0.004]))
+    task.skill = 1.0
+    assert torch.allclose(task(r, info, a, a)[2]["r/overforce"], torch.tensor([-0.04, -0.04]))
+
+
 def test_novel_touch_pays_each_point_once(cfg):
     """sense_mode novel on a real env: new surface points / objects are paid once per episode, coverage in [0, 1]."""
     cfg.task, cfg.collect.sense_mode, cfg.collect.w_new_cell = "collect", "novel", 0.02

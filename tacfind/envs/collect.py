@@ -36,7 +36,9 @@ above are then unchanged):
                   "m/away_dist"
     tempo         (`tempo.py`) a bonus for finishing early and, scaled with the training's `skill`, a smoothness term
     overforce     w_overforce (<= 0) x the force above `pad_force_limit` on each pad plus the hand-link (non-pad)
-                  object contact force above `link_force_limit`, N; `pad_force_max`: a pad above it ends the episode
+                  object contact force above `link_force_limit`, N; a pad that feels only the table counts with the
+                  share `overforce_table`, which grows to 1 with `skill`; `pad_force_max`: a pad above it ends the
+                  episode
     grip          (`grip.py`) the lift reward of a clamped object also scales with how firm the grip is, and a
                   potential-based term pays firming up and charges loosening or dropping the same
     posture       (`posture.py`) a small penalty for clearly odd hands: scissored fingers, a finger bent backwards,
@@ -229,7 +231,9 @@ class CollectTask:
             reach |= {"m/reach_dist": d.clamp(max=1.0)}
         link, metrics = self._physical(r, raw)
         if getattr(c, "w_overforce", 0.0):
-            excess = (raw - c.pad_force_limit).clamp(min=0).sum(1) + (link - c.link_force_limit).clamp(min=0)
+            table = getattr(c, "overforce_table", 1.0)  # < 1: feeling for the table must not cost more than it finds
+            share = torch.where(touch.any(2), 1.0, table + (1 - table) * self.skill)  # (N, 5)
+            excess = ((raw - c.pad_force_limit).clamp(min=0) * share).sum(1) + (link - c.link_force_limit).clamp(min=0)
             terms["r/overforce"] = c.w_overforce * excess
         if self.tempo:
             more, speed = self.tempo(success, ~sense & ~up.any(1), action, prev_action, self.skill)
