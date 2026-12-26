@@ -21,6 +21,9 @@ WORLD_FIELDS = ("body_pos", "body_mass", "body_subtreemass", "body_inertia", "bo
                 "geom_friction", "geom_dataid", "geom_pos", "geom_quat", "geom_size", "geom_aabb", "geom_rbound",
                 "geom_solref", "geom_solimp", "dof_invweight0")  # randomisation and each world's objects
 # (object_sets.py; body_pos: the robot base, table_height.py; solref / solimp: GSO pieces with `objects.softness` on)
+# and with `randomize.real` (realism.py: motors and joints; body_quat: the robot's lean)
+REAL_FIELDS = ("body_quat", "actuator_gainprm", "actuator_biasprm", "actuator_forcerange", "dof_damping",
+               "dof_armature", "dof_frictionloss")
 
 
 class CpuSim:
@@ -142,10 +145,12 @@ class WarpSim:
         nativeccd: False = collide box-box pairs with the primitive box-box routine (up to 8 points, as CPU MuJoCo
             does) instead of GJK/EPA multicontact; the flag changes nothing else in MuJoCo Warp and is applied to
             the Warp model only.
+        real: also keep `REAL_FIELDS` per world.
     """
 
     def __init__(self, model: mujoco.MjModel, nworld: int, device: str = "cuda", nconmax: int = 64,
-                 njmax: int = 300, solver_iterations: int | None = None, nativeccd: bool = True, **_):
+                 njmax: int = 300, solver_iterations: int | None = None, nativeccd: bool = True, real: bool = False,
+                 **_):
         import warp as wp
 
         wp.config.log_level = wp.LOG_WARNING  # no per-kernel load messages (set before mujoco_warp initialises warp)
@@ -161,7 +166,8 @@ class WarpSim:
         if not nativeccd:
             model.opt.disableflags |= mujoco.mjtDisableBit.mjDSBL_NATIVECCD
         with wp.ScopedDevice(self.wdevice):
-            self.mw = mjw.put_model(model, {f: nworld for f in WORLD_FIELDS})  # per-world copies for `set_model`
+            fields = WORLD_FIELDS + (REAL_FIELDS if real else ())
+            self.mw = mjw.put_model(model, dict.fromkeys(fields, nworld))  # per-world copies for `set_model`
             if solver_iterations is not None:
                 self.mw.opt.graph_conditional, self.mw.opt.iterations = False, int(solver_iterations)
             data = lambda: mjw.put_data(model, d, nworld=nworld, nconmax=nconmax, njmax=njmax)  # noqa: E731
@@ -202,7 +208,7 @@ class WarpSim:
         self.ctrl.copy_(ctrl)
 
     def set_model(self, mask: torch.Tensor, name: str, value: torch.Tensor) -> None:
-        """Per-world model field `name` (one of WORLD_FIELDS) = value (nworld, ...) for the worlds in `mask` (N,);
+        """Per-world model field `name` (WORLD_FIELDS, REAL_FIELDS) = value (nworld, ...) for the worlds in `mask` (N,);
         in place, so captured CUDA graphs see it."""
         field = self.wp.to_torch(getattr(self.mw, name))
         m = mask.view(-1, *[1] * (field.dim() - 1))

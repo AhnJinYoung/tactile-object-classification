@@ -80,7 +80,7 @@ class Recorder:
         if on.any():
             keep = ~done  # info fields of a finished world belong to its last episode
             st = {"qpos": env.sim.qpos, "tcp": env.sim.site_xpos[:, env.tcp_site], "pts": r["point_base"],
-                  "pts_valid": r["valid"], "table_dz": env.height, "force": force, "lift": info["r/lift"] * keep,
+                  "pts_valid": r["valid"], "table_dz": env.robot_state, "force": force, "lift": info["r/lift"] * keep,
                   "carried": (info["m/lifted_frac"] > 0) & keep, "height": h * keep,
                   "clamp": (get("clamp") > 0) & keep, "strict": (get("c/lift_clamped_strict") > 0) & keep,
                   "hold": get("hold_s") * keep, "shake": get("shake_n") * keep,

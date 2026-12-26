@@ -78,6 +78,8 @@ class Randomizer:
         friction[:, self.obj_geom, 0] *= fr_geom  # sliding friction of object geoms
         if hand := getattr(c, "hand_friction", None):  # drawn last and only when on: the other draws stay the same
             friction[:, env.hand_geom, 0] = (hand[0] + (hand[1] - hand[0]) * u())[:, None]
+        if env.real:  # the table's own friction (realism.py): the objects' geoms outrank it, so they carry it
+            friction[:, self.obj_geom, 0] *= env.real.table_grip[:, None]
         subtree = self.subtree0.clone()
         subtree[:, body] = mass[:, body]  # objects are leaf bodies
         for name, value in (("body_mass", mass), ("body_subtreemass", subtree), ("body_inertia", inertia),

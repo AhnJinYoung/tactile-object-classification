@@ -62,7 +62,8 @@ class StepLog:
         obs, reward, done, info = self.step(action)
         e = self.env
         row = {"qpos": e.sim.qpos, "tcp": e.sim.site_xpos[:, e.tcp_site], "pts": e.reading["point_base"],
-               "pts_valid": e.reading["valid"], "table_dz": e.height, "done": done, "success": info["success"], "lifted": info["lifted"]}
+               "pts_valid": e.reading["valid"], "table_dz": e.robot_state, "done": done,
+               "success": info["success"], "lifted": info["lifted"]}
         self.rows.append({k: v.detach().cpu().clone() for k, v in row.items()})
         return obs, reward, done, info
 

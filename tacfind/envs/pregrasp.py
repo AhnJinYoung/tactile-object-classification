@@ -64,6 +64,7 @@ class PregraspBank:
             env.cfg.hand.coupling, env.soft_hand = "none", False
         keep, stats = [], {"candidates": 0, "table": 0, "object": 0, "moved": 0}
         env.pregrasp = None  # normal starts while collecting; the bank is attached at the end
+        real, env.real = env.real, None  # the scripted grasp runs on the plain robot; only its lean is part of a state
         obs = env.reset()
         taken = torch.zeros(env.n, dtype=torch.bool, device=env.device)  # this cycle's state already taken
         taken_loose = torch.zeros_like(taken)
@@ -97,6 +98,7 @@ class PregraspBank:
         if env.task:
             env.task.take_counts()  # the build's episodes are not training episodes
         env.cfg.hand.coupling, env.soft_hand = coupling
+        env.real = real
         if env.focus:
             env.focus.forget()
         env.pregrasp = self
@@ -189,6 +191,8 @@ class PregraspBank:
             extra["kind"] = ex.kind[ok]
         if env.tables:  # the state only fits the table height it was built at
             extra["table"] = env.height[ok]
+            if env.tables.leans:
+                extra["lean"] = env.tables.lean[ok]
         return extra | {"arm": q[ok, :6], "hand": q[ok, 6:], "pose": env._obj_rows(env.sim.qpos, env.obj_qadr, 7)[ok],
                 "active": env.active[ok], "valid": env.slot_valid[ok], "set": env.world_set[ok],
                 "aim_lib": env.lib_of(ex.aim)[ok]}
