@@ -63,7 +63,7 @@ def render_clip(tr: Trainer, log, w: int, end: int, path: Path) -> list[str]:
     views = list(vars(getattr(rc, group)))
     ren, frames = WorldRenderer(tr.env, views, group), []
     for row in log.rows[:end]:
-        frames.append(ren(w, {k: row[k][w].numpy() for k in ("qpos", "tcp", "pts", "pts_valid")}))
+        frames.append(ren(w, {k: row[k][w].numpy() for k in ("qpos", "tcp", "pts", "pts_valid", "table_dz")}))
     ren.close()
     path.parent.mkdir(parents=True, exist_ok=True)
     dt = tr.env.cfg.timestep * tr.env.cfg.substeps

@@ -21,7 +21,7 @@ from tacfind.control.coupling import couple, deviation, project
 from tacfind.control.grab import GrabHand, digit_forces
 from tacfind.envs.collect import CollectTask
 from tacfind.envs.focus import Focus, weighted_pick
-from tacfind.envs.ik import lattice_q, solve_lattice
+from tacfind.envs.ik import height_range, lattice_q, solve_lattice
 from tacfind.envs.memory import MEM_DIM, TouchMemory
 from tacfind.envs.object_sets import draw_sets, object_rows, paint, world_fields
 from tacfind.envs.objects import build_library, split_indices
@@ -32,6 +32,7 @@ from tacfind.envs.randomize import Randomizer
 from tacfind.envs.scene import ARM_JOINTS, HAND, build_scene, park_position, torque_limit
 from tacfind.envs.sim import BAD_OVERFLOW, make_sim
 from tacfind.envs.softness import Softness
+from tacfind.envs.table_height import LowPoint, TableHeight
 from tacfind.envs.tactile import N_TIPS, Tactile
 from tacfind.spec import EnvSpec
 
@@ -39,7 +40,9 @@ REPO = Path(__file__).resolve().parents[2]
 N_ARM, N_HAND = 6, 22
 GROUP_SIZES = {"arm_q": 6, "arm_qd": 6, "hand_q": 22, "hand_qd": 22, "q_target": 28, "tcp_pose": 9, "tcp_wrench": 6,
                "tip_wrench": 30, "tip_force": 5, "tip_contact": 5, "tip_point": 15, "tip_normal": 15, "prev_action": 28,
-               "hand_tau": 22, "hand_err": 22}  # options: joint torque / vendor effort (proprio.py), target - angle
+               "hand_tau": 22, "hand_err": 22, "low_point": 1}
+# options: hand_tau joint torque / vendor effort (proprio.py), hand_err target - angle, low_point height of the lowest
+# pad above its lowest so far (table_height.py)
 GRID = (3, 4)  # cells of the object zone (x, y): one object per cell, so up to 12 objects never overlap
 PRIV_PER_SLOT = 10  # object position relative to the tcp (3), 6-D rotation (6), is-target flag (1)
 # priv is padded to cfg.n_slots slots: empty slots are all zeros (their is-target flag included)
@@ -221,6 +224,7 @@ class BinEnv:
         limit = getattr(cfg, "arm_force_limit", None) or 0.0
         self.comply_lead = t(limit * lever / m.actuator_gainprm[:N_ARM, 0])
         self.arm_limited = t(np.zeros(self.n), torch.bool)  # (N,) the compliance acted this step
+        self.low_point = LowPoint(self)
         if cfg.start.random:  # tcp lattice over the zone with the home orientation (shared with the explorer)
             axes, q = solve_lattice(self, 0.0)
             self.start_axes, self.start_q = [t(a) for a in axes], t(q)[None]
@@ -230,6 +234,10 @@ class BinEnv:
                 self.start_q = torch.stack([self.start_q[0], t(q_tilt)])
                 mid = [len(a) // 2 for a in axes]
                 self.below_tilt = self._below_tcp(q_tilt[tuple(mid)], self._start_hand_one())
+            self.start_top = float(self.start_axes[2][-1])  # highest random start of the tcp, m
+        self.tables = TableHeight(self) if any(height_range(cfg)) else None  # random table height per episode
+        if self.tables:
+            self.start_top = self.tables.top
 
     # ---------------------------------------------------------------------------------------------- public API --
     def reset(self) -> dict:
@@ -317,6 +325,9 @@ class BinEnv:
                      "m/p_pregrasp": torch.full_like(reward, self.pregrasp.p)}
             if self.pregrasp.loose:
                 info |= {"c/ep_loose": (done & self.from_loose).float(), "c/succ_loose": (ok & self.from_loose).float()}
+        if self.tables:
+            search = ~self.from_pregrasp
+            info |= self.tables.counts(done & search, info["success"] & ~bad & search)
         self._reset(done)  # masked: no host sync; the extra forward also refreshes the reset worlds' readings
         fresh = self.tactile.read(self.sim, self.obj_slot, self.k, self.randomizer.threshold, self._noise(), self.gen)
         # finished worlds take the new episode's reading; the others keep the one their labels came from
@@ -355,6 +366,15 @@ class BinEnv:
         rot = self.sim.site_xmat[:, self.flange_site]  # (N, 3, 3)
         return self.sim.sensordata[:, self.sens_force:self.sens_force + 3] + mg @ rot
 
+    @property
+    def height(self) -> torch.Tensor:
+        """(N,) table height of this episode above the nominal one, m (`randomize.table_height`; 0 when off)."""
+        return self.tables.value if self.tables else torch.zeros(self.n, device=self.device)
+
+    def to_base(self, p: torch.Tensor) -> torch.Tensor:
+        """Points (N, ..., 3) from the world (= table) frame to the robot base frame, m (the same without heights)."""
+        return self.tables.to_base(p) if self.tables else p
+
     def active_target(self) -> torch.Tensor:
         """(N,) long object body index j of each world's target."""
         return self.active.gather(1, self.target[:, None])[:, 0]
@@ -382,7 +402,8 @@ class BinEnv:
                "normals": r["normal_base"][i], "force": r["force"][i], "pts_valid": r["valid"][i],
                "active_lib": self.lib_of(self.active)[i], "active_body": self.obj_body[self.active[i]],
                "active_valid": self.slot_valid[i], "target_slot": self.target[i],
-               "target_lib": self.target_lib()[i], "target_present": self.target_present[i], "t": self.t[i]}
+               "target_lib": self.target_lib()[i], "target_present": self.target_present[i], "t": self.t[i],
+               "table_dz": self.height[i]}
         out |= {k: v[i] for k, v in self.last.items()}
         return {k: v.detach().cpu().numpy() for k, v in out.items()}
 
@@ -411,9 +432,17 @@ class BinEnv:
             self._mjm_textured = build_scene(self.cfg, self.root, self.split_objects, textured=True, slots=self.k)
         return self._mjm_textured
 
-    def paint(self, model: mujoco.MjModel, i: int) -> None:
-        """Put world i's objects (meshes, materials, geom frames) into a CPU model of the slot layout (rendering)."""
+    def paint(self, model: mujoco.MjModel, i: int, height: float | None = None) -> None:
+        """Put world i's objects (meshes, materials, geom frames) into a CPU model of the slot layout (rendering), and
+        the robot at its table height (or at `height`, m: that of a stored state)."""
         paint(model, self.fields, i)
+        self.place_robot(model, i, height)
+
+    def place_robot(self, model: mujoco.MjModel, i: int, height: float | None = None) -> None:
+        """The robot base of a CPU model at world i's table height (or at `height`, m)."""
+        if self.tables:
+            height = float(self.height[i] if height is None else height)
+            model.body("base").pos[2] = self.mjm.body("base").pos[2] - height
 
     # ---------------------------------------------------------------------------------------------- internals --
     def _drop(self, mask: torch.Tensor) -> None:
@@ -520,6 +549,8 @@ class BinEnv:
         the lattice top."""
         if not self.cfg.start.random:
             return None
+        if self.tables:
+            return self.tables.start_q(pick)
         u = torch.rand(self.n, 3, generator=self.gen, device=self.device)
         size, center = torch.tensor(self.cfg.zone.size, device=self.device), torch.tensor(self.cfg.zone.center,
                                                                                           device=self.device)
@@ -621,7 +652,7 @@ class BinEnv:
             self.sim.forward()
             top = (self._extent_z(largest=True) * self.slot_valid).amax(1)  # tallest object top above the table
             if cfg.start.random and getattr(cfg.start, "skip_tall", False):  # a random start fits above every object
-                ok &= top + self._start_room() <= float(self.start_axes[2][-1])
+                ok &= top + self._start_room() <= self.start_top
             poses.append(pose[ok]), actives.append(self.active[ok]), valids.append(self.slot_valid[ok])
             tops.append(top[ok]), sets.append(self.world_set[ok])
             if torch.bincount(torch.cat(sets), minlength=n_sets).min() * n_sets >= size:
@@ -645,6 +676,8 @@ class BinEnv:
         current = self._obj_rows(self.sim.qpos, self.obj_qadr, 7)
         self.active = torch.where(mask[:, None], self.bank_active[pick], self.active)
         self.slot_valid = torch.where(mask[:, None], self.bank_valid[pick], self.slot_valid)
+        if self.tables:
+            self.tables.draw(mask)
         pose, arm, hand = torch.where(mask[:, None, None], self.bank_pose[pick], current), self._start_q(pick), \
             self._start_hand()
         lead = None
@@ -652,6 +685,8 @@ class BinEnv:
             use, st = self.pregrasp.pick(mask)
             if st:
                 u3 = use[:, None]
+                if self.tables:
+                    self.tables.set(use, st["table"])
                 self.active = torch.where(u3, st["active"], self.active)
                 self.slot_valid = torch.where(u3, st["valid"], self.slot_valid)
                 pose = torch.where(u3[..., None], st["pose"], pose)
@@ -662,6 +697,8 @@ class BinEnv:
             if "lead" in st:  # a loose grasp keeps part of its squeeze
                 lead = st["lead"] * use[:, None]
                 self.from_loose = torch.where(mask, use & (st["loose"] > 0), self.from_loose)
+        if self.tables:
+            self.tables.apply(mask)
         self._set(mask, pose, arm, hand, lead)
         n_act = self.slot_valid.sum(1)
         tgt = (torch.rand(self.n, generator=self.gen, device=self.device) * n_act).long().clamp(max=self.k - 1)
@@ -771,8 +808,8 @@ class BinEnv:
             "hand_q": lambda: (q[:, n_a:] - self.q_mid[n_a:]) / self.q_scale[n_a:],
             "hand_qd": lambda: qd[:, n_a:] / 5.0,
             "q_target": lambda: (self.q_target - self.q_mid) / self.q_scale,
-            "tcp_pose": lambda: torch.cat([(sim.site_xpos[:, self.tcp_site] - self.tcp_home) / 0.25, rot6d(tcp_rot)],
-                                          1),
+            "tcp_pose": lambda: torch.cat([(self.to_base(sim.site_xpos[:, self.tcp_site]) - self.tcp_home) / 0.25,
+                                           rot6d(tcp_rot)], 1),
             "tcp_wrench": lambda: torch.cat([force / 20.0, torque / 2.0], 1),
             "tip_wrench": lambda: (r["wrench_tip"] / torch.tensor([5.0] * 3 + [0.05] * 3, device=q.device)).flatten(1),
             "tip_force": lambda: r["force"] / 5.0,
@@ -783,7 +820,10 @@ class BinEnv:
             "hand_tau": lambda: self.hand_tau(self.q_target[:, n_a:], q[:, n_a:], qd[:, n_a:], self.gen) /
             self.hand_tau.scale,
             "hand_err": lambda: (self.q_target[:, n_a:] - q[:, n_a:]) / self.q_scale[n_a:],
+            "low_point": lambda: self.low_point(first),
         }
+        point = torch.where(r["valid"][..., None], self.to_base(r["point_base"]), 0.0) if self.tables else \
+            r["point_base"]  # the reading is in the world frame; the policy sees the robot's base frame
         out = {"priv_actor": self.geometry.actor_obs(r, self.cfg.n_slots)} if self.spec.actor_priv_dim else {}
         if self.softness:
             out["target_rig"] = self.softness.target_rig()  # (N, P) rigidity of each target cloud point
@@ -793,7 +833,7 @@ class BinEnv:
             out["jinv"] = dls_inverse(self.arm_jac(sim), self.cfg.jacobian_damping)
         return out | {
             "o": torch.cat([groups[g]() for g in self.cfg.obs_groups], 1).float(),
-            "pts": torch.cat([r["point_base"], r["normal_base"], (r["force"] * r["valid"])[..., None]], -1).float(),
+            "pts": torch.cat([point, r["normal_base"], (r["force"] * r["valid"])[..., None]], -1).float(),
             "pts_valid": r["valid"].clone(),
             "first": first.clone(),
             "target": self.target_lib(),

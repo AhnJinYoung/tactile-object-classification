@@ -432,6 +432,8 @@ class Trainer:
                  + "".join("TIMRP"[k] if self.obs["pts_valid"][i, k] else "." for k in range(5))]
         bars = {f"gate {k}": float(out["gate"][i, j]) for j, k in enumerate(("search", "grasp", "lift"))} if (
             out and "gate" in out) else {}  # structured policy: the phase gate
+        if self.env.tables:
+            lines[0] += f"  table {100 * float(self.env.height[i]):+.0f} cm"
         if self.env.task is None:
             lines[0] += f"  target {int(self.obs['target'][i])}"
             bars = {"conf_gt": float(self.buf.pos["conf_gt"][t + self.H - 1, i]),
