@@ -181,6 +181,9 @@ def rates(s: dict) -> dict:
                     "rollout/first_touch_within_5s_search": s["c/first_touch_5s_search"] / s["c/ep_search"]}
         if "c/grab_attempt_search" in s:
             out["rollout/grab_attempts_search"] = s["c/grab_attempt_search"] / s["c/ep_search"]  # per episode
+    for band in ("low", "mid", "high"):  # search starts by table height (envs/table_height.py)
+        if f"c/ep_search_{band}" in s:
+            out[f"rollout/success_search_{band}"] = s[f"c/succ_search_{band}"] / s[f"c/ep_search_{band}"]
     if "c/grip_quality" in s:  # firm grip (envs/grip.py): means over the carried steps
         out |= {"rollout/grip_quality": s["c/grip_quality"] / s["c/lift_steps"],
                 "rollout/grip_firm_frac": s["c/grip_firm"] / s["c/lift_steps"],

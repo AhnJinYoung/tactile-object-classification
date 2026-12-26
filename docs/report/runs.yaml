@@ -528,10 +528,26 @@
   star: true
   date: 2026-12-26
   run: 20261226-223351_v36c_blind_free_grip_ycb_solid
-  status: running
+  status: stopped
   model: as v36b
   changes: >-
     v36b again, from random weights in a single stage, with contacts between the fingers (hand.self_contact), so that they
     can no longer pass through each other. Also new - a policy update ends at once when it changes the policy too much
     (ppo.max_kl 0.2; v35 collapsed by such updates).
-  outcome: "Training since 26 December 22:33 on the RTX PRO 5000."
+  outcome: "Paused by the user at 27.8 M of 1000 M env steps on 26 December (50 minutes) to make room for v37; its checkpoint is kept and can be continued."
+
+- version: v37
+  stage: matcher
+  remark: "human-like hand, random table height"
+  star: true
+  date: 2026-12-26
+  run: "*_v37_blind_human_hand_ycb"
+  compare_with: v36b
+  status: planned
+  model: "8 M network; YCB with the new split as v29"
+  changes: >-
+    A new matcher from random weights in a single stage. The fingers are steered through a hand model learned from human
+    grasps (DexYCB) plus a small correction per joint. The table height is random by up to 0.5 m in both directions and
+    never told to the policy. Rewards for touching new places and for finishing early, a penalty on idle finger motion.
+    Solid fingers as in v36c.
+  outcome: "Being built; starts as soon as its short test passes."

@@ -7,17 +7,19 @@
 #   smoothness  action changes and idle finger motion cost, phased in with the search success (skill)
 #   shake       pulses grow with the same skill from 0.5-1.5 to 1.0-2.5 x the object's weight
 #   starts      near-object starts 50 % -> 5 % over the first quarter of the run
+#   table       random height per episode, +-0.5 m, never told to the policy; the pads feel the table, as a blind hand cannot
+#               find an unknown table otherwise
 defaults:
   - blind_free_grip_ycb_solid
   - override /scale: grasp_8m
   - _self_
 name: blind_human_hand_ycb
 version: v37
-description: v37 human hand - fingers steered by a latent model of human poses, low sweep, early finish, smoothness and harder shakes with skill; 8 M, one stage.
+description: v37 human hand - fingers steered by a latent model of human poses, random table height +-0.5 m, low sweep, early finish, smoothness and harder shakes with skill; 8 M, one stage.
 env:
   hand: {mode: code, coupling: none}
   obs_groups: [arm_q, arm_qd, hand_q, hand_qd, q_target, tcp_pose, tcp_wrench, tip_wrench, tip_contact, tip_point,
-               tip_normal, prev_action, hand_code]
+               tip_normal, prev_action, hand_code, low_point]
   start: {pregrasp: {p_start: 0.5, p_end: 0.05, anneal: 0.25}}
   collect:
     w_new_cell: 0.03
@@ -25,6 +27,13 @@ env:
     tempo: {w_fast: 30.0, w_jerk: 0.3, w_motion: 0.1}
     skill: {enabled: true, goal: 0.6}   # v36b reached 0.47 search success at 600 M steps: 0.7 might never be met
     shake: {hard_scale: [1.0, 2.5]}
+  # --- table height (envs/table_height.py) ---
+  randomize: {table_height: [-0.5, 0.5]}
+  tactile_table: true
+  arm_range: [1.2, 2.1, 2.4, 2.6, 1.5, 2.0]   # largest measured need: [0.95, 1.97, 2.27, 2.50, 0.68, 0.95] rad
+  # near edge 30 cm from the robot axis (default 10 cm: the upper arm hits it above +0.1 m, 35 % of the zone reachable at
+  # +0.5 m; 30 cm: 100 %); the far edge stays where it was
+  table: {edge_x: -0.3, size: [0.6, 1.8]}
 train: {stages: {collector: {iters: 2289}}}   # x 8192 worlds x 32 steps = 600 M env steps on one GPU
 ckpt_every: 96
 ckpt_steps: 100_000_000

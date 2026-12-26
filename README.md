@@ -47,24 +47,27 @@ _Updated after every change or finished experiment. Last update: 2026-12-26._
 
 ### Ongoing
 
-- **What:** v36c (`blind_free_grip_ycb_solid`): v36b again, from random weights in one stage, with solid fingers
-  (`hand.self_contact`) and a guard on policy updates (`ppo.max_kl`), on the RTX PRO 5000 since 26 December 22:33, 1 B env
-  steps. v36a is paused at 193 M.
-- **Why:** v36b learned with fingers that pass through each other. Checked on the GPU engine with random finger commands:
-  overlaps above 2 mm in 0.1 % of the samples (76 % without contacts), no contact overflow, about 10 % slower. Against v29:
+- **What:** v37 (`blind_human_hand_ycb`), the next matcher, is being built and starts on the RTX PRO 5000 as soon as its
+  short test passes: 8 M network, random weights, one stage, 600 M env steps. v36c (v36b with solid fingers) made room for
+  it: paused at 27.8 M of 1000 M env steps, checkpoint kept.
+- **Why:** three goals: no more episodes that never touch the target, no idle finger motion with a hand that looks human,
+  and more than 95 % success with a tight hold. Checked on v10, v12, v29 and v36b in the same scenes (192 episodes with one
+  object, no action noise): 22 to 62 episodes never touch the target, although the hand passes within 6 cm of it in most of
+  them; v36b needs 2.1 s from the first touch to the lift, v12 0.65 s.
+- **What is new:**
 
-  | | v29 | v36c |
+  | | v36c | v37 |
   |---|---|---|
-  | Fingers | one jaw, no spread | up to 0.6 rad around the jaw, 0.2 rad spread; opens from 10 % to 100 % over 40 % of the run |
-  | A grip counts | thumb against a finger | at least half of the hand's force from palm-side surfaces, slip below 8 cm/s |
-  | Firm-grip reward | none | v35's, for any opposing sides of the hand |
-  | Odd poses | not possible | small penalty: scissored fingers, a finger bent backwards, pushing with the sides or backs |
-  | Near-object starts | pinch | pinch, whole hand, hook; 30 % loose |
-  | Scenes | uniform | 30 % with 1-2 objects; rarely lifted objects up to 4 x as often |
-  | Force limits | 80 % (16 N per pad) | 90 % (18 N per pad) |
+  | Finger commands | 22 joints, one by one | 10 numbers of a hand model learned from human grasps (DexYCB) + a small correction per joint |
+  | Table height | fixed | random, up to 0.5 m lower or higher, never told to the policy |
+  | Search | reward per step | also a reward for touching new places, a bonus for finishing early |
+  | Finger motion | penalty on fast changes | also a penalty on idle motion, stronger as the skill grows |
+  | Shaking of the held object | fixed strength | stronger as the skill grows |
 
-- **Prediction (not a result):** ends in the night of 27 to 28 December (about 28 h). Its success may stay below v36b's early on,
-  as fingers can no longer cross.
+- **Second setting, for the A100 cluster:** a Unitree G1 on a chair with the BrainCo Revo 2 Touch hand (pressure version:
+  9 points per finger and 46 on the palm, no shear) at a table of random height. The scene is being built; pictures first,
+  training only after they are approved.
+- **Prediction (not a result):** v37 needs about 22 h for 600 M env steps.
 
 ### Future works
 
@@ -72,7 +75,8 @@ In this order, at most 2 A100s at a time. All use the small networks; whether th
 
 | Step | What | Waits for |
 |---|---|---|
-| 1. v24d -> v25 -> v26 | Blind pinch from scratch on GSO (actor with the observation, noise capped), perception, find | v36c |
+| 0. G1 matcher | The matcher of v37 for the Unitree G1 with the Revo 2 Touch hand, on the A100 cluster | pictures approved |
+| 1. v24d -> v25 -> v26 | Blind pinch from scratch on GSO (actor with the observation, noise capped), perception, find | v37 |
 | 2. v27, v28 | Softness per point (`exp/softness-points`): `+experiment=perception_soft_gso`, then `find_soft_gso` | v26 |
 | 3. v21-v23 | `+experiment=find_physics` / `find_dwell` / `find_dwell_physics`; evaluate as v15 and re-run the stress test | v28 |
 
@@ -109,8 +113,10 @@ page's Reports tab.
 <!-- runs:begin (generated from docs/report/runs.yaml) -->
 | Version | Name | Date | Reward | Physics | Env steps | Status | Outcome |
 |---|---|---|---|---|---|---|---|
+| v37 | matcher - human-like hand, random table height ★ | 2026-12-26 |  |  | n/a | planned | Being built; starts as soon as its short test passes. |
+| v36c | matcher - free grip, solid fingers, from scratch ★ | 2026-12-26 |  |  | n/a | stopped | Paused by the user at 27.8 M of 1000 M env steps on 26 December (50 minutes) to make room for v37; its checkpoint is kept and can be continued. |
 | v36b | matcher - free grip, from scratch ★ | 2026-12-24 | new_point, new_object, lift, reach, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 1000.3 M | done | Finished 1000 M env steps on 25 December (25.5 h on one RTX PRO 5000). Holds more firmly than v29 (firm grip 50 % of the carrying time against 31 %, same rule), but lifts fewer of the 30 objects: 247 against 268 of 300 attempts from near starts, 168 against 198 of 300 from search starts, mostly because of the pitcher, the wrench and the bleach bottle. More odd hand poses (44 % against 28 %) and more pad force (median 21 N against 18 N). |
-| v36a | matcher - free grip, continued from v29 ★ | 2026-12-26 | new_point, new_object, lift, reach, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 37.2 M | running | Training since 26 December 17:14 on the RTX PRO 5000. |
+| v36a | matcher - free grip, continued from v29 ★ | 2026-12-26 | new_point, new_object, lift, reach, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 37.2 M | stopped | Paused at 193 M env steps on 26 December: its fingers passed through each other (more than 5 mm deep in 39 % of the steps at 176 M), and the user prefers matchers trained in a single stage. Replaced by v36c; the checkpoint is kept. |
 | v35 | matcher - 8M - firm grip ★ | 2026-12-23 | new_point, new_object, lift, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 1000.3 M | done | Finished 1000 M env steps on 25 December, but the policy collapsed near the end: its updates became unstable at about 949 M and success fell to 0 from about 960 M to the end, so the final checkpoint is unusable; the best saved copy is from about 640 M. At 944 M it lifted objects in 63 % of the search starts and 85 % of the near-object starts in training. Same grip test (v35 at 629 M, v29 finished): grip quality 0.54 against 0.43, success 80 % against 92 %, median largest pad force 23 N against 18 N. |
 | v34 | actor - new YCB split | 2026-12-16 |  |  | n/a | withdrawn | Never started. The actor step of the small-network chain on v32, which the user stopped on 2026-12-24. |
 | v33 | representation - new YCB split | 2026-12-16 |  |  | n/a | withdrawn | Never started. The representation step of the small-network chain on v32, which the user stopped on 2026-12-24. |

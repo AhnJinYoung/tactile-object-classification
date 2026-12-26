@@ -175,10 +175,10 @@ def run(a) -> dict:
     if getattr(env, "start_axes", None) is not None:  # start heights: the tallest objects vs the highest start
         top = env.bank_top.cpu().numpy()
         out["start"] = {"tallest_object_top_m": {f"p{p}": round(float(np.percentile(top, p)), 3) for p in (50, 90, 99)}
-                        | {"max": round(float(top.max()), 3)}, "tcp_start_cap_m": round(float(env.start_axes[2][-1]), 3),
+                        | {"max": round(float(top.max()), 3)}, "tcp_start_cap_m": round(env.start_top, 3),
                         "tcp_above_lowest_hand_point_m": round(env.hand_below_tcp, 3),
                         "states_capped": round(float((top + env.cfg.start.clearance + env.hand_below_tcp
-                                                      > float(env.start_axes[2][-1])).mean()), 3),
+                                                      > env.start_top).mean()), 3),
                         "lattice_ik_error_m": lattice_error(env)}
     if a.frames:
         render(env, states, rec.worst(a.frames), OUT / a.tag)
