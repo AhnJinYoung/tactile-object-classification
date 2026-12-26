@@ -109,7 +109,7 @@ hand:
                                # where the fingers would touch each other
     corr_step: 0.03            # rad: largest change of a correction per control step
     corr_leak: 0.02            # share of the correction that fades per control step
-    lead: 0.35                 # rad: decode(z) + correction runs at most this far ahead of the hand target (any joint):
+    lead: 0.4                  # rad: decode(z) + correction runs at most this far ahead of the hand target (any joint):
                                # lower slows a whole-hand close (0.25: 30 steps, 0.35: 28, no limit: 24);
                                # `max_lead` below bounds the target against the measured joint on top of it
   grab:
