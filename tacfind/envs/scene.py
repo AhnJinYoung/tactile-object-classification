@@ -1,4 +1,5 @@
-"""Build the MuJoCo scene: UR10e + Sharpa Wave hand at the long edge of a table, plus object bodies.
+"""Build the MuJoCo scene: the robot (`env.robot`; here UR10e + Sharpa Wave hand) at the long edge of a table, plus
+object bodies.
 
 Two layouts. Plain (`slots=None`): every given object is its own free body `obj{j}` (single-object checks, the
 gallery). Slot model (`slots=K`, the env): K free bodies `obj0..obj{K-1}` and the meshes of every library object as
@@ -137,8 +138,9 @@ def add_table(spec: mujoco.MjSpec, cfg, field: bool = False) -> None:
     t, world = cfg.table, spec.worldbody
     sx, sy = np.asarray(t.size) / 2
     kw = dict(contype=STATIC, conaffinity=OBJECT, friction=[t.friction, 0.005, 0.0001])  # objects win, see add_object
-    world.add_geom(name="table", type=mujoco.mjtGeom.mjGEOM_BOX, size=[sx, sy, 0.02],
-                   pos=[t.edge_x - sx, 0.0, t.top_z - 0.02], rgba=[0.62, 0.5, 0.38, 1], **kw)
+    half = getattr(t, "thickness", 0.04) / 2
+    world.add_geom(name="table", type=mujoco.mjtGeom.mjGEOM_BOX, size=[sx, sy, half],
+                   pos=[t.edge_x - sx, 0.0, t.top_z - half], rgba=[0.62, 0.5, 0.38, 1], **kw)
     floor = world.add_geom(name="floor", type=mujoco.mjtGeom.mjGEOM_PLANE, size=[0, 0, 0.05], pos=[0, 0, cfg.floor_z],
                            rgba=[0.25, 0.25, 0.27, 1], **kw)
     cx, cy = cfg.zone.center
@@ -154,11 +156,11 @@ def add_table(spec: mujoco.MjSpec, cfg, field: bool = False) -> None:
 
 
 def add_table_legs(spec: mujoco.MjSpec, cfg) -> None:
-    """Render-only table legs of the field view, on a fixed body added last: MuJoCo orders geoms by body (world body
+    """Table legs that nothing touches (field view; G1 scene: the table stands on the floor), on a fixed body added last: MuJoCo orders geoms by body (world body
     first), so this keeps every other geom at its physics-model index (the per-world fields are indexed by it)."""
     t, body = cfg.table, spec.worldbody.add_body(name="table_legs")
     sx, sy = np.asarray(t.size) / 2
-    leg = (t.top_z - 0.04 - cfg.floor_z) / 2
+    leg = (t.top_z - getattr(t, "thickness", 0.04) - cfg.floor_z) / 2
     for dx in (0.05, 2 * sx - 0.05):
         for dy in (-sy + 0.05, sy - 0.05):
             body.add_geom(type=mujoco.mjtGeom.mjGEOM_BOX, size=[0.03, 0.03, leg], contype=0, conaffinity=0,
@@ -285,9 +287,11 @@ def build_scene(cfg, root: Path, objects: list[LibObject], textured: bool = Fals
         hull_holders: slot model: keep every library hull's convex-hull data (False only to show the old fault).
 
     Returns:
-        The compiled model: robot joints first (6 arm, 22 hand), then one free joint per object body.
+        The compiled model: robot joints first (arm, hand), then one free joint per object body.
     """
-    spec = robot_spec(cfg, root)
+    from tacfind.robots.description import robot_of  # it imports this module
+    robot = robot_of(cfg)
+    spec = robot.spec(cfg, root)
     spec.option.timestep = cfg.timestep
     spec.option.integrator = mujoco.mjtIntegrator.mjINT_IMPLICITFAST
     spec.option.cone = mujoco.mjtCone.mjCONE_ELLIPTIC  # elliptic cones + high impratio: grasps slip less
@@ -300,7 +304,7 @@ def build_scene(cfg, root: Path, objects: list[LibObject], textured: bool = Fals
             add_null_mesh(spec)
         for j, obj in enumerate(objects):
             add_object(spec, j, obj, root, textured)
-        return contact_preset(spec.compile(), cfg)
+        return contact_preset(spec.compile(), cfg, robot.pads)
     assert all(o.mesh or o.body for o in objects), "the slot model needs mesh (YCB or GSO) objects"
     add_null_mesh(spec)
     for o, obj in enumerate(objects):
@@ -317,9 +321,9 @@ def build_scene(cfg, root: Path, objects: list[LibObject], textured: bool = Fals
             spec.worldbody.add_geom(type=mujoco.mjtGeom.mjGEOM_MESH, meshname=f"lib{o}_hull{k}", group=5,
                                     contype=HULL_HOLDER, conaffinity=0, rgba=[0, 0, 0, 0],
                                     pos=[cfg.table.edge_x - cfg.table.size[0] / 2, 0, cfg.floor_z - 0.3])
-    if field:
+    if field or getattr(cfg.table, "legs", False):
         add_table_legs(spec, cfg)
-    return contact_preset(spec.compile(), cfg)
+    return contact_preset(spec.compile(), cfg, robot.pads)
 
 
 def slot_hulls(objects: list[LibObject], root: Path) -> int:
@@ -327,8 +331,8 @@ def slot_hulls(objects: list[LibObject], root: Path) -> int:
     return max(n_pieces(o, root) for o in objects) if any(o.body for o in objects) else MAX_HULLS
 
 
-def contact_preset(m: mujoco.MjModel, cfg) -> mujoco.MjModel:
-    """`contact: stiff`: shorter contact time constants (dampratio 1) for every colliding geom: the pads
+def contact_preset(m: mujoco.MjModel, cfg, pads: tuple[str, ...]) -> mujoco.MjModel:
+    """`contact: stiff`: shorter contact time constants (dampratio 1) for every colliding geom: `pads`
     (`contact_stiff.pad`) and everything else, hand links, object hulls, table (`contact_stiff.rigid`). MuJoCo's
     contact stiffness scales with 1 / timeconst^2 and with the colliding bodies' mass, so the default 0.02 s (0.06 s on
     the Sharpa pads) let light objects and the pads overlap by up to centimetres under the arm's force. `soft`: the
@@ -337,6 +341,6 @@ def contact_preset(m: mujoco.MjModel, cfg) -> mujoco.MjModel:
         return m
     for g in range(m.ngeom):
         if m.geom_contype[g] or m.geom_conaffinity[g]:
-            pad = m.geom(g).name.endswith("_elastomer")
+            pad = m.geom(g).name in pads
             m.geom_solref[g] = (cfg.contact_stiff.pad if pad else cfg.contact_stiff.rigid, 1.0)
     return m

@@ -1,0 +1,12 @@
+# @package env
+# Seated Unitree G1, right arm (7 joints) + right BrainCo Revo 2 Touch hand (6 motors, 11 joints), in place of the UR10e +
+# Sharpa hand. Env frame: table top z = 0, the robot looks along -x (g1_env.py): x_env = -x_G1, y_env = -y_G1.
+robot: g1_revo2
+arm_home: [-1.781, -1.414, 0.630, 0.204, 0.041, 0.170, 1.039]
+arm_range: [3.2, 3.2, 3.2, 3.2, 3.2, 3.2, 3.2]
+hand_home: [0.8, 0.1, 0.2, 0.2, 0.2, 0.2]
+hand: {mode: joints, coupling: none, self_contact: true}
+hand_force_cap: 0.9
+table: {size: [0.6, 1.1], edge_x: -0.2, height: 0.57, thickness: 0.02, legs: true}
+floor_z: -0.66
+zone: {center: [-0.35, 0.10], size: [0.20, 0.50], cells: [2, 4]}

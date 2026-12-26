@@ -61,7 +61,7 @@ class ObjectGeometry:
         cloud = env.clouds[..., :3]  # (n_lib, P, 3), object frame
         lo, hi = cloud.amin(1), cloud.amax(1)
         self.box_c, self.box_h = (hi + lo) / 2, (hi - lo) / 2  # (n_lib, 3) box centre offset and half-extents, m
-        self.palm_geom = env.mjm.geom("hand/right_hand_C_MC").id  # palm collision mesh of the hand root body
+        self.palm_geom = env.mjm.geom(env.robot.palm_geom).id  # palm collision mesh of the hand root body
 
     def boxes(self) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         """Current boxes of the slot objects: centre (N, K, 3) base m, axes (N, K, 3, 3), half-extents (N, K, 3) m."""

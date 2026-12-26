@@ -115,7 +115,7 @@ class CollectTask:
             body = [m.body(int(b)).name for b in m.geom_bodyid]
             hit = t((m.geom_contype | m.geom_conaffinity) > 0)
             self.hand = t([b.startswith("hand/") for b in body]) & hit
-            self.link = self.hand & ~t([m.geom(g).name.endswith("_elastomer") for g in range(m.ngeom)])
+            self.link = self.hand & ~t([m.geom(g).name in env.robot.pads for g in range(m.ngeom)])
             self.obj = t([b.startswith("obj") for b in body]) & hit
 
     def reset(self, mask: torch.Tensor) -> None:

@@ -20,7 +20,8 @@ import mujoco
 import numpy as np
 import torch
 
-from tacfind.envs.scene import FINGERS, HAND
+from tacfind.envs.scene import FINGERS
+from tacfind.robots.description import UR10E_SHARPA, Robot
 
 N_TIPS = len(FINGERS)
 
@@ -38,21 +39,24 @@ class Tactile:
             normal like an object's, but never to the per-object fields (labels, rewards).
         force_clip: the reported pad force saturates at this magnitude, N (the real sensor's range; None: no limit);
             "force_raw" keeps the unclipped magnitude.
+        robot: names the fingertip links and pads.
     """
 
     def __init__(self, model: mujoco.MjModel, threshold: float, device: torch.device, pad_only: bool = True,
-                 pad_margin: float = 0.002, table: bool = False, force_clip: float | None = None):
+                 pad_margin: float = 0.002, table: bool = False, force_clip: float | None = None,
+                 robot: Robot = UR10E_SHARPA):
         self.threshold, self.pad_only, self.force_clip = threshold, pad_only, force_clip
         self.table = model.geom("table").id if table else -1
         tip_of_geom, obj_of_geom = torch.full((model.ngeom,), -1), torch.full((model.ngeom,), -1)
-        self.tip_body = torch.tensor([model.body(f"{HAND}right_{f}_DP").id for f in FINGERS])
+        self.tip_body = torch.tensor([model.body(links[0]).id for links in robot.tips])
+        tip_of_body = {model.body(name).id: k for k, links in enumerate(robot.tips) for name in links}
         for g in range(model.ngeom):
             body, name = model.geom_bodyid[g], model.geom(g).name
-            if body in self.tip_body and model.geom_contype[g]:  # elastomer pad and phalanx hull: see the note above
-                tip_of_geom[g] = int((self.tip_body == body).nonzero())
+            if int(body) in tip_of_body and model.geom_contype[g]:  # pad and phalanx hull: see the note above
+                tip_of_geom[g] = tip_of_body[int(body)]
             if model.body(body).name.startswith("obj"):
                 obj_of_geom[g] = int(model.body(body).name[3:])
-        self.pad_geom = torch.tensor([model.geom(f"{HAND}right_{f}_elastomer").id for f in FINGERS], device=device)
+        self.pad_geom = torch.tensor([model.geom(name).id for name in robot.pads], device=device)
         self.tip_of_geom, self.obj_of_geom = tip_of_geom.to(device), obj_of_geom.to(device)
         self.tip_body = self.tip_body.to(device)
         box = []  # (5, 2, 3) pad bounding box in the distal-phalanx frame

@@ -133,29 +133,38 @@ def set_contacts(spec: mujoco.MjSpec, waist_free: bool) -> None:
     add_finger_pairs(spec)
 
 
-def add_furniture(spec: mujoco.MjSpec, scene: Scene, seat_z: float) -> None:
-    """Floor, chair (seat, back, legs; seat top at `seat_z`) and the table with four legs at its corners."""
-    box, kw = mujoco.mjtGeom.mjGEOM_BOX, dict(contype=STATIC, conaffinity=ROBOT | OBJECT)
-    world = spec.worldbody
-    world.add_geom(name="floor", type=mujoco.mjtGeom.mjGEOM_PLANE, size=[0, 0, 0.05], rgba=[0.9, 0.9, 0.9, 1], **kw)
+def add_box(body, name: str, lo: np.ndarray | tuple, hi: np.ndarray | tuple, rgba: tuple, **more) -> None:
+    """A static box between the corners lo and hi (3,), m, in the frame of `body`."""
+    lo, hi = np.asarray(lo, float), np.asarray(hi, float)
+    body.add_geom(name=name, type=mujoco.mjtGeom.mjGEOM_BOX, pos=(lo + hi) / 2, size=(hi - lo) / 2, rgba=rgba,
+                  contype=STATIC, conaffinity=ROBOT | OBJECT, **more)
 
-    def add(name: str, lo: tuple, hi: tuple, rgba: tuple, **more) -> None:
-        lo, hi = np.asarray(lo, float), np.asarray(hi, float)
-        world.add_geom(name=name, type=box, pos=(lo + hi) / 2, size=(hi - lo) / 2, rgba=rgba, **kw, **more)
 
-    add("seat", (-0.22, -0.23, seat_z - 0.04), (SEAT_FRONT, 0.23, seat_z), CHAIR)
-    add("chair_back", (-0.25, -0.20, seat_z + 0.12), (-0.22, 0.20, seat_z + 0.45), CHAIR)
+def add_chair(body, seat_z: float, floor_z: float = 0.0) -> None:
+    """Chair (seat, back, legs) on `body` (origin above or at the point under the pelvis); `seat_z`: height of the seat's
+    top above the floor, `floor_z`: the floor in the body frame, m."""
+    boxes = {"seat": ((-0.22, -0.23, seat_z - 0.04), (SEAT_FRONT, 0.23, seat_z), CHAIR),
+             "chair_back": ((-0.25, -0.20, seat_z + 0.12), (-0.22, 0.20, seat_z + 0.45), CHAIR)}
     for i, (x, y) in enumerate(((-0.24, -0.21), (-0.24, 0.21), (0.17, -0.21), (0.17, 0.21))):
         top = seat_z + 0.45 if x < 0 else seat_z - 0.04
-        add(f"chair_leg{i}", (x - 0.015, y - 0.015, 0), (x + 0.015, y + 0.015, top), DARK)
+        boxes[f"chair_leg{i}"] = (x - 0.015, y - 0.015, 0), (x + 0.015, y + 0.015, top), DARK
+    for name, (lo, hi, rgba) in boxes.items():
+        add_box(body, name, np.add(lo, (0, 0, floor_z)), np.add(hi, (0, 0, floor_z)), rgba)
+
+
+def add_table(world, scene: Scene) -> None:
+    """Floor and the table with four legs at its corners."""
+    world.add_geom(name="floor", type=mujoco.mjtGeom.mjGEOM_PLANE, size=[0, 0, 0.05], rgba=[0.9, 0.9, 0.9, 1],
+                   contype=STATIC, conaffinity=ROBOT | OBJECT)
     (depth, length), x0, y0, z = scene.table_size, scene.edge_x, scene.table_y - scene.table_size[1] / 2, scene.table_z
     if z - scene.thickness < 0:
         raise ValueError(f"table top at {z} m is below the floor")
-    add("table", (x0, y0, z - scene.thickness), (x0 + depth, y0 + length, z), WOOD, friction=[0.4, 0.005, 1e-4])
+    add_box(world, "table", (x0, y0, z - scene.thickness), (x0 + depth, y0 + length, z), WOOD,
+            friction=[0.4, 0.005, 1e-4])
     for i, (dx, dy) in enumerate(((0.03, 0.03), (0.03, length - 0.03), (depth - 0.03, 0.03),
                                   (depth - 0.03, length - 0.03))):
-        add(f"table_leg{i}", (x0 + dx - 0.02, y0 + dy - 0.02, 0), (x0 + dx + 0.02, y0 + dy + 0.02,
-                                                                 z - scene.thickness), WOOD)
+        add_box(world, f"table_leg{i}", (x0 + dx - 0.02, y0 + dy - 0.02, 0),
+                (x0 + dx + 0.02, y0 + dy + 0.02, z - scene.thickness), WOOD)
 
 
 def lowest(spec: mujoco.MjSpec, *bodies: str, max_x: float = np.inf) -> float:
@@ -181,24 +190,36 @@ def library_object(name: str) -> LibObject:
     return LibObject(name, (), mass, np.zeros((0, 6)), name, material, FRICTION[material])
 
 
+def sit(spec: mujoco.MjSpec) -> float:
+    """Lift the seated robot so that its feet stand on z = 0; returns the height of the seat's top, m."""
+    feet = [f"{s}_ankle_roll_link" for s in ("left", "right")]
+    thighs = [f"{s}_hip_{j}_link" for s in ("left", "right") for j in ("yaw", "roll", "pitch")] + ["pelvis"]
+    pelvis_z = -lowest(spec, *feet)
+    spec.body("pelvis").pos = [0, 0, pelvis_z]
+    return lowest(spec, *thighs, max_x=SEAT_FRONT) - CHAIR_GAP
+
+
+def compensate_gravity(spec: mujoco.MjSpec, joints: tuple[str, ...] = ARM) -> None:
+    """Every body weightless for its joints, as Unitree's controllers do with a feed-forward torque; on `joints` the
+    compensation counts against the motor's limit."""
+    for body in spec.bodies:
+        body.gravcomp = 1.0
+    for name in joints:
+        joint, limit = spec.joint(name), next(a.forcerange for a in spec.actuators if a.target == name)
+        joint.actgravcomp, joint.actfrclimited = True, mujoco.mjtLimited.mjLIMITED_TRUE
+        joint.actfrcrange = limit
+
+
 def build_spec(root: Path, scene: Scene) -> mujoco.MjSpec:
     """The whole scene (see the module docstring); `root` holds the fetched assets (`third_party/`)."""
     spec = g1_spec(root, scene.waist_free)
     spec.option.timestep, spec.option.integrator = 0.002, mujoco.mjtIntegrator.mjINT_IMPLICITFAST
     spec.option.cone, spec.option.impratio = mujoco.mjtCone.mjCONE_ELLIPTIC, 10.0
-    feet = [f"{s}_ankle_roll_link" for s in ("left", "right")]
-    thighs = [f"{s}_hip_{j}_link" for s in ("left", "right") for j in ("yaw", "roll", "pitch")] + ["pelvis"]
-    pelvis_z = -lowest(spec, *feet)
-    seat_z = pelvis_z + lowest(spec, *thighs, max_x=SEAT_FRONT) - CHAIR_GAP
-    spec.body("pelvis").pos = [0, 0, pelvis_z]
-    for body in spec.bodies:
-        body.gravcomp = 1.0  # as the real arm: Unitree's controllers add the gravity torque as a feed-forward term
-    for name in ARM + (WAIST if scene.waist_free else ()):  # the compensation counts against the motors' limits
-        joint, limit = spec.joint(name), next(a.forcerange for a in spec.actuators if a.target == name)
-        joint.actgravcomp, joint.actfrclimited = True, mujoco.mjtLimited.mjLIMITED_TRUE
-        joint.actfrcrange = limit
+    seat_z = sit(spec)
+    compensate_gravity(spec, ARM + (WAIST if scene.waist_free else ()))
     set_contacts(spec, scene.waist_free)
-    add_furniture(spec, scene, seat_z)
+    add_table(spec.worldbody, scene)
+    add_chair(spec.worldbody, seat_z)
     for j, name in enumerate(scene.objects):
         add_object(spec, j, library_object(name), root, textured=True)
         if scene.poses is not None:

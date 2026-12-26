@@ -15,9 +15,8 @@ import mujoco
 import numpy as np
 import torch
 
-from tacfind.envs.bin_env import N_ARM, BinEnv
+from tacfind.envs.bin_env import BinEnv
 from tacfind.envs.ik import lattice_q, palm_frame, solve_lattice, tilt_rotation
-from tacfind.envs.scene import HAND
 
 MOVE, DESCEND, CLOSE, HOLD, PULL, OPEN, RISE = range(7)
 PHASES = ("move", "descend", "close", "hold", "pull", "open", "rise")
@@ -30,10 +29,10 @@ def hand_points(env: BinEnv, posture) -> tuple[np.ndarray, np.ndarray, np.ndarra
     """
     m, d = env.mjm, mujoco.MjData(env.mjm)
     d.qpos[:] = env.qpos0.cpu().numpy()
-    d.qpos[env.qadr[N_ARM:].cpu().numpy()] = posture
+    d.qpos[env.qadr[env.n_arm:].cpu().numpy()] = posture
     mujoco.mj_kinematics(m, d)
     tcp, rot = d.site_xpos[env.tcp_site], d.site_xmat[env.tcp_site].reshape(3, 3).copy()
-    pads = [m.geom(f"{HAND}right_{f}_elastomer").id for f in ("thumb", "index", "middle")]
+    pads = [m.geom(name).id for name in env.robot.pads[:3]]
     pinch = 0.5 * d.geom_xpos[pads[0]] + 0.25 * (d.geom_xpos[pads[1]] + d.geom_xpos[pads[2]])
     hand = np.flatnonzero((m.geom_type == mujoco.mjtGeom.mjGEOM_MESH) & (m.geom_contype == 1))  # hand collision meshes
     verts = [m.mesh_vert[m.mesh_vertadr[m.geom_dataid[g]]:][:m.mesh_vertnum[m.geom_dataid[g]]]
@@ -76,7 +75,7 @@ class Explorer:
         self.phase, self.timer, self.aim = z(dt=torch.long), z(dt=torch.long), z(dt=torch.long)
         self.pull, self.regrasp = z(dt=torch.bool), z(dt=torch.bool)
         self.kind = z(dt=torch.long)  # pull grasp of this cycle
-        self.goal, self.grip, self.yaw, self.q_des = z(3), z(22), z(), z(N_ARM)
+        self.goal, self.grip, self.yaw, self.q_des = z(3), z(env.n_hand), z(), z(env.n_arm)
 
     def _plan(self, g) -> tuple:
         """One pull grasp: close and pre postures (22,), tilted tcp -> pinch point (3,), shift (3,) (base frame, m), and
@@ -94,7 +93,7 @@ class Explorer:
         m, env = self.env.mjm, self.env
         d = mujoco.MjData(m)
         d.qpos[:] = env.qpos0.cpu().numpy()
-        err, q_arm = 0.0, env.qadr[:N_ARM].cpu().numpy()
+        err, q_arm = 0.0, env.qadr[:env.n_arm].cpu().numpy()
         for idx in np.ndindex(*self.q_lattice.shape[1:4]):
             d.qpos[q_arm] = self.q_lattice[(0, *idx)].cpu().numpy()
             mujoco.mj_kinematics(m, d)
@@ -153,7 +152,7 @@ class Explorer:
         ph, t, pull = self.phase, self.timer, self.pull
         done = t >= self.limit[ph]
         # reached: tcp at its goal and the arm at its joint targets (covers the wrist turning to / from the tilt)
-        reached = ((tcp - self.goal).norm(dim=1) < 0.01) & ((env.sim.qpos[:, env.qadr[:N_ARM]] - self.q_des).abs()
+        reached = ((tcp - self.goal).norm(dim=1) < 0.01) & ((env.sim.qpos[:, env.qadr[:env.n_arm]] - self.q_des).abs()
                                                             .amax(1) < 0.05)
         at_floor = self.goal[:, 2] <= torch.where(pull, self.grasp_low_z(), torch.full_like(t, cfg.descend_min_z,
                                                                                              dtype=torch.float)) + 1e-4

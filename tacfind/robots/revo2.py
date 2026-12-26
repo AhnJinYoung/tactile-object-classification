@@ -34,6 +34,11 @@ SKIN, DARK = (0.86, 0.87, 0.89, 1), (0.16, 0.17, 0.2, 1)
 _STL = np.dtype([("normal", "<f4", 3), ("tri", "<f4", (3, 3)), ("attribute", "<u2")])
 
 
+def motor_effort(joint: str) -> float:
+    """Torque limit (N m) of a hand joint `hand/right_<motor>_joint` (`EFFORT`)."""
+    return EFFORT[joint.removeprefix(f"{HAND}right_").removesuffix("_joint")]
+
+
 def load_stl(path: Path) -> np.ndarray:
     """(T, 3, 3) triangles of a binary STL, m."""
     return np.fromfile(path, _STL, offset=84)["tri"].astype(float)

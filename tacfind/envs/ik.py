@@ -7,8 +7,6 @@ import mujoco
 import numpy as np
 import torch
 
-N_ARM = 6
-
 
 def palm_frame(rot_tcp: np.ndarray) -> np.ndarray:
     """Palm frame (3, 3) of a fingers-down tcp rotation (3, 3), base frame: columns = palm normal (the tcp x axis,
@@ -44,7 +42,7 @@ def solve_lattice(env, tilt: float = 0.0) -> tuple[list, np.ndarray]:
 
     Returns:
         axes: 3 coordinate arrays (x, y, z) of the lattice, m.
-        q: (nx, ny, nz, 6) arm joint angles, rad (damped least squares, warm-started from the previous point).
+        q: (nx, ny, nz, n_arm) arm joint angles, rad (damped least squares, warm-started from the previous point).
     """
     cache = env.__dict__.setdefault("ik_lattices", {})
     if tilt in cache:
@@ -62,10 +60,11 @@ def solve_lattice(env, tilt: float = 0.0) -> tuple[list, np.ndarray]:
     if heights:
         nz = int(np.ceil((z1 - z0 + hi_h - lo_h) / ((z1 - z0) / (nz - 1)) - 1e-6)) + 1
     axes.append(np.linspace(z0 + lo_h, z1 + hi_h, nz))
-    q_arm, dofs = env.qadr[:N_ARM].cpu().numpy(), env.vadr[:N_ARM].cpu().numpy()
-    lo, hi = env.q_lo[:N_ARM].cpu().numpy(), env.q_hi[:N_ARM].cpu().numpy()
-    q_home = env.q_home[:N_ARM].cpu().numpy()
-    out = np.zeros((len(axes[0]), len(axes[1]), nz, 6))
+    n_a = env.n_arm
+    q_arm, dofs = env.qadr[:n_a].cpu().numpy(), env.vadr[:n_a].cpu().numpy()
+    lo, hi = env.q_lo[:n_a].cpu().numpy(), env.q_hi[:n_a].cpu().numpy()
+    q_home = env.q_home[:n_a].cpu().numpy()
+    out = np.zeros((len(axes[0]), len(axes[1]), nz, n_a))
     jacp, jacr = np.zeros((3, m.nv)), np.zeros((3, m.nv))
 
     def error(p) -> np.ndarray:  # position (m) and small-angle rotation error of the current pose
@@ -89,7 +88,7 @@ def solve_lattice(env, tilt: float = 0.0) -> tuple[list, np.ndarray]:
         err = error(p)
         return np.linalg.norm(err[:3]) < tol_p and np.linalg.norm(err[3:]) < tol_r
 
-    ok, clear, links = np.ones(out.shape[:3], bool), np.zeros(out.shape[:3]), arm_links(m) if heights else []
+    ok, clear, links = np.ones(out.shape[:3], bool), np.zeros(out.shape[:3]), arm_links(m, env.robot) if heights else []
     mid = int(np.abs(axes[2] - z_home).argmin())
     runs = [range(mid, nz), range(mid - 1, -1, -1)] if heights else [range(nz)]
     for ix, iy in np.ndindex(out.shape[:2]):
@@ -106,7 +105,7 @@ def solve_lattice(env, tilt: float = 0.0) -> tuple[list, np.ndarray]:
         for c in np.ndindex(cells.shape):
             box = tuple(slice(i, i + 2) for i in c)
             if ok[box].all():
-                d.qpos[q_arm] = out[box].reshape(8, 6).mean(0)
+                d.qpos[q_arm] = out[box].reshape(8, n_a).mean(0)
                 if reached(np.array([axes[k][c[k]:c[k] + 2].mean() for k in range(3)]), 0.02, 0.1):
                     cells[c] = min(clear[box].min(), arm_clearance(m, d, links, env.cfg.table.edge_x))
         env.__dict__.setdefault("ik_clear", {})[tilt] = cells
@@ -114,11 +113,9 @@ def solve_lattice(env, tilt: float = 0.0) -> tuple[list, np.ndarray]:
     return axes, out
 
 
-def arm_links(m: mujoco.MjModel) -> list[int]:
-    """Collision geoms of the moving arm links (capsules and the last cylinder), without the hand."""
-    name = lambda g: m.body(int(m.geom_bodyid[g])).name  # noqa: E731
-    return [g for g in range(m.ngeom) if m.geom_contype[g] and m.geom_bodyid[g] > 0
-            and not name(g).startswith(("hand/", "obj"))]
+def arm_links(m: mujoco.MjModel, robot) -> list[int]:
+    """Collision geoms of the moving arm links of `robot` (description.py), without the hand."""
+    return [g for g in range(m.ngeom) if m.geom_contype[g] and m.body(int(m.geom_bodyid[g])).name in robot.arm_bodies]
 
 
 def arm_clearance(m: mujoco.MjModel, d: mujoco.MjData, links: list[int], edge_x: float) -> float:
@@ -158,10 +155,10 @@ def lattice_q(axes: list[torch.Tensor], q_lattice: torch.Tensor, p: torch.Tensor
     """Trilinear interpolation of lattice joint angles.
 
     Args:
-        axes: 3 lattice coordinate tensors (x, y, z), m. q_lattice: (L, nx, ny, nz, 6) joint angles of L lattices.
+        axes: 3 lattice coordinate tensors (x, y, z), m. q_lattice: (L, nx, ny, nz, n_arm) joint angles of L lattices.
         p: (N, 3) tcp positions, base frame, m (clamped to the lattice). which: (N,) long lattice index (None = 0).
     Returns:
-        (N, 6) arm joint angles, rad.
+        (N, n_arm) arm joint angles, rad.
     """
     corner, frac = _cell(axes, p)
     which = torch.zeros(len(p), dtype=torch.long, device=p.device) if which is None else which

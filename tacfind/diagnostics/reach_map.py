@@ -21,8 +21,9 @@ import torch
 from omegaconf import OmegaConf
 
 from tacfind.envs.bin_env import REPO, plain
-from tacfind.envs.ik import N_ARM, solve_lattice, tilt_rotation
+from tacfind.envs.ik import solve_lattice, tilt_rotation
 from tacfind.envs.scene import HAND, build_scene
+from tacfind.robots.description import robot_of
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
@@ -33,14 +34,16 @@ OLD_ZONE = ((-0.625, -0.05), (0.45, 0.60))  # centre, size (x, y) of the YCB zon
 def robot_env(cfg) -> SimpleNamespace:
     """The fields `solve_lattice` reads from a `BinEnv`, for the robot and table alone."""
     m = build_scene(cfg, (REPO / cfg.assets).resolve(), [])
-    jnt = m.actuator_trnid[:N_ARM, 0]
+    robot = robot_of(cfg)
+    jnt = m.actuator_trnid[:robot.n_arm, 0]
     home = np.asarray(cfg.arm_home)
     lo = np.maximum(m.jnt_range[jnt, 0], home - cfg.arm_range)
     hi = np.minimum(m.jnt_range[jnt, 1], home + cfg.arm_range)
     qpos0 = m.qpos0.copy()
     qpos0[m.jnt_qposadr[jnt]] = home
     t = lambda x: torch.as_tensor(np.asarray(x))  # noqa: E731
-    return SimpleNamespace(cfg=cfg, mjm=m, qpos0=t(qpos0), tcp_site=m.site(f"{HAND}tcp").id,
+    return SimpleNamespace(cfg=cfg, mjm=m, robot=robot, n_arm=robot.n_arm, qpos0=t(qpos0),
+                           tcp_site=m.site(f"{HAND}tcp").id,
                            qadr=t(m.jnt_qposadr[jnt]), vadr=t(m.jnt_dofadr[jnt]), q_lo=t(lo), q_hi=t(hi),
                            q_home=t(home))
 

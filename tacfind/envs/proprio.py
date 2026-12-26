@@ -39,15 +39,15 @@ def cap_torque(hand: mujoco.MjSpec, fraction: float) -> None:
 
 
 class HandTorque:
-    """Per-step hand joint torque (N, 22), N m, from the servo law, with the real sensor's noise (option).
+    """Per-step hand joint torque (N, n_hand), N m, from the servo law, with the real sensor's noise (option).
 
     Args:
-        m: the scene model; `act` (22,) hand actuator ids in observation order.
+        m: the scene model; `act` (n_hand,) hand actuator ids in observation order.
         noise: (absolute N m, relative) std of Gaussian noise: the force-sensor spec is 0.003 N m + 5 % of reading.
-        device: torch device.
+        device: torch device. limit: joint name -> N m, what `scale` holds (description.py; default: Sharpa).
     """
 
-    def __init__(self, m: mujoco.MjModel, act: np.ndarray, noise: tuple[float, float], device):
+    def __init__(self, m: mujoco.MjModel, act: np.ndarray, noise: tuple[float, float], device, limit=effort):
         t = lambda x: torch.as_tensor(np.asarray(x), dtype=torch.float32, device=device)  # noqa: E731
         self.gain, self.b1, self.b2 = t(m.actuator_gainprm[act, 0]), t(m.actuator_biasprm[act, 1]), \
             t(m.actuator_biasprm[act, 2])
@@ -55,12 +55,12 @@ class HandTorque:
         self.lo = t(np.where(limited, m.actuator_forcerange[act, 0], -np.inf))
         self.hi = t(np.where(limited, m.actuator_forcerange[act, 1], np.inf))
         self.names = [m.actuator(int(a)).name.removesuffix("_ctrl") for a in act]
-        self.scale = t([effort(n) for n in self.names])
+        self.scale = t([limit(n) for n in self.names])
         self.noise = noise
 
     def __call__(self, ctrl: torch.Tensor, q: torch.Tensor, qd: torch.Tensor,
                  gen: torch.Generator | None = None) -> torch.Tensor:
-        """Torque (N, 22) N m of the servos at targets `ctrl`, angles `q` (rad) and velocities `qd` (rad/s)."""
+        """Torque (N, n_hand) N m of the servos at targets `ctrl`, angles `q` (rad) and velocities `qd` (rad/s)."""
         tau = torch.clamp(self.gain * ctrl + self.b1 * q + self.b2 * qd, self.lo, self.hi)
         if gen is not None and any(self.noise):
             std = self.noise[0] + self.noise[1] * tau.abs()

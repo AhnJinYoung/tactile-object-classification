@@ -13,10 +13,10 @@ import mujoco
 import numpy as np
 import torch
 
-from tacfind.envs.ik import N_ARM, arm_links, height_range, lattice_clear, lattice_q, solve_lattice
+from tacfind.envs.ik import arm_links, height_range, lattice_clear, lattice_q, solve_lattice
 
 BANDS = ("low", "mid", "high")  # success is logged for h < -BAND, in between and h > BAND
-BAND = 0.17  # m
+BAND = 0.17  # m (`randomize.table_band`)
 SPOTS = 8  # start spots drawn per world; the first usable one is used
 MARGIN = 0.01  # m between the arm links and the table at a start
 
@@ -35,6 +35,7 @@ class TableHeight:
         assert not (mem and mem.enabled), "the touch memory (memory.py) works in the table frame: not converted"
         self.env, dev = env, env.device
         self.lo, self.hi = height_range(env.cfg)
+        self.band = getattr(env.cfg.randomize, "table_band", BAND)
         self.gen = torch.Generator(dev).manual_seed(env.gen.initial_seed() + 104729)  # the other draws stay the same
         self.value = torch.zeros(env.n, device=dev)
         self.base = env.mjm.body("base").id
@@ -44,7 +45,7 @@ class TableHeight:
         self.clear = torch.stack([torch.as_tensor(env.ik_clear[t], dtype=torch.float32, device=dev) for t in tilts])
         self.table_geom = env.mjm.geom("table").id
         self.arm_geom = torch.zeros(env.mjm.ngeom, dtype=torch.bool, device=dev)
-        self.arm_geom[arm_links(env.mjm)] = True
+        self.arm_geom[arm_links(env.mjm, env.robot)] = True
         self.centre = torch.tensor(env.cfg.zone.center, device=dev)
         self.size = torch.tensor(env.cfg.zone.size, device=dev)
         self.best = self._best_spots()
@@ -68,7 +69,7 @@ class TableHeight:
         if self.leads is not None:  # linear interpolation over the height
             x = (self.value - self.lo) / max(self.hi - self.lo, 1e-9) * (len(self.leads) - 1)
             k = x.floor().long().clamp(0, len(self.leads) - 2)
-            env.comply_lead = torch.lerp(self.leads[k], self.leads[k + 1], (x - k)[:, None])  # (N, 6)
+            env.comply_lead = torch.lerp(self.leads[k], self.leads[k + 1], (x - k)[:, None])  # (N, n_arm)
 
     def to_base(self, p: torch.Tensor) -> torch.Tensor:
         """Points (N, ..., 3) from the world (= table) frame to the robot base frame, m."""
@@ -76,7 +77,7 @@ class TableHeight:
         return torch.cat([p[..., :2], (p[..., 2] + h)[..., None]], -1)
 
     def start_q(self, pick: torch.Tensor) -> torch.Tensor:
-        """Search start: arm angles (N, 6) for bank states `pick` (N,). The tcp is uniform over the zone, its height
+        """Search start: arm angles (N, n_arm) for bank states `pick` (N,). The tcp is uniform over the zone, its height
         uniform from `start.clearance` above the tallest object up to `top`, so it does not give the height away."""
         env, n, dev = self.env, self.env.n, self.env.device
         rand = lambda *s: torch.rand(n, *s, generator=self.gen, device=dev)  # noqa: E731
@@ -113,7 +114,7 @@ class TableHeight:
 
     def counts(self, done: torch.Tensor, success: torch.Tensor) -> dict:
         """Search-start episodes that ended (N,) and succeeded (N,), split by height band (logger: success_search_*)."""
-        band = (self.value > -BAND).long() + (self.value > BAND).long()
+        band = (self.value > -self.band).long() + (self.value > self.band).long()
         out = {}
         for k, name in enumerate(BANDS):
             out |= {f"c/ep_search_{name}": (done & (band == k)).float(),
@@ -121,7 +122,7 @@ class TableHeight:
         return out
 
     def _comply_leads(self, n: int = 11) -> torch.Tensor:
-        """(n, 6) `BinEnv.comply_lead` at n heights: its lever arms with the tcp at the home spot above that table."""
+        """(n, n_arm) `BinEnv.comply_lead` at n heights: its lever arms with the tcp at the home spot above that table."""
         env, m = self.env, self.env.mjm
         axes, q = solve_lattice(env, 0.0)
         t = lambda x: torch.as_tensor(np.asarray(x), dtype=torch.float32)  # noqa: E731
@@ -130,12 +131,12 @@ class TableHeight:
         d, jacp, out = mujoco.MjData(m), np.zeros((3, m.nv)), []
         d.qpos[:] = env.qpos0.cpu().numpy()
         for row in arm:
-            d.qpos[env.qadr[:N_ARM].cpu().numpy()] = row
+            d.qpos[env.qadr[:env.n_arm].cpu().numpy()] = row
             mujoco.mj_kinematics(m, d)
             mujoco.mj_comPos(m, d)
             mujoco.mj_jacSite(m, d, jacp, None, env.tcp_site)
-            out.append(np.linalg.norm(jacp[:, env.vadr[:N_ARM].cpu().numpy()], axis=0))
-        return t(env.cfg.arm_force_limit * np.stack(out) / m.actuator_gainprm[:N_ARM, 0]).to(env.device)
+            out.append(np.linalg.norm(jacp[:, env.vadr[:env.n_arm].cpu().numpy()], axis=0))
+        return t(env.cfg.arm_force_limit * np.stack(out) / m.actuator_gainprm[:env.n_arm, 0]).to(env.device)
 
 
 class LowPoint:

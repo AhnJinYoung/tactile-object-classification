@@ -23,18 +23,23 @@ FLEXION = ("_FE", "_PIP", "_DIP", "_IP")  # joint name endings; the others (abdu
 
 def palmar_directions(env) -> torch.Tensor:
     """(nbody, 3) unit palmar direction of every hand link in its own frame (zero for the other bodies), from the model
-    at the zero pose: distal = +x of each finger link, flexion axis = the nearest flexion joint on or above the link."""
+    at the zero pose: the robot description's (`palmar`), else distal = +x of each finger link, flexion axis = the
+    nearest flexion joint on or above the link."""
     m, d = env.mjm, mujoco.MjData(env.mjm)
-    d.qpos[:] = env.qpos0.cpu().numpy()
+    d.qpos[:] = env.qpos0.cpu().numpy() if env.robot.palmar is None else m.qpos0
     mujoco.mj_kinematics(m, d)
     out = torch.zeros(m.nbody, 3)
+    root = torch.tensor(d.xmat[env.hand_root].reshape(3, 3), dtype=torch.float32)
     for b in range(m.nbody):
         name, rot = m.body(b).name, torch.tensor(d.xmat[b].reshape(3, 3), dtype=torch.float32)
         if not name.startswith("hand/"):
             continue
         if b == env.hand_root or name.endswith("pinky_MC"):  # the palm: +x of the hand root
-            root = torch.tensor(d.xmat[env.hand_root].reshape(3, 3), dtype=torch.float32)
             out[b] = rot.T @ root[:, 0]
+            continue
+        if env.robot.palmar is not None:
+            finger = next(f for f in env.robot.palmar if f"_{f}_" in name)
+            out[b] = rot.T @ root @ torch.tensor(env.robot.palmar[finger])
             continue
         link = b
         while not m.joint(int(m.body_jntadr[link])).name.endswith(FLEXION):

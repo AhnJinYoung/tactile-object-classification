@@ -13,7 +13,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 from tacfind.envs.bin_env import BinEnv
-from tacfind.envs.scene import FINGERS, HAND
+from tacfind.envs.scene import HAND
 
 TARGET_RGBA = (0.2, 0.9, 0.3, 0.25)
 PIN_RGBA = (0.1, 1.0, 0.2, 1.0)  # solid marker floating above the target (render-only scene geoms, no physics)
@@ -43,12 +43,12 @@ class WorldRenderer:
         node = getattr(rc, group)
         self.views = [(name, getattr(node, name)) for name in views] if views else [("", rc.camera)]
         m = self.model
-        self.pads = [m.geom(f"{HAND}right_{f}_elastomer").id for f in FINGERS]
-        self.elbow = next(b for b in range(m.nbody) if m.body(b).name.endswith("forearm_link"))
-        self.palm = m.body(f"{HAND}right_hand_C_MC").id
+        self.pads = [m.geom(name).id for name in env.robot.pads]
+        self.elbow = m.body(env.robot.elbow).id
+        self.palm = m.body(env.robot.hand_root).id
         names = [m.body(int(b)).name for b in m.geom_bodyid]
         self.arm_geom = np.array([b > 0 and not n.startswith(("obj", HAND, "table")) for b, n in
-                                  zip(m.geom_bodyid, names)])  # UR10e links (and the base mount)
+                                  zip(m.geom_bodyid, names)])  # the robot without the hand
         self.turn, self.world = {}, None  # view name -> azimuth turn in use (deg), for the world rendered last
         w, h = rc.view_size if views else (rc.width, rc.height)
         self.renderer = mujoco.Renderer(self.model, h, w)

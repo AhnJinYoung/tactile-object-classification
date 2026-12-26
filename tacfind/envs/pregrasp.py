@@ -183,13 +183,13 @@ class PregraspBank:
     def _state(self, ok: torch.Tensor, ex, loose: bool = False) -> dict:
         env = self.env
         q = env.sim.qpos[:, env.qadr]
-        extra = {"lead": (env.q_target - q)[ok, 6:] * loose, "loose": torch.full_like(env.world_set[ok], loose)
+        extra = {"lead": (env.q_target - q)[ok, env.n_arm:] * loose, "loose": torch.full_like(env.world_set[ok], loose)
                  } if self.loose else {}  # hand target - angle (rad): the squeeze; a touch state starts without
         if self.types:
             extra["kind"] = ex.kind[ok]
         if env.tables:  # the state only fits the table height it was built at
             extra["table"] = env.height[ok]
-        return extra | {"arm": q[ok, :6], "hand": q[ok, 6:], "pose": env._obj_rows(env.sim.qpos, env.obj_qadr, 7)[ok],
+        return extra | {"arm": q[ok, :env.n_arm], "hand": q[ok, env.n_arm:], "pose": env._obj_rows(env.sim.qpos, env.obj_qadr, 7)[ok],
                 "active": env.active[ok], "valid": env.slot_valid[ok], "set": env.world_set[ok],
                 "aim_lib": env.lib_of(ex.aim)[ok]}
 
@@ -213,7 +213,7 @@ class PregraspBank:
             idx = self.start[row] + torch.minimum((u * count).long(), (count - 1).clamp(min=0))
         idx = idx.clamp(max=len(self.state["set"]) - 1)  # worlds of a set without states: unused (`use` False)
         st = {k: v[idx] for k, v in self.state.items()}
-        noise = self.cfg.noise * torch.randn(env.n, 22, generator=gen, device=env.device)
+        noise = self.cfg.noise * torch.randn(env.n, env.n_hand, generator=gen, device=env.device)
         if self.loose:
             lo, hi = self.loose.squeeze
             st["fraction"] = lo + (hi - lo) * torch.rand(env.n, 1, generator=gen, device=env.device)

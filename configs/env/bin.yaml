@@ -4,6 +4,8 @@
 
 assets: third_party            # fetched by scripts/fetch_assets.py, relative to the repository root
 
+robot: ur10e_sharpa            # ur10e_sharpa | g1_revo2 (tacfind/robots/description.py; its values: configs/robot/g1_revo2.yaml)
+
 # --- simulation backend (nothing here depends on a particular GPU model) -----------------------------------------
 sim: warp                      # warp: MuJoCo Warp, all worlds batched on the env device (experiments) | cpu: reference
 nconmax: 96                    # contacts allocated per world, pooled over all worlds (warp only; CPU runs peak at 50)
