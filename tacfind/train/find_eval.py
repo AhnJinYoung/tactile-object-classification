@@ -159,7 +159,7 @@ class FindRecorder:
         env, f = self.env, slice(0, self.film)
         keep = ~done[f]
         st = {"qpos": env.sim.qpos[f], "tcp": env.sim.site_xpos[f, env.tcp_site], "pts": env.reading["point_base"][f],
-              "pts_valid": env.reading["valid"][f], "table_dz": env.height[f],
+              "pts_valid": env.reading["valid"][f], "table_dz": env.robot_state[f],
               "active_body": env.obj_body[env.active[f]],
               "target_slot": env.target[f], "target_present": env.target_present[f], "target_lib": env.target_lib()[f],
               "conf": conf[f], "touched": torch.where(keep, info["touched"][f], -1), "t": env.t[f], "ep": self.ep[f],

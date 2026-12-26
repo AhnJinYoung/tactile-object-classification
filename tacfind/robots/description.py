@@ -32,6 +32,8 @@ class Robot:
         arm_limit: motor torque limits of the arm, N m. wrist_sensor: a force / torque sensor sits at the flange.
         palmar: finger -> direction (3,) in the palm frame that its links face at the zero pose; None: derived from the
             joint axes (distal = +x of every link).
+        points: asset directory -> the hand's pressure points (`revo2_touch.touch_points`), fingers first; None: the
+            fingertips measure forces (`tactile.py`).
     """
 
     name: str
@@ -50,6 +52,7 @@ class Robot:
     arm_limit: tuple[float, ...]
     wrist_sensor: bool
     palmar: dict[str, tuple[float, float, float]] | None = None
+    points: Callable[[Path], dict] | None = None
 
     @property
     def n_arm(self) -> int:
@@ -63,6 +66,7 @@ UR10E_SHARPA = Robot(
     elbow="forearm_link", tcp=f"{HAND}tcp", hand_root=f"{HAND}right_hand_C_MC", palm_geom=f"{HAND}right_hand_C_MC",
     tips=tuple((f"{HAND}right_{f}_DP",) for f in FINGERS), pads=tuple(f"{HAND}right_{f}_elastomer" for f in FINGERS),
     limit=torque_limit, effort=effort, arm_limit=(330.0, 330.0, 150.0, 56.0, 56.0, 56.0), wrist_sensor=True)
+
 
 def robot_of(cfg) -> Robot:
     """The robot of an `env` config node (`robot`; configs from before the choice existed: the UR10e)."""

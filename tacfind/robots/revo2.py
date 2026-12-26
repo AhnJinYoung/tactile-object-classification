@@ -26,9 +26,10 @@ FINGER = 16  # collision bit: outer finger links and pads against the palm of th
 TILE_Y = (-0.038, -0.024, -0.012, 0.0, 0.012, 0.024, 0.038)  # tile borders across the palm, m
 TILE_Z = (0.0, 0.025, 0.050, 0.096)  # tile borders along the palm, m
 
-# Assumptions (not published): servo stiffness (full torque at 0.1 rad lead), reflected motor inertia, joint damping,
+# Assumptions (not published): servo stiffness (full torque at 0.1 rad lead), reflected motor inertia, joint damping, dry friction,
 # rubber-like friction of the hand (the Sharpa pads' 1.0).
 SERVO_LEAD, ARMATURE, DAMPING, FRICTION = 0.1, 5e-4, 0.02, 1.0
+DRY_FRICTION = 0.03  # friction loss of a motor joint / its effort: small gear motors, hand-picked
 SOLREF = {"rigid": (0.004, 1.0), "pad": (0.012, 1.0)}  # contact time constants, s: the env's `contact_stiff`
 SKIN, DARK = (0.86, 0.87, 0.89, 1), (0.16, 0.17, 0.2, 1)
 _STL = np.dtype([("normal", "<f4", 3), ("tri", "<f4", (3, 3)), ("attribute", "<u2")])
@@ -91,6 +92,7 @@ def hand_spec(root: Path, side: str) -> mujoco.MjSpec:
     for motor, effort in EFFORT.items():
         name = f"{side}_{motor}_joint"
         act = hand.add_actuator(name=name, target=name, trntype=mujoco.mjtTrn.mjTRN_JOINT)
+        hand.joint(name).frictionloss = DRY_FRICTION * effort
         act.set_to_position(kp=effort / SERVO_LEAD, dampratio=1.0)
         act.forcelimited, act.forcerange = mujoco.mjtLimited.mjLIMITED_TRUE, [-effort, effort]
         act.ctrllimited, act.ctrlrange = mujoco.mjtLimited.mjLIMITED_TRUE, hand.joint(name).range

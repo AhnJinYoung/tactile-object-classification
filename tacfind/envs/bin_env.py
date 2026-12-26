@@ -31,6 +31,8 @@ from tacfind.envs.packing import ShelfPacker, throw
 from tacfind.envs.privileged import ObjectGeometry, actor_priv_dim, rot6d
 from tacfind.envs.proprio import HandTorque
 from tacfind.envs.randomize import Randomizer
+from tacfind.envs.pressure_touch import PressureTouch
+from tacfind.envs.realism import Realism, real_cfg
 from tacfind.envs.scene import HAND, build_scene, park_position
 from tacfind.envs.sim import BAD_OVERFLOW, make_sim
 from tacfind.envs.softness import Softness
@@ -113,7 +115,7 @@ class BinEnv:
             self.root, self.split_objects, self.mjm, getattr(cfg.objects, "inertia", "legacy")), world_objs)
         self.sim = make_sim(cfg.sim, self.mjm, n_envs, device, nconmax=cfg.nconmax, njmax=cfg.njmax,
                             solver_iterations=cfg.solver_iterations, nativeccd=cfg.warp_nativeccd,
-                            n_threads=cfg.n_threads)
+                            n_threads=cfg.n_threads, real=real_cfg(cfg) is not None)
         dev = self.device = self.sim.device
         for m in getattr(self.sim, "models", []):  # CPU MuJoCo: its per-body bounding-volume trees are compiled
             m.opt.disableflags |= mujoco.mjtDisableBit.mjDSBL_MIDPHASE  # from the first objects; test all geom pairs
@@ -134,7 +136,12 @@ class BinEnv:
             getattr(hand_cfg, "mode", "joints") == "code") else None  # fingers steered through the hand code
         assert self.latent is None or hand_cfg.coupling == "none", "hand.mode code moves every finger: coupling none"
         act_dim = self.n_arm + (self.latent.n_act if self.latent else self.n_hand)
-        self.group_sizes = group_sizes(self.n_arm, self.n_hand) | ({"prev_action": act_dim, "hand_code": self.latent.dim} if self.latent else {})
+        self.group_sizes = group_sizes(self.n_arm, self.n_hand) | {"arm_tau": self.n_arm}
+        if self.latent:
+            self.group_sizes |= {"prev_action": act_dim, "hand_code": self.latent.dim}
+        self.pressure = PressureTouch(self, seed) if self.robot.points else None  # the hand's own touch sensor
+        if self.pressure:
+            self.group_sizes |= self.pressure.sizes
         self.spec = EnvSpec(obs_dim=sum(self.group_sizes[g] for g in cfg.obs_groups), act_dim=act_dim,
                             priv_dim=PRIV_PER_SLOT * cfg.n_slots, n_tips=N_TIPS, pt_dim=7,
                             actor_priv_dim=actor_priv_dim(cfg.n_slots) if getattr(cfg, "actor_priv", False) else 0)
@@ -176,7 +183,9 @@ class BinEnv:
         self.soft_hand = hand_cfg is not None and hand_cfg.coupling == "soft"  # fingers near one jaw (coupling.py)
         self.free_share = 1.0  # share of `hand.free` that is open; the trainer anneals it
         self.free_floor = (z(3, 1), z(5))  # least ranges of this episode: its start pose's deviations, rad
+        self.real = None  # `randomize.real`: off while the banks are built (settling objects, scripted grasps)
         self._build_bank(cfg.bank_size)
+        self.real = Realism(self) if real_cfg(cfg) else None
         if self.focus:
             self.focus.attach()
         self.last, self._mjm_textured = {}, None
@@ -212,6 +221,7 @@ class BinEnv:
         for j in range(n_obj):
             self.qpos0[self.obj_qadr[j]:self.obj_qadr[j] + 7] = t([*park_position(j), 1, 0, 0, 0])
         self.hand_root, self.tcp_site = m.body(self.robot.hand_root).id, m.site(self.robot.tcp).id
+        self.arm_limit = t(self.robot.arm_limit)  # N m
         self.hand_limit = t([self.robot.limit(m.joint(int(j)).name) for j in jnt[self.n_arm:]])  # real limits, N m
         if self.robot.wrist_sensor:
             self.flange_site = m.site(f"{HAND}flange").id
@@ -253,6 +263,7 @@ class BinEnv:
             min=getattr(cfg, "min_arm_lead", 0.0))
         self.arm_limited = t(np.zeros(self.n), torch.bool)  # (N,) the compliance acted this step
         self.low_point = LowPoint(self)
+        self.pad_body = t(m.geom_bodyid[self.tactile.pad_geom.cpu().numpy()], torch.long)  # (5,) links of the pads
         self.arm_starts = ArmStarts(self) if cfg.start.random and self.n_arm > 6 else None  # a 7-joint arm
         if self.arm_starts:
             self.start_top = self.arm_starts.top
@@ -305,7 +316,7 @@ class BinEnv:
             action, joints, by_joints = self._split_action(joints)
         else:
             action = joints = torch.where(self.override_mask[:, None], self.override_action, joints).clamp(-1, 1)
-        q, before = self.sim.qpos[:, self.qadr], self.q_target
+        q, before = self.real.q if self.real else self.sim.qpos[:, self.qadr], self.q_target  # q: as the robot reads it
         claw = self._coupled()
         step = (couple(joints) if claw else joints) * self.step_size
         target = self.q_target + step
@@ -334,7 +345,7 @@ class BinEnv:
         if self.latent:
             self.latent.sync(by_joints, self.q_target[:, self.n_arm:])
         self.hand_move = (self.q_target - before)[:, self.n_arm:].abs().mean(1)
-        self.sim.set_ctrl(self.q_target)
+        self.sim.set_ctrl(self.real.send(self.q_target) if self.real else self.q_target)
         self.sim.set_xfrc(self.xfrc_park + self.xfrc_extra + self.xfrc_shake)
         self.sim.step(self.cfg.substeps)
         self.sim.forward()  # contacts at the post-step state, as the reset path's forward: labels match the obs
@@ -378,6 +389,10 @@ class BinEnv:
         if self.tables:
             search = ~self.from_pregrasp
             info |= self.tables.counts(done & search, info["success"] & ~bad & search)
+            if self.real:
+                info |= self.real.counts(done & search, info["success"] & ~bad & search)
+        if self.pressure:
+            info |= self.pressure.counts(done & ~self.from_pregrasp, info["success"] & ~bad & ~self.from_pregrasp)
         self._reset(done)  # masked: no host sync; the extra forward also refreshes the reset worlds' readings
         fresh = self.tactile.read(self.sim, self.obj_slot, self.k, self.randomizer.threshold, self._noise(), self.gen)
         # finished worlds take the new episode's reading; the others keep the one their labels came from
@@ -453,9 +468,18 @@ class BinEnv:
         """(N,) table height of this episode above the nominal one, m (`randomize.table_height`; 0 when off)."""
         return self.tables.value if self.tables else torch.zeros(self.n, device=self.device)
 
+    @property
+    def robot_state(self) -> torch.Tensor:
+        """What `place_robot` needs to draw the robots later: (N,) heights as above, or (N, 6) with their lean."""
+        return self.tables.state if self.tables else self.height
+
     def to_base(self, p: torch.Tensor) -> torch.Tensor:
         """Points (N, ..., 3) from the world (= table) frame to the robot base frame, m (the same without heights)."""
         return self.tables.to_base(p) if self.tables else p
+
+    def turn_to_base(self, v: torch.Tensor) -> torch.Tensor:
+        """Directions (N, ..., 3) from the world to the robot base frame (the same unless the robot leans)."""
+        return self.tables.turn(v) if self.tables else v
 
     def active_target(self) -> torch.Tensor:
         """(N,) long object body index j of each world's target."""
@@ -485,7 +509,7 @@ class BinEnv:
                "active_lib": self.lib_of(self.active)[i], "active_body": self.obj_body[self.active[i]],
                "active_valid": self.slot_valid[i], "target_slot": self.target[i],
                "target_lib": self.target_lib()[i], "target_present": self.target_present[i], "t": self.t[i],
-               "table_dz": self.height[i]}
+               "table_dz": self.robot_state[i]}
         out |= {k: v[i] for k, v in self.last.items()}
         return {k: v.detach().cpu().numpy() for k, v in out.items()}
 
@@ -517,20 +541,21 @@ class BinEnv:
             self._mjm_textured = build_scene(self.cfg, self.root, self.split_objects, textured=True, slots=self.k)
         return self._mjm_textured
 
-    def paint(self, model: mujoco.MjModel, i: int, height: float | None = None) -> None:
+    def paint(self, model: mujoco.MjModel, i: int, height=None) -> None:
         """Put world i's objects (meshes, materials, geom frames) into a CPU model of the slot layout (rendering), and
-        the robot at its table height (or at `height`, m: that of a stored state)."""
+        the robot at its table height and lean (or at `height`: the "table_dz" of a stored state)."""
         paint(model, self.fields, i)
         self.place_robot(model, i, height)
 
-    def place_robot(self, model: mujoco.MjModel, i: int, height: float | None = None) -> None:
-        """The robot base of a CPU model at world i's table height (or at `height`, m), and the floor under a robot that
-        stands on it (`table.height`; for the pictures: the physics keeps one floor below the lowest case)."""
-        height = float((self.height[i] if self.tables else 0.0) if height is None else height)
+    def place_robot(self, model: mujoco.MjModel, i: int, height=None) -> None:
+        """The robot base of a CPU model at world i's table height and lean (or at `height`, from `robot_state`), and the
+        floor under a robot that stands on it (`table.height`; the physics keeps one floor below the lowest case)."""
+        state = self.robot_state[i] if height is None else height
         if self.tables:
-            model.body("base").pos[2] = self.mjm.body("base").pos[2] - height
+            self.tables.place(model, state)
         if getattr(self.cfg.table, "height", None):
-            model.geom("floor").pos[2] = self.table_z - self.cfg.table.height - height
+            above = float(torch.as_tensor(state).reshape(-1)[0]) if self.tables else 0.0
+            model.geom("floor").pos[2] = self.table_z - self.cfg.table.height - above
 
     # ---------------------------------------------------------------------------------------------- internals --
     def _drop(self, mask: torch.Tensor) -> None:
@@ -621,10 +646,12 @@ class BinEnv:
             self.free_floor = tuple(torch.where(mask.view(-1, *[1] * (old.dim() - 1)), new, old) for new, old in zip(
                 deviation(start, self._pinned()), self.free_floor))
         self.sim.set_state(mask, qpos, torch.zeros(self.n, self.mjm.nv, device=self.device))
+        if self.real:  # targets are in the joint encoders' coordinates
+            start = start + self.real.offset
         self.q_target = torch.where(mask[:, None], start, self.q_target)
         if self.latent:
             self.latent.sync(mask, self.q_target[:, self.n_arm:])
-        self.sim.set_ctrl(self.q_target)
+        self.sim.set_ctrl(self.real.start(mask, self.q_target) if self.real else self.q_target)
         self.randomizer.apply(mask)
         # parked objects float: an applied force cancels their (randomised) weight; objects on the table get none
         on_table = torch.zeros(self.n, self.k, dtype=torch.bool, device=self.device)
@@ -646,7 +673,8 @@ class BinEnv:
         if not self.cfg.start.random:
             return None
         if self.arm_starts:
-            return self.arm_starts.draw(self.bank_top[pick], self.height, self.gen)
+            top = self.tables.table_top() - self.table_z if self.tables else self.height
+            return self.arm_starts.draw(self.bank_top[pick], top, self.gen)
         if self.tables:
             return self.tables.start_q(pick)
         u = torch.rand(self.n, 3, generator=self.gen, device=self.device)
@@ -785,7 +813,7 @@ class BinEnv:
             if st:
                 u3 = use[:, None]
                 if self.tables:
-                    self.tables.set(use, st["table"])
+                    self.tables.set(use, st["table"], st.get("lean"))
                 self.active = torch.where(u3, st["active"], self.active)
                 self.slot_valid = torch.where(u3, st["valid"], self.slot_valid)
                 pose = torch.where(u3[..., None], st["pose"], pose)
@@ -798,6 +826,10 @@ class BinEnv:
                 self.from_loose = torch.where(mask, use & (st["loose"] > 0), self.from_loose)
         if self.tables:
             self.tables.apply(mask)
+        if self.real:
+            self.real.draw(mask)
+        if self.pressure:
+            self.pressure.taxels.reset(mask)
         self._set(mask, pose, arm, hand, lead)
         n_act = self.slot_valid.sum(1)
         tgt = (torch.rand(self.n, generator=self.gen, device=self.device) * n_act).long().clamp(max=self.k - 1)
@@ -889,19 +921,29 @@ class BinEnv:
             info["tip_rig"] = self.softness.tip_rig(r)  # (N, 5) rigidity of the part under each pad, -1 none
         return info, new_off.sum(1).float()
 
+    def _proprio(self, first: torch.Tensor) -> dict:
+        """What the robot's joint sensors tell, with their errors and delay if `randomize.real` is on: "q" rad, "qd"
+        rad/s, "tau" motor torque N m, (N, nu) each; "tcp" (N, 3) m, "rot" (N, 3, 3) and pad centres "pads" (N, 5, 3) m
+        with the rotations of their links "pad_rot" (N, 5, 3, 3) by forward kinematics, world frame."""
+        sim = self.sim
+        out = {"q": sim.qpos[:, self.qadr], "qd": sim.qvel[:, self.vadr], "tau": sim.actuator_force,
+               "tcp": sim.site_xpos[:, self.tcp_site], "rot": sim.site_xmat[:, self.tcp_site],
+               "pads": sim.geom_xpos[:, self.tactile.pad_geom], "pad_rot": sim.xmat[:, self.pad_body]}
+        return self.real.measure(out, first) if self.real else out
+
     def _obs(self, r: dict, first: torch.Tensor) -> dict:
         """Observation: the configured groups of o_t plus the contact points (and, with `actor_priv`, the teacher's
         privileged object input "priv_actor" (N, actor_priv_dim), `privileged.py`)."""
-        sim = self.sim
-        q, qd, n_a = sim.qpos[:, self.qadr], sim.qvel[:, self.vadr], self.n_arm
-        tcp_rot = sim.site_xmat[:, self.tcp_site]
+        sim, own, n_a = self.sim, self._proprio(first), self.n_arm
+        q, qd = own["q"], own["qd"]
+        tcp_rot = self.turn_to_base(own["rot"].mT).mT  # its columns are directions
         groups = {
             "arm_q": lambda: (q[:, :n_a] - self.q_mid[:n_a]) / self.q_scale[:n_a],
             "arm_qd": lambda: qd[:, :n_a] / 1.0,
             "hand_q": lambda: (q[:, n_a:] - self.q_mid[n_a:]) / self.q_scale[n_a:],
             "hand_qd": lambda: qd[:, n_a:] / 5.0,
             "q_target": lambda: (self.q_target - self.q_mid) / self.q_scale,
-            "tcp_pose": lambda: torch.cat([(self.to_base(sim.site_xpos[:, self.tcp_site]) - self.tcp_home) / 0.25,
+            "tcp_pose": lambda: torch.cat([(self.to_base(own["tcp"]) - self.tcp_home) / 0.25,
                                            rot6d(tcp_rot)], 1),
             "tcp_wrench": lambda: self.tcp_wrench() / torch.tensor([20.0] * 3 + [2.0] * 3, device=q.device),
             "tip_wrench": lambda: (r["wrench_tip"] / torch.tensor([5.0] * 3 + [0.05] * 3, device=q.device)).flatten(1),
@@ -911,13 +953,20 @@ class BinEnv:
             "tip_normal": lambda: r["normal_tip"].flatten(1),
             "prev_action": lambda: self.prev_action,
             "hand_code": lambda: self.latent.obs(),
-            "hand_tau": lambda: self.hand_tau(self.q_target[:, n_a:], q[:, n_a:], qd[:, n_a:], self.gen) /
-            self.hand_tau.scale,
+            "hand_tau": lambda: (self.hand_tau.read(own["tau"][:, n_a:], self.gen) if self.real else self.hand_tau(
+                self.q_target[:, n_a:], q[:, n_a:], qd[:, n_a:], self.gen)) / self.hand_tau.scale,
             "hand_err": lambda: (self.q_target[:, n_a:] - q[:, n_a:]) / self.q_scale[n_a:],
-            "low_point": lambda: self.low_point(first),
+            "low_point": lambda: self.low_point(first, own["pads"]),
+            "arm_tau": lambda: own["tau"][:, :n_a] / self.arm_limit,
         }
+        if self.pressure:  # what a hand with pressure points reports replaces the true contacts
+            groups |= self.pressure.read(own)
         point = torch.where(r["valid"][..., None], self.to_base(r["point_base"]), 0.0) if self.tables else \
             r["point_base"]  # the reading is in the world frame; the policy sees the robot's base frame
+        pts = torch.cat([point, self.turn_to_base(r["normal_base"]), (r["force"] * r["valid"])[..., None]], -1)
+        felt = r["valid"]
+        if self.pressure:
+            pts, felt = self.pressure.points()
         out = {"priv_actor": self.geometry.actor_obs(r, self.cfg.n_slots)} if self.spec.actor_priv_dim else {}
         if self.softness:
             out["target_rig"] = self.softness.target_rig()  # (N, P) rigidity of each target cloud point
@@ -927,8 +976,8 @@ class BinEnv:
             out["jinv"] = dls_inverse(self.arm_jac(sim), self.cfg.jacobian_damping)
         return out | {
             "o": torch.cat([groups[g]() for g in self.cfg.obs_groups], 1).float(),
-            "pts": torch.cat([point, r["normal_base"], (r["force"] * r["valid"])[..., None]], -1).float(),
-            "pts_valid": r["valid"].clone(),
+            "pts": pts.float(),
+            "pts_valid": felt.clone(),
             "first": first.clone(),
             "target": self.target_lib(),
         }

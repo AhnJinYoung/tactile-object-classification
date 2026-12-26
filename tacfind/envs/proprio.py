@@ -61,7 +61,10 @@ class HandTorque:
     def __call__(self, ctrl: torch.Tensor, q: torch.Tensor, qd: torch.Tensor,
                  gen: torch.Generator | None = None) -> torch.Tensor:
         """Torque (N, n_hand) N m of the servos at targets `ctrl`, angles `q` (rad) and velocities `qd` (rad/s)."""
-        tau = torch.clamp(self.gain * ctrl + self.b1 * q + self.b2 * qd, self.lo, self.hi)
+        return self.read(torch.clamp(self.gain * ctrl + self.b1 * q + self.b2 * qd, self.lo, self.hi), gen)
+
+    def read(self, tau: torch.Tensor, gen: torch.Generator | None = None) -> torch.Tensor:
+        """The sensor's reading (N, n_hand) of the torques tau (N, n_hand), N m: with its noise."""
         if gen is not None and any(self.noise):
             std = self.noise[0] + self.noise[1] * tau.abs()
             tau = tau + std * torch.randn(tau.shape, generator=gen, device=tau.device)

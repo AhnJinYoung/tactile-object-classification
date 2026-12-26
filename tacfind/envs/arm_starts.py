@@ -9,7 +9,7 @@ import math
 
 import torch
 
-from tacfind.envs.ik import height_range
+from tacfind.envs.ik import height_range, lean_drift
 from tacfind.robots.poses import ArmPoses, hand_hull, hand_rotation
 
 TRIES = 32  # poses drawn per world and reset
@@ -27,7 +27,8 @@ class ArmStarts:
     def __init__(self, env):
         cfg, dev, n = env.cfg.start.pose, env.device, env.cfg.start.pose.count
         self.env, self.top = env, env.table_z + cfg.top
-        self.poses = ArmPoses(env.mjm, env.robot, env.cfg.arm_home, env.cfg.table.edge_x, dev)
+        edge = env.cfg.table.edge_x - math.copysign(lean_drift(env)[0], env.cfg.table.edge_x)  # nearest it can come
+        self.poses = ArmPoses(env.mjm, env.robot, env.cfg.arm_home, edge, dev)
         gen = torch.Generator(dev).manual_seed(0)
         between = lambda lo, hi: lo + (hi - lo) * torch.rand(n, generator=gen, device=dev)  # noqa: E731
         (lo_h, hi_h), (cx, cy), (sx, sy) = height_range(env.cfg), env.cfg.zone.center, env.cfg.zone.size
@@ -45,7 +46,8 @@ class ArmStarts:
         """Arm angles (N, n_arm), rad: hand at least `start.clearance` above the tallest object, tcp below `self.top`.
 
         Args:
-            top: (N,) highest point of the scene's objects above the table, m. height: (N,) table height, m.
+            top: (N,) highest point of the scene's objects above the table, m. height: (N,) highest point of the table
+                top in the robot's base frame above the nominal one, m.
         """
         n = len(top)
         i = torch.randint(len(self.q), (n, TRIES), generator=gen, device=top.device)

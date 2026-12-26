@@ -99,11 +99,13 @@ class ReachGrasp:
         env, r, c = self.env, len(rows), CANDIDATES
         score = self._rand(r, env.k) + 2.0 * env.slot_valid[rows]
         aim = env.active[rows].gather(1, score.argmax(1, True))[:, 0]
-        body = env.obj_body[aim]
-        pos, mat = env.to_base(env.sim.xpos)[rows, body], env.sim.xmat[rows, body]
+        at = env.sim.xpos[torch.arange(env.n, device=rows.device)[:, None], env.obj_body]  # (N, J, 3)
+        turned = env.turn_to_base(env.sim.xmat[:, env.obj_body].mT).mT  # their columns are directions
+        foot = env.to_base(torch.cat([at[..., :2], torch.full_like(at[..., :1], env.table_z)], -1))  # table top below
+        pos, mat, table = env.to_base(at)[rows, aim], turned[rows, aim], foot[rows, aim, 2]  # robot's base frame
         lib = env.lib_ids[env.world_objs[rows, aim]]
         cloud = torch.einsum("rij,rpj->rpi", mat, env.clouds[lib, :, :3])  # (R, P, 3) about the object's origin
-        high = pos[:, 2] + cloud[..., 2].amax(1) - env.table_z - env.height[rows]  # (R,) top of the object above the table
+        high = pos[:, 2] + cloud[..., 2].amax(1) - table  # (R,) top of the object above the table
         fits = self.share * (high[:, None] > self.tall)
         kind = torch.multinomial(torch.where(fits.any(1, True), fits, self.share), 1, generator=self.gen)[:, 0]
         lo, hi = self.angles[kind].unbind(-1)  # (R, 3)
@@ -114,7 +116,7 @@ class ReachGrasp:
         level = torch.stack([(self.gap[kind][:, None] < (width + extra)[..., None]).sum(-1) for extra in (0.03, 0.0)])
         level = level.clamp(max=APERTURES - 1)  # (2, R, C) opening for the approach and with the object between the pads
         goal = pos[:, None] - torch.einsum("rcij,rcj->rci", rot, shift)  # (R, C, 3) tcp, base frame
-        top = (env.table_z + env.height[rows] + TABLE_GAP)[:, None]
+        top = (table + TABLE_GAP)[:, None]
         # the straight fingers of the open hand reach deeper than the closed ones: the arm sinks while the hand closes
         low = torch.stack([torch.einsum("rcj,rcvj->rcv", rot[:, :, 2], self.hull[kind[:, None], lv]).amin(2) for lv in level])
         above, raised = (top - low - goal[..., 2]).clamp(min=0)  # (R, C) each, m

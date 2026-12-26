@@ -12,6 +12,7 @@ import mujoco
 from tacfind.envs.scene import HAND
 from tacfind.robots import g1_revo2, revo2
 from tacfind.robots.description import Robot
+from tacfind.robots.revo2_touch import touch_points
 
 # Position gains (N m / rad) and damping (N m s / rad) of Unitree's own G1 arm control: xr_teleoperate (7e5026e),
 # teleop/robot_control/robot_arm.py: kp_low / kd_low for shoulder and elbow, kp_wrist / kd_wrist for the wrist. It feeds
@@ -54,4 +55,4 @@ G1_REVO2 = Robot(
     palm_geom=f"{HAND}right_palm18",
     tips=tuple((f"{HAND}right_{f}_touch_link", f"{HAND}right_{f}_distal_link") for f in revo2.FINGERS),
     pads=tuple(f"{HAND}right_{f}_touch_link" for f in revo2.FINGERS), limit=revo2.motor_effort, effort=revo2.motor_effort,
-    arm_limit=ARM_LIMIT, wrist_sensor=False, palmar=PALMAR)
+    arm_limit=ARM_LIMIT, wrist_sensor=False, palmar=PALMAR, points=touch_points)

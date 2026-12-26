@@ -33,6 +33,27 @@ def height_range(cfg) -> tuple[float, float]:
     return (float(lo), float(hi)) if r is not None and getattr(r, "enabled", True) else (0.0, 0.0)
 
 
+def lean_range(cfg) -> tuple[float, float, float]:
+    """Largest lean (pitch and roll each, rad), turn (yaw, rad) and shift (x and y each, m) of the robot against the
+    table (`randomize.real`, table_height.py); (0, 0, 0): off."""
+    r = getattr(cfg, "randomize", None)
+    real = getattr(r, "real", None)
+    if real is None or not real.enabled or not getattr(r, "enabled", True):
+        return 0.0, 0.0, 0.0
+    return float(np.radians(real.lean)), float(np.radians(real.turn)), float(real.shift)
+
+
+def lean_drift(env) -> np.ndarray:
+    """How far a lean, turn and shift can move a spot of the work space in the robot's base frame: (3,) along x, y, z, m
+    (0: off). The lattices reach this much farther."""
+    (lean, turn, shift), cfg = np.sin(lean_range(env.cfg)), env.cfg  # sin(shift) ~ shift
+    if not (lean or turn or shift):
+        return np.zeros(3)
+    x, y = np.abs(cfg.zone.center) + np.asarray(cfg.zone.size) / 2  # the farthest spot from the base
+    z = abs(cfg.table.top_z + cfg.explorer.z_range[1] + height_range(cfg)[1] - env.mjm.body("base").pos[2])
+    return np.array([shift + turn * y + lean * z, shift + turn * x + lean * z, lean * (x + y)])
+
+
 def solve_lattice(env, tilt: float = 0.0) -> tuple[list, np.ndarray]:
     """Arm joint angles reaching each tcp position of a lattice over the zone, tcp orientation = home tilted by `tilt`
     (cached on the env: the explorer and the start pose share the straight-down lattice). Base frame. With random table
@@ -53,10 +74,13 @@ def solve_lattice(env, tilt: float = 0.0) -> tuple[list, np.ndarray]:
     mujoco.mj_kinematics(m, d)
     rot_home, z_home = d.site_xmat[env.tcp_site].reshape(3, 3), d.site_xpos[env.tcp_site, 2]
     rot_goal = tilt_rotation(tilt, rot_home) @ rot_home
-    half = np.asarray(env.cfg.zone.size) / 2 + cfg.lattice_margin
+    drift = lean_drift(env)
+    half = np.asarray(env.cfg.zone.size) / 2 + cfg.lattice_margin + drift[:2]
     axes = [np.linspace(c - h, c + h, n) for c, h, n in zip(env.cfg.zone.center, half, cfg.lattice[:2])]
     (z0, z1), nz, (lo_h, hi_h) = cfg.z_range, cfg.lattice[2], height_range(env.cfg)
-    heights = lo_h != 0 or hi_h != 0
+    lo_h, hi_h = lo_h - drift[2], hi_h + drift[2]
+    heights, edge_x = lo_h != 0 or hi_h != 0, env.cfg.table.edge_x
+    edge_x -= np.copysign(drift[0], edge_x)  # the nearest the edge can come to the robot
     if heights:
         nz = int(np.ceil((z1 - z0 + hi_h - lo_h) / ((z1 - z0) / (nz - 1)) - 1e-6)) + 1
     axes.append(np.linspace(z0 + lo_h, z1 + hi_h, nz))
@@ -99,7 +123,7 @@ def solve_lattice(env, tilt: float = 0.0) -> tuple[list, np.ndarray]:
                 out[ix, iy, iz] = solve(p, 200 if good else 30)  # beyond the reach: few more tries
                 if heights:
                     good = ok[ix, iy, iz] = reached(p, 5e-3, 0.05)
-                    clear[ix, iy, iz] = arm_clearance(m, d, links, env.cfg.table.edge_x)
+                    clear[ix, iy, iz] = arm_clearance(m, d, links, edge_x)
     if heights:  # a cell is usable if its corners are solutions and interpolating between them works (one branch)
         cells = np.full(np.array(ok.shape) - 1, -np.inf)
         for c in np.ndindex(cells.shape):
@@ -107,7 +131,7 @@ def solve_lattice(env, tilt: float = 0.0) -> tuple[list, np.ndarray]:
             if ok[box].all():
                 d.qpos[q_arm] = out[box].reshape(8, n_a).mean(0)
                 if reached(np.array([axes[k][c[k]:c[k] + 2].mean() for k in range(3)]), 0.02, 0.1):
-                    cells[c] = min(clear[box].min(), arm_clearance(m, d, links, env.cfg.table.edge_x))
+                    cells[c] = min(clear[box].min(), arm_clearance(m, d, links, edge_x))
         env.__dict__.setdefault("ik_clear", {})[tilt] = cells
     cache[tilt] = axes, out
     return axes, out
