@@ -548,9 +548,10 @@
   changes: >-
     A new matcher from random weights in a single stage. The fingers are steered through a hand model learned from human
     grasps (DexYCB) plus a small correction per joint. The table height is random by up to 0.5 m in both directions and
-    never told to the policy. Rewards for touching new places and for finishing early, a penalty on idle finger motion.
+    never told to the policy. Rewards for touching new places and for finishing early, a cost for
+    leaving the space over the table, a penalty on idle finger motion.
     Solid fingers as in v36c.
-  outcome: "Running on the RTX PRO 5000 since 27 December 00:09; 600 M env steps planned (about 24 hours, estimated from the first 60 iterations)."
+  outcome: "Running on the RTX PRO 5000 since 27 December 01:30; 600 M env steps planned (about 24 hours, estimated from 125 iterations of the first try). The first try was stopped at 33 M steps: the arm learned to swing up and off the table while searching."
 
 - version: v38
   stage: matcher

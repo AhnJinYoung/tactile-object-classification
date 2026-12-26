@@ -47,8 +47,9 @@ _Updated after every change or finished experiment. Last update: 2026-12-27._
 
 ### Ongoing
 
-- **What:** v37 (`blind_human_hand_ycb`), the next matcher, trains on the RTX PRO 5000 since 27 December 00:09: 8 M network,
-  random weights, one stage, 600 M env steps. v36c (v36b with solid fingers) made room for it: paused at 27.8 M of 1000 M env
+- **What:** v37 (`blind_human_hand_ycb`), the next matcher, trains on the RTX PRO 5000 since 27 December 01:30: 8 M network,
+  random weights, one stage, 600 M env steps. A first try was stopped at 33 M steps: in search episodes the arm learned to swing
+  up and off the table (mean distance to the nearest object 0.18 m at 10 M, 0.61 m at 32 M), because no reward reached it there. v36c (v36b with solid fingers) made room for it: paused at 27.8 M of 1000 M env
   steps, checkpoint kept.
 - **Why:** three goals: no more episodes that never touch the target, no idle finger motion with a hand that looks human,
   and more than 95 % success with a tight hold. Checked on v10, v12, v29 and v36b in the same scenes (192 episodes with one
@@ -60,7 +61,7 @@ _Updated after every change or finished experiment. Last update: 2026-12-27._
   |---|---|---|
   | Finger commands | 22 joints, one by one | 10 numbers of a hand model learned from human grasps (DexYCB) + a small correction per joint |
   | Table height | fixed | random, up to 0.5 m lower or higher, never told to the policy; near table edge 30 cm from the robot axis instead of 10 cm, or the arm hits it at high tables |
-  | Search | reward per step | also a reward for touching new places, a bonus for finishing early |
+  | Search | reward per step | also a reward for touching new places, a bonus for finishing early, a cost for leaving the space over the table |
   | Finger motion | penalty on fast changes | also a penalty on idle motion, stronger as the skill grows |
   | Shaking of the held object | fixed strength | stronger as the skill grows |
 
