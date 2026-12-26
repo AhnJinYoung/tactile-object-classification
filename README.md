@@ -51,7 +51,9 @@ _Updated after every change or finished experiment. Last update: 2026-12-27._
   random weights, one stage, 600 M env steps. Two short tries were stopped at 33 M and 15 M steps: in search episodes the empty
   hand rose from the table (mean distance to the nearest object 0.61 m at 32 M and 0.38 m at 13 M), because the lift learned
   from near-object starts pays far more than searching did. Now leaving the space over the table costs more and ends the
-  episode, and new places and the first touch pay more. v36c (v36b with solid fingers) made room for it: paused at 27.8 M of 1000 M env
+  episode, and new places and the first touch pay more. At 62 M steps it was paused and resumed with more grasp practice (episodes
+  starting next to an object 70 % -> 5 % over 360 M steps, before 50 % -> 5 % over 150 M): near-object success had stood still at
+  about 33 % from 42 M steps, while v36b, with twice as much practice, rose from 39 % to 51 % between 45 M and 80 M. v36c (v36b with solid fingers) made room for it: paused at 27.8 M of 1000 M env
   steps, checkpoint kept.
 - **Why:** three goals: no more episodes that never touch the target, no idle finger motion with a hand that looks human,
   and more than 95 % success with a tight hold. Checked on v10, v12, v29 and v36b in the same scenes (192 episodes with one
