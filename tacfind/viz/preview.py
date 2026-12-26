@@ -124,7 +124,7 @@ def sanity(env: BinEnv, steps: int) -> dict:
         if t == 5:  # the first steps compile / warm up
             torch.cuda.synchronize(dev) if dev.type == "cuda" else None
             t0 = time.time()
-        _, reward, done, info = env.step(torch.rand(n, 28, generator=gen, device=dev) * 2 - 1)
+        _, reward, done, info = env.step(torch.rand(n, env.n_arm + env.n_hand, generator=gen, device=dev) * 2 - 1)
         for k in ever:
             ever[k] |= info[k]
         for k in [k for k in info if k.startswith("r/")] + ["sense", "grab", "success"]:
@@ -189,7 +189,7 @@ def main() -> None:
     print(json.dumps(report, indent=1), flush=True)
     dt = cfg.env.timestep * cfg.env.substeps
     g = torch.Generator(env.device).manual_seed(1)
-    report["random"] = record(env, lambda o: torch.rand(env.n, 28, generator=g, device=env.device) * 2 - 1,
+    report["random"] = record(env, lambda o: torch.rand(env.n, env.n_arm + env.n_hand, generator=g, device=env.device) * 2 - 1,
                               round(args.random_s / dt), args.scenes, out / "preview_random.mp4", "random", 7)
     report["explorer"] = record(env, Explorer(env, cfg.seed).act, round(args.explorer_s / dt), args.scenes,
                                 out / "preview_explorer.mp4", "explorer", 7)

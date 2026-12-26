@@ -57,7 +57,7 @@ class WorldRenderer:
     def __call__(self, i: int, st: dict | None = None) -> np.ndarray:
         """RGB frame (H, W x n_views, 3) uint8 of world i, each view labelled in its top-right corner: its current
         state, or a stored display state `st` (numpy "qpos", "tcp", "pts", "pts_valid" as in `BinEnv.world_state`;
-        "table_dz" its table height, m)."""
+        "table_dz" its table height, m, "taxels" (P,) N of a hand with pressure points)."""
         m, d = self.model, self.data
         st = self.env.world_state(i) if st is None else st
         self.env.paint(m, i, st.get("table_dz"))
@@ -104,7 +104,14 @@ class WorldRenderer:
     def _marks(self, d: mujoco.MjData, st: dict) -> None:
         """Target sphere and pin (find task, target gate) and contact dots, added to the scene of the current view."""
         scn, eye = self.renderer.scene, np.eye(3).ravel()
-        marks = [(p, 0.006, (1, 0.1, 0.1, 1)) for p in st["pts"][st["pts_valid"]]]
+        if "taxels" in st:  # pressure points: dark at rest, then yellow (0.1 N) to red (3 N and more)
+            t, heat = self.env.pressure.taxels, np.clip(np.log10(np.maximum(st["taxels"], 1e-9) / 0.1) / 1.5, 0, 1)
+            body = t.body[t.link].cpu().numpy()
+            at = d.xpos[body] + np.einsum("pij,pj->pi", d.xmat[body].reshape(-1, 3, 3), t.pos.cpu().numpy())
+            marks = [(p, 0.0022, (1, 0.9 * (1 - h), 0, 1)) if f > 0 else (p, 0.0012, (0.25, 0.3, 0.4, 1))
+                     for p, h, f in zip(at, heat, st["taxels"])]
+        else:
+            marks = [(p, 0.006, (1, 0.1, 0.1, 1)) for p in st["pts"][st["pts_valid"]]]
         gated = self.env.task is None or getattr(self.env.task, "gate", None) is not None
         if gated and bool(st.get("target_present", True)):  # a target that is not on the table has no marker
             target = int(st["active_body"][st["target_slot"]])

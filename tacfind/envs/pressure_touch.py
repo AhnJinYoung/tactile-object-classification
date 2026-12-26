@@ -34,6 +34,7 @@ class PressureTouch:
         self.pad_pos = torch.as_tensor(env.mjm.geom_pos[geom], dtype=torch.float32, device=dev)  # (5, 3) link frame
         self.sizes = {"touch": len(link), "touch_sum": n_links, "tip_contact": N_FINGERS, "touch_point": 3 * N_FINGERS}
         self.now = None  # what `points` returns
+        self.p = torch.zeros(env.n, len(link), device=dev)  # (N, P) N, the last reading
 
     def read(self, own: dict) -> dict:
         """This step's reading as observation groups (functions, like the others in `_obs`): "touch" every point,
@@ -44,7 +45,7 @@ class PressureTouch:
             own: `BinEnv._proprio`: the measured pad centres "pads" (N, 5, 3), m, and rotations "pad_rot" (N, 5, 3, 3).
         """
         env, t = self.env, self.taxels
-        p = t.read(env.sim, env.sim.contacts())  # (N, P) N
+        p = self.p = t.read(env.sim, env.sim.contacts())  # (N, P) N
         total = p @ self.member  # (N, L)
         force = total[:, :N_FINGERS]
         felt, share = force > 0, p[:, :, None] * self.member[:, :N_FINGERS] / force.clamp(min=1e-6)[:, None]  # (N, P, 5)

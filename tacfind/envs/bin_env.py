@@ -510,6 +510,8 @@ class BinEnv:
                "active_valid": self.slot_valid[i], "target_slot": self.target[i],
                "target_lib": self.target_lib()[i], "target_present": self.target_present[i], "t": self.t[i],
                "table_dz": self.robot_state[i]}
+        if self.pressure:
+            out["taxels"] = self.pressure.p[i]
         out |= {k: v[i] for k, v in self.last.items()}
         return {k: v.detach().cpu().numpy() for k, v in out.items()}
 
@@ -563,7 +565,7 @@ class BinEnv:
         random (one per cell of a grid over the zone, cells shuffled, random 3-D orientation; an object whose bounding
         circle meets that of an earlier slot is left out, so a world with large objects holds fewer than n_active, at
         least one; `objects.inside_table` first moves each centre so that its bounding circle lies on the table top) |
-        darts (`packing.throw`: random spots, largest object first) |
+        darts (`packing.throw`: random spots, footprints apart) |
         shelf (`packing.py`: resting faces, real footprints packed on shelves with a finger clearance)."""
         cfg, n, k, dev = self.cfg, self.n, self.k, self.device
         keys = torch.rand(n, k, generator=self.gen, device=dev)  # a random order of the world's slot bodies
@@ -573,9 +575,8 @@ class BinEnv:
         if self.packer is not None:
             xy, z, quat = self.packer.place(mask)
         elif cfg.objects.packing == "darts":
-            xy, radius, valid = throw(self)
+            xy, z, quat, valid = throw(self)
             self.slot_valid = torch.where(mask[:, None], valid, self.slot_valid)
-            z, quat = self.table_z + radius + 0.005, None
         else:
             xy, radius = self._scatter(mask)
             z, quat = self.table_z + radius + 0.005, None

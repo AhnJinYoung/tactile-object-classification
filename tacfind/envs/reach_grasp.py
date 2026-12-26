@@ -36,7 +36,9 @@ def support_points(v: torch.Tensor, n: int = 400) -> torch.Tensor:
 class ReachGrasp:
     """Args: env: the `BinEnv` (with `arm_starts`). seed: of all draws. grasps: {name: node}: share, open / close hand
     postures (rad), heading / pitch / roll ranges (deg, `hand_rotation`), centre (grasp centre, palm frame, m), width (widest
-    object part, m), tall (only for objects at least this high, m), squeeze (hand target ahead of the joints while holding, rad), need (used by the bank).
+    object part, m), tall (only for objects at least this high, m), squeeze (per motor: how far
+    the target leads the joint while holding, rad; the fingers less than the thumb, which has to hold against all of them),
+    need (used by the bank).
 
     Attributes read by the bank: phase, timer, aim, kind (N,) long; pull (N,) bool.
     """
@@ -186,6 +188,6 @@ class ReachGrasp:
         grip = (ph == CLOSE) | (ph == HOLD) | (ph == PULL)
         q_hand = env.sim.qpos[:, env.qadr[env.n_arm:]]
         close = self.close[self.kind]  # squeeze with a bounded lead, never opening again
-        close = torch.where(close > q_hand, torch.minimum(close, q_hand + self.squeeze[self.kind][:, None]), close)
+        close = torch.where(close > q_hand, torch.minimum(close, q_hand + self.squeeze[self.kind]), close)
         hand = torch.where(grip[:, None], close, self.open_hand)
         return ((torch.cat([goal, hand], 1) - env.q_target) / env.step_size).clamp(-1, 1)

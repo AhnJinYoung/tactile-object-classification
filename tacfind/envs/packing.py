@@ -158,22 +158,27 @@ class ShelfPacker:
         return torch.stack([c * w - s * z, c * x - s * y, c * y + s * x, c * z + s * w], -1)
 
 
-def throw(env, tries: int = 32) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-    """`packing: darts`: largest object first, each at the first of `tries` uniform spots in the zone whose bounding circle
-    keeps `objects.packing_gap` from the earlier ones; an object without such a spot is left out.
+def throw(env, tries: int = 48) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+    """`packing: darts`: every object in a random 3-D orientation at the first of `tries` uniform spots in the zone where
+    the circle around its footprint keeps `objects.packing_gap` from the objects before it. The wanted objects
+    (`env.slot_valid`) come first; one without such a spot is replaced by a spare object of the set while there are any.
 
     Returns:
-        xy (N, K, 2) centres and radii (N, K), m; valid (N, K) bool: the slots that found a spot.
+        xy (N, K, 2), z (N, K), m, just above the table; quat (N, K, 4); valid (N, K) bool: the slots that hold an object.
     """
-    n, k, dev = env.n, env.k, env.device
+    n, k, dev, gen = env.n, env.k, env.device, env.gen
     size, centre = (torch.tensor(v, device=dev) for v in (env.cfg.zone.size, env.cfg.zone.center))
-    radius = env.clouds[env.lib_of(env.active), :, :3].norm(dim=-1).amax(-1)  # (N, K)
-    spots = centre + (torch.rand(n, k, tries, 2, generator=env.gen, device=dev) - 0.5) * size
-    order = torch.where(env.slot_valid, radius, -1.0).argsort(1, descending=True)
-    rows, xy, valid = torch.arange(n, device=dev), spots[:, :, 0].clone(), torch.zeros_like(env.slot_valid)
-    for j in order.unbind(1):
-        room = torch.cdist(spots[rows, j], xy) - radius[:, None] - radius[rows, j, None, None] - env.cfg.objects.packing_gap
+    quat = torch.nn.functional.normalize(torch.randn(n, k, 4, generator=gen, device=dev), dim=-1)
+    cloud = env.clouds[env.lib_of(env.active), :, :3]  # (N, K, P, 3) object frame
+    turn = 2 * torch.cross(quat[..., None, 1:].expand_as(cloud), cloud, dim=-1)
+    cloud = cloud + quat[..., None, :1] * turn + torch.cross(quat[..., None, 1:].expand_as(cloud), turn, dim=-1)
+    radius, z = cloud[..., :2].norm(dim=-1).amax(-1), env.table_z + 0.005 - cloud[..., 2].amin(-1)  # (N, K) m
+    spots = centre + (torch.rand(n, k, tries, 2, generator=gen, device=dev) - 0.5) * size
+    wanted, rows = env.slot_valid.sum(1), torch.arange(n, device=dev)
+    xy, valid = spots[:, :, 0].clone(), torch.zeros_like(env.slot_valid)
+    for j in range(k):  # filled slots come first: the wanted objects, then the spares
+        room = torch.cdist(spots[:, j], xy) - radius[:, None] - radius[:, j, None, None] - env.cfg.objects.packing_gap
         free = (room.masked_fill(~valid[:, None], 1.0) >= 0).all(2)  # (N, T) clear of the objects placed so far
         xy[rows, j] = spots[rows, j, free.float().argmax(1)]
-        valid[rows, j] = free.any(1) & env.slot_valid[rows, j]
-    return xy, radius, valid
+        valid[:, j] = free.any(1) & (valid.sum(1) < wanted)
+    return xy, z, quat, valid
