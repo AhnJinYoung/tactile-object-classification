@@ -7,7 +7,7 @@
 # run (run directory or glob under the server's runs dir), status (running | stopped | invalid; empty: the run's own), model (object model state), changes (versus the
 # previous version), outcome (why it ended), warnings (shown as callouts), hf (Hugging Face model repo, optional),
 # compare_with (a version shown side by side in the Evaluation block, optional).
-# Newest first on the page: by date, then by version number.
+# Highest version number first on the page.
 
 - version: v1
   stage: matcher
@@ -454,22 +454,22 @@
   date: 2026-12-24
   run: "*_v36b_blind_free_grip_ycb_scratch"
   compare_with: v29
-  status: running
+  status: done
   model: "YCB with the new split as v29"
   changes: "Looser hand rules than v29 and v35, human-like by soft guidance. Each finger may leave the common jaw motion by up to 0.6 rad and spread by 0.2 rad (the range opens over the first 40 % of the run); any grip counts that holds the object with the palm side of the hand without slip, not only thumb against finger; the firm-grip reward counts any opposing sides of the hand; at least half of the force must come from the palm side; a small penalty for clearly odd poses (scissored or backward-bent fingers, pushing with the sides or backs of fingers); three kinds of start grasps (pinch, whole hand, hook); 30 % of the scenes hold only 1-2 objects, and rarely lifted objects are drawn more often; force limits at 90 % of the real hand (18 N per fingertip; v29 80 %, 16 N). Same 2.5 M network as v29, from random weights with v29's schedule of near-object starts (70 % to 5 %)."
-  outcome: ""
+  outcome: "Finished 1000 M env steps on 25 December (25.5 h on one RTX PRO 5000). Grip test from near-object starts, both scored by the new grip rule: success 90 % as v29, grip quality 0.55 against 0.44, firm grip 50 % of the carrying time against 31 %; more steps with an odd hand pose (44 % against 28 %) and more pad force (median 21 N against 18 N)."
 
 - version: v36a
   stage: matcher
   remark: "free grip, continued from v29"
   star: true
-  date: 2026-12-24
+  date: 2026-12-26
   run: "*_v36a_blind_free_grip_ycb"
   compare_with: v29
-  status: planned
+  status: running
   model: "YCB with the new split as v29"
   changes: "The settings of v36b, continued from v29's final weights, with 15 % to 5 % near-object starts. The pair shows which start converges better."
-  outcome: ""
+  outcome: "Training since 26 December 17:14 on the RTX PRO 5000."
 
 - version: v32
   stage: matcher
@@ -512,7 +512,7 @@
   date: 2026-12-23
   run: "*_v35_blind_firm_grip_ycb_scratch"
   compare_with: v29
-  status: running
+  status: done
   model: "YCB with the new split as v29 (30 training objects), hand limits as v29. Finger friction uniform in 0.6-1.0 per world (v29 and all earlier YCB runs: always 1.0, because the hand's geoms outrank the objects in the contact rule)"
   changes: "A new collector for contact-rich, tight grasps, at the user's request (2026-12-23) ahead of v32. Against v29: the lift reward of a clamped object scales with the grip quality g (0.3 + 0.7 g; envs/grip.py: squeeze margin against the weight and the off-centre lever, pads in contact, slip in the hand); a potential-based term pays firming up and charges loosening; 30 % of the pregrasp starts begin in a loosened grasp, and pregrasp starts end at 15 %, not 5 %; randomised finger friction; 8 M trained parameters (touch encoder 2.8 M with 8 layers, actor and critic 2.6 M each; v29 2.5 M). Observations, success definition, 16 N pad penalty and 0.8 torque caps are v29's. 1 B env steps = 3816 iterations on 1 A100 with 8192 worlds and PPO minibatches of 32768 (same data per iteration and same number of minibatches as 2 x 4096 worlds; two free GPUs on one machine were not available). Several things change at once, so a difference to v29 cannot be assigned to one of them. Compare on success from search starts, grip quality (v29 0.44 on average while carrying) and the share of holds in which the object really leaves the hand. Preset blind_firm_grip_ycb_scratch. Change during the run, from 424.7 M env steps on: continue from the last checkpoint with a small reward for a hand close to the nearest object (w_reach 0.05, reach_scale 0.2 m), and with the share of episodes that start near an object lowered at once to 15 % (32 % before, falling slowly from 70 %), because search was learned late."
-  outcome: "Interim, still training (646 M of 1000 M env steps). Finds and lifts objects by itself in about 4 of 10 attempts from search starts, and grips more firmly than v29, but succeeds less often than v29 at the same step. Same grip test for both (v35 at 629 M, v29 finished): grip quality 0.54 against 0.43, object turns or shifts in the hand within 1 s 27 % against 46 %, success 80 % against 92 %, median largest pad force 23 N against 18 N (limit 16 N). Training rollouts at 646 M: success from search starts 41 % (v29 at the same step 84 %), from near-object starts 76 % (92 %)."
+  outcome: "Finished 1000 M env steps on 25 December, but the policy collapsed near the end: its updates became unstable at about 949 M and success fell to 0 from about 960 M to the end, so the final checkpoint is unusable; the best saved copy is from about 640 M. At 944 M it lifted objects in 63 % of the search starts and 85 % of the near-object starts in training. Same grip test (v35 at 629 M, v29 finished): grip quality 0.54 against 0.43, success 80 % against 92 %, median largest pad force 23 N against 18 N."

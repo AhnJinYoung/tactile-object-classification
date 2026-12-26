@@ -15,46 +15,32 @@ page from opening outside the organization).
 
 ## Current state
 
-_Updated after every change or finished experiment. Last update: 2026-12-24._
+_Updated after every change or finished experiment. Last update: 2026-12-26._
 
 ### Previous work done
 
-- **What:** v35 (matcher, 8 M network, firm grip) at 629 M of 1000 M env steps, with a video and tests of that
-  checkpoint (Reports tab). It trains since 424.7 M with a small reach reward and 15 % near-object starts.
-- **Why:** v35 held objects firmly but did not search; the changes should keep the hand near the objects.
-- **Results** (measured):
+- **What:** v36b (matcher, 2.5 M network, looser hand rules, from random weights) finished 1000 M env steps on 25 December
+  (25.5 h on the RTX PRO 5000). v35 (8 M, firm grip) finished the same day.
+- **Why:** the hard hand rules of v10-v35 exclude good grasps of unusual shapes; v36 replaces them by soft guidance.
+- **Results** (measured; near-object starts, sampled actions, both scored by the new grip rule):
 
-  | | v35 at 503 M | v35 at 629 M | v29 at 629 M |
-  |---|---|---|---|
-  | Training: success, search starts / near an object | 26 % / 75 % | 39 % / 77 % | 83 % / 92 % |
-  | Training: search starts that touch an object within 5 s | 63 % | 70 % | 86 % |
-  | Training: hand high, touching nothing | 12 % | 8 % | 8 % |
+  | | v36b | v29 |
+  |---|---|---|
+  | Success | 90 % | 90 % |
+  | Grip quality g / firm grip (share of the carrying time) | 0.55 / 50 % | 0.44 / 31 % |
+  | Object turns or shifts in the hand within 1 s | 29 % | 45 % |
+  | Largest pad force, median (v36b's limit 18 N, v29's 16 N) | 21 N | 18 N |
+  | Steps with an odd hand pose | 44 % | 28 % |
+  | Search scenes, successful episodes | 54 of 64 | 58 of 64 |
 
-  | Grip test, same for all | v35 at 503 M | v35 at 629 M | v29 at 1000 M |
-  |---|---|---|---|
-  | Grip quality g | 0.53 | 0.54 | 0.43 |
-  | Object turns or shifts in the hand within 1 s | 13 % | 27 % | 46 % |
-  | Success | 76 % | 80 % | 92 % |
-  | Largest pad force, median (limit 16 N) | 29 N | 23 N | 18 N |
-
-  - Checkpoints without action noise, 30 objects x 10 attempts, at 503 / 629 M: search starts 53 / 76 of 300, near starts
-    196 / 202 of 300. Scenes with several objects, search starts: 34 % of 64 / 48 % of 128 episodes succeed. Never lifted
-    at 629 M: pitcher, dice, adjustable wrench.
-  - Search success had begun to rise before the changes (from about 380 M), so they are not proven to be the cause.
-  - Open: v35 still presses harder than the limit for the real hand, and objects slip more than at 503 M.
+  - v35 collapsed: its policy updates became unstable at about 949 M and success fell to 0 from about 960 M. Its final
+    checkpoint is unusable; the best saved copy is from about 640 M.
 
 ### Ongoing
 
-- **What:** v35 (matcher, 8 M, firm grip; `blind_firm_grip_ycb_scratch`) on one A100, 8192 worlds, to 3816 iterations =
-  1 B env steps. Since 424.7 M with `env.collect.w_reach=0.05`, `env.collect.reach_scale=0.2` (a small reward for a hand
-  close to the nearest object) and `env.start.pregrasp.p_start=0.15` (share of near-object starts, about 32 % before).
-- **Why:** a collector that holds objects firmly should give steadier touch data; it must also find them.
-- **What:** v36b and v36a (matcher, 2.5 M network, 8192 worlds, up to 1 B env steps each): the same looser hand rules
-  from random weights (`blind_free_grip_ycb_scratch`, on the RTX PRO 5000 since 17:58 on 24 December) and from v29's
-  weights (`blind_free_grip_ycb`, waiting in the queue for one A100).
-- **Why:** the hard hand rules of v10-v35 (four fingers as one jaw, no spread, a grip only between thumb and finger)
-  exclude good grasps of unusual shapes. v36 replaces them by soft guidance, and the pair shows which start levels off
-  higher. Against v29:
+- **What:** v36a (`blind_free_grip_ycb`): v36b's settings from v29's weights, on the RTX PRO 5000 since 26 December 17:14,
+  up to 1 B env steps. Its A100 job had ended without training. Tests on single objects and the video of v36b.
+- **Why:** the pair shows which start levels off higher. Against v29:
 
   | | v29 | v36a / v36b |
   |---|---|---|
@@ -66,27 +52,8 @@ _Updated after every change or finished experiment. Last update: 2026-12-24._
   | Scenes | uniform | 30 % with 1-2 objects; rarely lifted objects up to 4 x as often |
   | Force limits | 80 % (16 N per pad) | 90 % (18 N per pad) |
 
-- **Measured before the start:** the new grip rule accepts 94 % of v29's and 97 % of v12's carried steps and 12 % of v6's
-  (which wedged objects between straight fingers); its limits were chosen on these same rollouts. v29's weights
-  lift 91 % of near-object starts with the hand 10 % open and 66 % with it fully open, without training. The start bank
-  has pinch, whole-hand and hook states for all 30 objects; a three-finger grasp was dropped (3 lifts in 89 tries).
-  v36b's first iterations take 29 s each (11,500 env steps/s, 37 GB, 85 C).
-- **Stopped:** v32 (small twin of v29) after 12.8 M env steps; v33 and v34 withdrawn (user, 2026-12-24).
-- **Measured on the workstation** (time of a full iteration; v35's network: 26.9 s, the same iterations 53.1 s on the
-  A100):
-
-  | v32, parallel worlds | Time per iteration | Env steps/s | GPU memory |
-  |---|---|---|---|
-  | 8,192 | 20.3 s | 12,900 | 22 GB |
-  | 16,384 | 36.8 s | 14,250 | 33 GB |
-  | 24,576 | 53.5 s | 14,700 | 45 GB |
-  | 32,768 | out of memory at the start | | |
-
-- **Predictions (not results):** v35's search success keeps rising, but stays below v29's at the same step, and its grip
-  quality stays above v29's. It ends on 25 December at about 11:15 on the A100. v36b ends around 01:00 on 26 December;
-  v36a needs about 54 h once it has a GPU. v36a may lose success while its hand opens, as v29 never trained the fingers
-  separately; v36b should lift more of the unusual shapes than v29, with more odd poses.
-  A higher penalty for pressing too hard waits for v35's grip test at about 705 M.
+- **Prediction (not a result):** v36a ends at about 20:00 on 27 December. It may lose success while its hand opens (the first
+  40 % of the run), as v29 never trained the fingers separately.
 
 ### Future works
 
@@ -131,18 +98,27 @@ page's Reports tab.
 <!-- runs:begin (generated from docs/report/runs.yaml) -->
 | Version | Name | Date | Reward | Physics | Env steps | Status | Outcome |
 |---|---|---|---|---|---|---|---|
-| v36b | matcher - free grip, from scratch ★ | 2026-12-24 |  |  | n/a | running |  |
+| v36b | matcher - free grip, from scratch ★ | 2026-12-24 | new_point, new_object, lift, reach, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 1000.3 M | done | Finished 1000 M env steps on 25 December (25.5 h on one RTX PRO 5000). Grip test from near-object starts, both scored by the new grip rule: success 90 % as v29, grip quality 0.55 against 0.44, firm grip 50 % of the carrying time against 31 %; more steps with an odd hand pose (44 % against 28 %) and more pad force (median 21 N against 18 N). |
+| v36a | matcher - free grip, continued from v29 ★ | 2026-12-26 | new_point, new_object, lift, reach, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 18.9 M | running | Training since 26 December 17:14 on the RTX PRO 5000. |
+| v35 | matcher - 8M - firm grip ★ | 2026-12-23 | new_point, new_object, lift, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 1000.3 M | done | Finished 1000 M env steps on 25 December, but the policy collapsed near the end: its updates became unstable at about 949 M and success fell to 0 from about 960 M to the end, so the final checkpoint is unusable; the best saved copy is from about 640 M. At 944 M it lifted objects in 63 % of the search starts and 85 % of the near-object starts in training. Same grip test (v35 at 629 M, v29 finished): grip quality 0.54 against 0.43, success 80 % against 92 %, median largest pad force 23 N against 18 N. |
+| v34 | actor - new YCB split | 2026-12-16 |  |  | n/a | withdrawn | Never started. The actor step of the small-network chain on v32, which the user stopped on 2026-12-24. |
+| v33 | representation - new YCB split | 2026-12-16 |  |  | n/a | withdrawn | Never started. The representation step of the small-network chain on v32, which the user stopped on 2026-12-24. |
 | v32 | matcher - new YCB split, from scratch, small twin of v29 | 2026-12-24 | new_point, new_object, lift, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 10.7 M | stopped | Stopped by the user after 12.8 M of 1000 M env steps (2026-12-24, 17 minutes, on one RTX PRO 5000): a small matcher is not needed for now. It was meant as the small-network twin of v29: same job, objects, reward and steps, but 0.6 M trained parameters instead of 2.5 M. The checkpoint is kept. |
-| v35 | matcher - 8M - firm grip ★ | 2026-12-23 | new_point, new_object, lift, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 646.4 M | running | Interim, still training (646 M of 1000 M env steps). Finds and lifts objects by itself in about 4 of 10 attempts from search starts, and grips more firmly than v29, but succeeds less often than v29 at the same step. Same grip test for both (v35 at 629 M, v29 finished): grip quality 0.54 against 0.43, object turns or shifts in the hand within 1 s 27 % against 46 %, success 80 % against 92 %, median largest pad force 23 N against 18 N (limit 16 N). Training rollouts at 646 M: success from search starts 41 % (v29 at the same step 84 %), from near-object starts 76 % (92 %). |
 | v31 | actor - 1.6M - new YCB split ★ | 2026-12-22 | new_point, new_object, lift, overforce, target_success, wrong_pick, carry_distractor | contacts stiff; arm force limit 40.0 N; staggered starts yes | 300.2 M | done | Finished 300 M env steps (1145 iterations, 2 A100, 8 h 10 min). Mean of the last 30 iterations on training objects: success 0.71, wrong pick 0.06, nothing picked 0.23, pick precision 0.93 (v15 0.69 / 0.08 / 0.22 / 0.90). Zero-shot probes during training stayed flat at about 0.3 success since 20 M steps (v15 about 0.55). Evaluation (4,096 episodes per case, mean action): training objects success 0.71, wrong pick 0.06, nothing picked 0.23 (v15 0.67 / 0.09 / 0.24); zero-shot objects 0.30 / 0.10 / 0.60 (v15 0.54 / 0.16 / 0.29). On the 9 objects that were zero-shot in both: 0.35 against 0.57, as good or nearly as good on four of them, close to zero on gelatin box, spoon and c_toy_airplane. Probe of the frozen v30 features: the trained confidence tells target from non-target with AUROC 0.95 on training and 0.79 on zero-shot objects (v14 0.95 / 0.88), a new linear classifier on the same features reaches 0.93 on the zero-shot objects (v14 0.94): the information is there, the confidence decision does not transfer. Object lists and collectors differ from v15, so network size and data cannot be separated before v33 / v34. |
 | v30 | representation - 2.6M - new YCB split | 2026-12-22 | new_point, new_object, lift, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 150.2 M | done | Finished 150 M env steps (573 iterations, 2 A100, 2026-12-22 05:13 to 09:35 KST, 4 h 22 min). Training objects (30): confidence AUROC target vs distractor 0.94, top-1 among the scene's objects 0.93 (chance 0.39), top-1 in the library 0.64. Zero-shot objects (15, last probe): AUROC 0.79, top-1 in the scene 0.72 (chance 0.38), top-1 in the library 0.26. Passed its gate (AUROC 0.70, top-1 in the scene 1.3 x chance) on both sets. v14 (first split, v12 collector): 0.93 / 0.87 AUROC. The first start crashed (PyTorch on the cluster could not compile a kernel without Python headers); restarted with TORCH_DISABLE_NATIVE_JIT=1. |
 | v29 | matcher - 2.5M - new YCB split, from scratch ★ | 2026-12-21 | new_point, new_object, lift, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 1000.3 M | done | Finished 1 B env steps (3816 iterations, 2 A100, 2026-12-21 01:30 to 2026-12-22 04:40 KST, 27 h 10 min). Success 0.91 (mean of the last 30 iterations; 0.52 at 300 M, 0.76 at 450 M, 0.86 at 700 M), clamp fraction 0.96: passed its gates (0.40, 0.60). Success from search starts 0.91 caught up with pregrasp starts 0.96. Holds less firm than v12: 0.63 survive the shake (v12 0.81), drop rate 0.36 (v12 0.19). Action noise std 0.37 -> 0.33 (the cap held); finger torque practically never at the cap. The dice is almost never lifted (also in v12). Correction (2026-12-23, 1,208 holds replayed on the CPU, 433 broken): the hold and drop numbers mostly count contact flicker. In 417 of the 433 broken holds the object was still carried and only the clamp rule failed, 291 times for one step; the object really left the hand in about 1 % of holds. The grip is still poor: in 35 % of the clamped carried steps the object turns more than 15 deg or shifts more than 2 cm in the hand within 1 s, with the largest pad force already at a median of 20 N. |
+| v28 | actor - GSO, softness | 2026-12-15 |  |  | n/a | planned |  |
+| v27 | representation - GSO, softness | 2026-12-15 |  |  | n/a | planned |  |
+| v26 | actor - GSO | 2026-12-15 |  |  | n/a | planned |  |
+| v25 | representation - GSO | 2026-12-15 |  |  | n/a | planned |  |
 | v24e | matcher - GSO, from scratch, actor reads touch code only | 2026-12-18 | new_point, new_object, lift, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 939.3 M | stopped | Ended 2026-12-20 after 3802 of 3816 iterations (997 M env steps, 2 A100, 52.5 h). Success peaked at about 0.13-0.14 around iterations 400-700 (100-185 M steps), then fell to near 0 by iteration 2400 (630 M) as the action noise std grew from 0.37 to 11.5; clamp fraction 0.67 in the final iteration (0.61 over the last 100 logged). Below its gate (success 0.40). The job was killed 14 iterations before the end when the cluster home directory hit its disk quota; the metrics log stops at iteration 3582 (939 M) and only the final (collapsed) checkpoint was kept. |
-| v34 | actor - new YCB split | 2026-12-16 |  |  | n/a | withdrawn | Never started. The actor step of the small-network chain on v32, which the user stopped on 2026-12-24. |
-| v33 | representation - new YCB split | 2026-12-16 |  |  | n/a | withdrawn | Never started. The representation step of the small-network chain on v32, which the user stopped on 2026-12-24. |
+| v24d | matcher - GSO, from scratch | 2026-12-15 |  |  | n/a | planned |  |
 | v24c | matcher - GSO, pinch continued | 2026-12-15 |  |  | n/a | withdrawn | Never started. |
 | v24b | matcher - GSO, pinch | 2026-12-15 |  |  | n/a | withdrawn | Never started. |
 | v24a | matcher - GSO, touch + lift | 2026-12-14 | new_point, new_object, lift | contacts stiff; arm force limit 40.0 N; staggered starts yes | 493.9 M | stopped | Stopped by the user at 494 M of 1 B env steps (941 of 1908 iterations, 2026-12-14 19:21 to 2026-12-15 02:16 UTC, 4 H100 x 4096 worlds). It avoided contact until about 330 M steps (contact share 0.05-0.2 %), then touched objects (12-16 % of steps, first touch within 5 s in about half of the episodes), and from about 430 M touched less (contact 2-4 %) while success began to rise: 1.8 % over the last 10 iterations (v6 at the same steps: 56 %). Below its gate (success 0.20, contact 0.08); v24b to v26 did not run. |
+| v23 | actor - dwell + realistic physics | 2026-12-08 |  |  | n/a | planned |  |
+| v22 | actor - dwell + clean map | 2026-12-08 |  |  | n/a | planned |  |
+| v21 | actor - realistic physics | 2026-12-08 |  |  | n/a | planned |  |
 | v20 | actor - spatial memory + all scene objects | 2026-12-07 | new_point, new_object, lift, overforce, target_success, wrong_pick, carry_distractor | contacts stiff; arm force limit 40.0 N; staggered starts yes | 300.2 M | done | Finished 300 M env steps (2 H100). Evaluation as v15 (4,096 + 4,096 episodes per split, mean action): success 0.68 (v18 0.68), pick precision 0.92 (0.93), correct rejection 0.81 (0.83), F1 0.72 (0.74). Zero-shot: success 0.60 (0.61), pick precision 0.83 (0.83), correct rejection 0.76 (0.75), F1 0.66 (0.66). No difference from v18 beyond the noise (success -0.003 [-0.023, +0.018] / -0.007 [-0.028, +0.014]); as in v19 the memory turns never-reached episodes (581 -> 496 / 473 -> 370) into touched-not-lifted ones (297 -> 341 / 347 -> 469). |
 | v19 | actor - spatial memory | 2026-12-06 | new_point, new_object, lift, overforce, target_success, wrong_pick, carry_distractor | contacts stiff; arm force limit 40.0 N; staggered starts yes | 300.2 M | done | Finished 300 M env steps (2 H100). Evaluation as v15 (4,096 + 4,096 episodes per split, mean action): success 0.65 (v15 0.67), pick precision 0.87 (0.88), correct rejection 0.68 (0.72), F1 0.66 (0.69). Zero-shot: success 0.55 (0.54), pick precision 0.75 (0.77), correct rejection 0.66 (0.67), F1 0.59 (0.58). The memory brings the hand to the target more often (never reached 506 -> 465 / 424 -> 338) but those episodes end touched and not lifted; ablating the memory at evaluation costs at most 0.02-0.03 success. 56 % of its contact cells are painted during carries. |
 | v18 | actor - compares all scene objects ★ | 2026-12-06 | new_point, new_object, lift, overforce, target_success, wrong_pick, carry_distractor | contacts stiff; arm force limit 40.0 N; staggered starts yes | 300.2 M | done | Finished 300 M env steps (2 H100). Evaluation as v15 (4,096 + 4,096 episodes per split, mean action): success 0.68 (v15 0.67), pick precision 0.93 (0.88), correct rejection 0.83 (0.72), F1 0.74 (0.69). Zero-shot: success 0.61 (0.54), pick precision 0.83 (0.77), correct rejection 0.75 (0.67), F1 0.66 (0.58). Below the offline scene gate (0.96 / 0.91): 23 % / 34 % of kept picks are not the scene argmax. |
@@ -152,6 +128,7 @@ page's Reports tab.
 | v14 | representation - latent touch ★ | 2026-12-02 | new_point, new_object, lift, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 150.2 M | done | Finished 150 M env steps (2 H100). Top-1 among the scene's objects 0.90 on training objects, 0.80 zero-shot (chance about 0.33); among the library 0.55 of 40 / 0.41 of 16. Confidence AUROC target vs distractor 0.93 training, 0.86 zero-shot. |
 | v13 | representation - contact points | 2026-12-02 | new_point, new_object, lift, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 150.2 M | done | Finished 150 M env steps (2 H100). Top-1 among the scene's objects 0.86 on training objects, 0.78 zero-shot (chance about 0.33); among the library 0.49 of 40 / 0.39 of 16. Confidence AUROC target vs distractor 0.92 training, 0.85 zero-shot. |
 | v12 | matcher - pinch, continued from v10 ★ | 2026-12-02 | new_point, new_object, lift, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 1000.3 M | done | Finished 1 B env steps (4 H100, 4096 worlds each). Success 95 % from about 500 M steps on (same from normal starts), first touch within 5 s 95 %, holds surviving the shake 75 % at 500 M and 80 % from 600 M on, pad readings above 50 N 0.5 %. Showcase at 500 M: 98.5 % / 99 % in standard scenes (train / zero-shot), 76 % / 75 % with one object alone. |
+| v11 | matcher - grab primitive | 2026-12-02 |  |  | n/a | planned |  |
 | v10 | matcher - pinch, starts near objects | 2026-12-02 | new_point, new_object, lift, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 500.2 M | done | Finished at 500 M env steps. Success (pad clamp held 2 s at 10 cm under shake) 77 % of episodes at the end, 75 % from normal starts and 87 % from pregrasp starts, still rising; 95 % of lifted steps are thumb-against-finger clamps; 70 % of holds survive the shake; first touch within 5 s in 87 % of episodes; 1.1 % of pad readings above 50 N; all 40 objects held at least once (dice, wrench, marker, pitcher base lowest). |
 | v9 | matcher - claw start | 2026-12-02 | new_point, new_object, lift, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 53.5 M | stopped | Stopped at 101 M env steps. The claw start and the thumb ladder did not change the wedge grasp - the hand left the claw at once and wedged objects between straight fingers; thumb contact 0.03 % of steps, clamp share 0, success 0. A scripted check then showed the top-down claw almost never clamps, while the tilted pinch does. |
 | v8 | matcher - clamp grasp | 2026-12-02 | new_point, new_object, lift, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 51.4 M | stopped | Stopped at 101 M env steps. The thumb-against-finger clamp was never discovered (clamp share of lifted steps 0.00003, success 0); the wedge grasp between straight fingers persisted. Gains kept for v9 are first touch within 5 s in 84 % of episodes, and pad readings above 50 N down to 1.2 %. |
@@ -162,16 +139,6 @@ page's Reports tab.
 | v3 | matcher - grab + lift reward | 2026-11-30 | grab, lift | contacts stiff; arm force limit none; staggered starts yes | 18.4 M | stopped | Stopped with zero grabs. |
 | v2 | matcher - collisions fixed | 2026-11-30 | sense, grab, lift | contacts soft; arm force limit none; staggered starts no | 189.3 M | stopped | Stopped by the user; the hand sank into objects (soft contacts). |
 | v1 | matcher - first run, faulty collisions | 2026-11-30 | sense, grab, lift | contacts soft; arm force limit none; staggered starts no | 113.8 M | invalid | Paused by the user when the collision fault was found. |
-| v36a | matcher - free grip, continued from v29 ★ | 2026-12-24 |  |  | n/a | planned |  |
-| v28 | actor - GSO, softness | 2026-12-15 |  |  | n/a | planned |  |
-| v27 | representation - GSO, softness | 2026-12-15 |  |  | n/a | planned |  |
-| v26 | actor - GSO | 2026-12-15 |  |  | n/a | planned |  |
-| v25 | representation - GSO | 2026-12-15 |  |  | n/a | planned |  |
-| v24d | matcher - GSO, from scratch | 2026-12-15 |  |  | n/a | planned |  |
-| v23 | actor - dwell + realistic physics | 2026-12-08 |  |  | n/a | planned |  |
-| v22 | actor - dwell + clean map | 2026-12-08 |  |  | n/a | planned |  |
-| v21 | actor - realistic physics | 2026-12-08 |  |  | n/a | planned |  |
-| v11 | matcher - grab primitive | 2026-12-02 |  |  | n/a | planned |  |
 <!-- runs:end -->
 
 ## First experiment: blind data collector (`exp/blind-collector`)

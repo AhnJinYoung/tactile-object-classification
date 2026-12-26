@@ -11,6 +11,7 @@ from tacfind.report.find_tables import compare_section
 from tacfind.report.story import story_data
 from tacfind.report.story_fail import config_diff, failure_table
 from tacfind.report.story_find import confusion_table, object_table, probe_table
+from tacfind.report.story_free import grip_log
 from tacfind.report.story_grip import object_table as checkpoint_table, scene_table
 from tacfind.report.versions import load_versions
 
@@ -33,13 +34,13 @@ def test_story_data_captions_figures_decisions(tmp_path: Path) -> None:
     assert story_data(tmp_path / "none", "x", "v9", notes) is None
 
 
-def test_planned_versions_listed_last(tmp_path: Path) -> None:
+def test_versions_listed_by_number(tmp_path: Path) -> None:
     path = tmp_path / "runs.yaml"
     path.write_text(yaml.safe_dump([{"version": "v3", "date": "2026-12-15", "status": "planned"},
                                     {"version": "v2", "date": "2026-12-14", "status": "stopped"},
                                     {"version": "v1", "date": "2026-12-01", "status": "done"},
                                     {"version": "v0", "date": "2026-11-30", "status": "planned"}]))
-    assert [e["version"] for e in load_versions(path)] == ["v2", "v1", "v3", "v0"]
+    assert [e["version"] for e in load_versions(path)] == ["v3", "v2", "v1", "v0"]
 
 
 def test_failure_table_counts_per_phase(tmp_path: Path) -> None:
@@ -102,3 +103,16 @@ def test_checkpoint_tables_add_parts_and_sort_milestones(tmp_path: Path) -> None
     rows = scene_table(tmp_path)["rows"]
     assert [r[0] for r in rows[:3]] == ["100 M, search start", "201 M, search start", "100 M, start near an object"]
     assert rows[0][1:] == [64, 4, 41, 0, 0, 0, 19, 0]
+
+
+def test_grip_log_reads_the_grip_check_table() -> None:
+    text = """765 episodes, success 0.916, 922 carries, 36815 clamped carried steps; label shares lost 0.104, dropped 0.020, moved 0.460
+feature       median: kept  lost | AUROC lost: all  <1 N  1-3 N  >3 N | dropped  moved | percentiles 5 25 50 75 95
+pads            4.000    3.000 | 0.711 0.737 0.709 0.728 | 0.695 0.451 | 2.000 3.000 4.000 5.000 5.000
+pad_max        17.855   22.335 | 0.387 nan 0.482 0.467 | 0.370 0.544 | 9.281 13.755 18.275 24.177 33.147
+steps with an odd posture 0.120, non-palmar force share 0.034
+g while carried: mean 0.430, >= 0.6: 0.296"""
+    assert grip_log(text) == {"success": 0.916, "g": 0.43, "firm": 0.296, "moved": 0.46, "dropped": 0.02,
+                              "pad_max": 18.275, "odd": 0.12, "nonpalmar": 0.034}
+    old = grip_log(text.replace("steps with an odd posture", "-"))  # logs older than the posture line
+    assert old["odd"] != old["odd"] and old["success"] == 0.916

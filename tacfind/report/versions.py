@@ -35,15 +35,13 @@ README_BEGIN, README_END = "<!-- runs:begin (generated from docs/report/runs.yam
 
 
 def version_key(entry: dict) -> tuple:
-    """Sort key, oldest first: planned versions (never run) before the others, so that newest first lists them
-    last; then date, version number and suffix (v2 < v10 < v10b)."""
+    """Sort key: version number, then suffix (v2 < v10 < v10b); date and status do not matter."""
     m = re.match(r"v?(\d+)(.*)", str(entry["version"]))
-    return (entry.get("status") != "planned", str(entry.get("date", "")), int(m.group(1)) if m else 0,
-            m.group(2) if m else str(entry["version"]))
+    return (int(m.group(1)), m.group(2)) if m else (0, str(entry["version"]))
 
 
 def load_versions(path: Path = VERSIONS) -> list[dict]:
-    """Entries of runs.yaml, newest first, planned (never run) versions last (empty when the file is missing)."""
+    """Entries of runs.yaml, highest version number first (empty when the file is missing)."""
     entries = yaml.safe_load(path.read_text()) if path.is_file() else []
     return sorted(entries or [], key=version_key, reverse=True)
 

@@ -36,6 +36,8 @@ GRIP_TEST = {"head": ["Measure", "v35 at 128 M", "v35 at 201 M", "v35 at 402 M",
     ["Largest pad force, median (limit set for the real hand: 16 N)", "26 N", "25 N", "28 N", "29 N", "23 N", "18 N"]]}
 FAILURES = ("never touched", "touched, never clamped or carried", "clamped, hold never started",
             "carried without a clamp", "hold dropped", "timeout mid-hold")  # order of the scene table
+SCENE_HEAD = ["Episodes", "Success", "Never touches an object", "Touches, never grips", "Grips, never lifts and holds",
+              "Lifts without a proper grip", "Lifts, then drops", "Still holding when time is up"]
 VIEWS = ("overview", "side", "hand", "grasp")
 CLIP_VIEWS = (0, 40, 1920, 400)  # the four camera views of a milestone video, between its title and its status lines
 
@@ -72,26 +74,30 @@ def object_table(store: Path) -> dict:
     return {"head": ["Env steps", "Success, hand starts near the object", "Success, search start"], "rows": rows}
 
 
+def scene_row(label: str, c: dict) -> list:
+    """Row of `SCENE_HEAD` counts, after `label`, from the counts `c` of one failure file (`scene_counts`)."""
+    unknown = c["types"].keys() - set(FAILURES)
+    if unknown:
+        raise ValueError(f"{label}: failure types without a column: {sorted(unknown)}")
+    return [label, c["episodes"], c["episodes"] - c["failures"], *[c["types"].get(k, 0) for k in FAILURES]]
+
+
 def scene_table(store: Path) -> dict:
     """How the episodes in scenes with several objects end, per start and milestone (counts)."""
-    rows = []
-    for start, label in (("search", "search start"), ("near", "start near an object")):
-        for m in milestones(store):
-            c = scene_counts(store, m, start)
-            unknown = c["types"].keys() - set(FAILURES)
-            if unknown:
-                raise ValueError(f"{m} M, {start}: failure types without a column: {sorted(unknown)}")
-            rows.append([f"{m} M, {label}", c["episodes"], c["episodes"] - c["failures"],
-                         *[c["types"].get(k, 0) for k in FAILURES]])
-    return {"head": ["Env steps, start", "Episodes", "Success", "Never touches an object", "Touches, never grips",
-                     "Grips, never lifts and holds", "Lifts without a proper grip", "Lifts, then drops",
-                     "Still holding when time is up"], "rows": rows}
+    return {"head": ["Env steps, start", *SCENE_HEAD],
+            "rows": [scene_row(f"{m} M, {label}", scene_counts(store, m, start))
+                     for start, label in (("search", "search start"), ("near", "start near an object"))
+                     for m in milestones(store)]}
+
+
+def cell(v: float, scale: float) -> str:
+    """Table text of a logged value: "0.52" at scale 1, "52 %" at scale 100, "not logged" for NaN."""
+    return "not logged" if v != v else f"{v:.2f}" if scale == 1 else f"{100 * v:.0f} %"
 
 
 def step_table(run: list[dict], ref: list[dict], names: tuple[str, str]) -> dict:
     """`PANELS` of run and reference at the run's last step, and the reference at its end (mean of `N_MEAN` logs)."""
     points = [(names[0], run, run[-1]["step"]), (names[1], ref, run[-1]["step"]), (names[1], ref, ref[-1]["step"])]
-    cell = lambda v, scale: "not logged" if v != v else f"{v:.2f}" if scale == 1 else f"{100 * v:.0f} %"  # noqa: E731
     return {"head": ["Version, env steps", "Success, search starts", "Success, near an object",
                      "Search: touch within 5 s", "Hand high, touching nothing", "Grip quality g", "Firm grip"],
             "rows": [[f"{n}, {s / 1e6:.0f} M", *[cell(mean_before(rows, k, s), scale) for k, _, scale, _ in PANELS]]
@@ -118,7 +124,6 @@ def build_v35(store: Path, ref_store: Path) -> None:
     from tacfind.report.versions import read_run
     run, ref, names = read_run(store), read_run(ref_store)["rows"], ("v35", "v29")
     rows, out = run["rows"], store / "story"
-    planned = run["cfg"]["train"]["stages"]["collector"]["iters"] * rows[0]["step"] / 1e6
     out.mkdir(parents=True, exist_ok=True)
     collector_figure(rows, ref, names, out / "curves.webp", PANELS, "upper left")
     hover_figure(read_run(store.parent / "v10")["rows"], out / "v10_hover.webp")
@@ -133,8 +138,8 @@ def build_v35(store: Path, ref_store: Path) -> None:
                    (clip(352), 148, "352 M, start\nnear the drill:\ngripped, lifted")],
                   out / "frames.webp", box=CLIP_VIEWS, views=VIEWS)
     sections = [
-        {"id": "result", "heading": f"Interim result: still training, {rows[-1]['step'] / 1e6:.0f} M of "
-                                    f"{planned:.0f} M env steps", "table": step_table(rows, ref, names)},
+        {"id": "result", "heading": "Result: finished, but the policy collapsed after 949 M env steps",
+         "table": step_table(rows, ref, names)},
         {"id": "curves", "heading": "v35 against v29 over training", "figure": "curves.webp"},
         {"id": "grip", "heading": "The same grip test for both", "table": GRIP_TEST},
         {"id": "objects", "heading": "Checkpoints: 30 training objects, 10 attempts each", "table": object_table(store)},
