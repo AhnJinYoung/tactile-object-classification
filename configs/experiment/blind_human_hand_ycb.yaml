@@ -23,7 +23,7 @@ env:
     w_new_cell: 0.03
     new_cell_free: true
     tempo: {w_fast: 30.0, w_jerk: 0.3, w_motion: 0.1}
-    skill: {enabled: true}
+    skill: {enabled: true, goal: 0.6}   # v36b reached 0.47 search success at 600 M steps: 0.7 might never be met
     shake: {hard_scale: [1.0, 2.5]}
 train: {stages: {collector: {iters: 2289}}}   # x 8192 worlds x 32 steps = 600 M env steps on one GPU
 ckpt_every: 96

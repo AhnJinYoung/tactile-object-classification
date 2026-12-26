@@ -2,7 +2,7 @@
 
 import sys
 from pathlib import Path
-from types import ModuleType
+from types import ModuleType, SimpleNamespace
 
 import pytest
 import torch
@@ -121,15 +121,45 @@ def test_speed_limits_and_corrections(cfg, tmp_path):
         assert ((env.q_target - before)[live, 6:].abs() <= env.cfg.hand_step + 1e-6).all()
         assert ((env.q_target >= env.q_lo) & (env.q_target <= env.q_hi)).all()
         assert (env.latent.z.abs() <= k.z_max).all() and (env.latent.c.abs() <= env.latent.cap + 1e-7).all()
-    assert info["m/hand_z_limit"].all()
+        at_limit = (env.latent.z.abs() >= k.z_max - 1e-6).any(1).float()
+        assert torch.equal(info["m/hand_z_limit"][live], at_limit[live])
     env.latent.c[:] = 0
     env.latent.cap[:] = k.corr
     for _ in range(15):
-        env.latent(torch.ones(3, D + 22), env.q_target[:, 6:])
-    assert torch.allclose(env.latent.c, env.latent.cap)  # within 0.2 rad, reached in 12 steps
+        env.latent(torch.ones(3, D + 22), env.latent.want)  # a target that keeps up
+    assert torch.allclose(env.latent.c, env.latent.cap)
     c = env.latent.c.clone()
     env.step(torch.zeros(3, ACT))
     assert torch.allclose(env.latent.c, c * (1 - k.corr_leak))
+
+
+def test_wanted_pose_stays_near_the_target(cfg, tmp_path):
+    """A code that asks for 0.09 rad per step against 0.042: the target follows at full speed, the wanted pose stays
+    within `lead`, and a reversed command turns the target within 3 steps, also after a blocked target."""
+    hand = make_env(cfg, tmp_path).latent
+    hand.code = SimpleNamespace(decode=lambda z: 0.6 * z[:, :1].expand(-1, 22))
+    hand.z[:], hand.c[:], hand.cap[:] = 0, 0, 0.2
+    hand.z[:, 0] = -hand.cfg.z_max
+    q = hand.want = hand.code.decode(hand.z)
+    a = torch.zeros(3, D + 22)
+    a[:, 0] = 1
+    for _ in range(40):
+        new = hand(a, q)
+        assert torch.allclose(new - q, torch.tensor(hand.step)) and (hand.want - q).abs().max() <= hand.cfg.lead + 1e-5
+        q = new
+    for blocked in (0, 30):
+        for _ in range(blocked):
+            hand(a, q)
+        assert (hand.want - q).abs().max() <= hand.cfg.lead + 1e-5
+        path = [q]
+        for _ in range(3):
+            path.append(hand(-a, path[-1]))
+        assert (path[3] < path[2]).all()
+        q = path[-1]
+    far = hand.want + 0.5  # the target jumped away: moves towards it always pass
+    z = hand.z.clone()
+    hand(a, far)
+    assert torch.allclose(hand.z[:, 0], (z[:, 0] + 0.15).clamp(max=hand.cfg.z_max))
 
 
 def test_joint_increments_still_work_and_reencode(cfg, tmp_path):
@@ -174,7 +204,7 @@ def test_preset():
     e = c.env
     assert e.hand.mode == "code" and e.hand.coupling == "none" and e.hand.self_contact and "hand_code" in e.obs_groups
     assert (e.start.pregrasp.p_start, e.start.pregrasp.p_end, e.start.pregrasp.anneal) == (0.5, 0.05, 0.25)
-    assert e.collect.skill.enabled and e.collect.tempo.w_fast == 30 and list(e.collect.shake.hard_scale) == [1.0, 2.5]
+    assert e.collect.skill.enabled and e.collect.skill.goal == 0.6 and e.collect.tempo.w_fast == 30 and list(e.collect.shake.hard_scale) == [1.0, 2.5]
     assert c.train.stages.collector.iters * 8192 * 32 >= 600e6
 
 
@@ -183,4 +213,4 @@ def test_trained_code_reaches_the_explorers_grasps(cfg):
     from tacfind.human.hand_code import HandCode
     code = HandCode.load(REPO / "data" / "human" / "hand_code.pt")
     q = torch.tensor([list(cfg.explorer.open), list(cfg.explorer.close)])
-    assert (code.decode(code.encode(q).clamp(-2.5, 2.5)) - q).abs().mean() < 0.3
+    assert (code.decode(code.encode(q).clamp(-3, 3)) - q).abs().mean() < 0.3

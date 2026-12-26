@@ -103,10 +103,15 @@ hand:
   code:
     path: data/human/hand_code.pt   # built by tacfind/human/build.py; a run directory keeps its own copy
     z_step: 0.15               # largest change of a code dimension per control step (z: std 1 over human poses)
-    z_max: 2.5                 # |z| limit
-    corr: 0.2                  # rad: largest correction per joint (or that of the episode's start pose, if larger)
-    corr_step: 0.02            # rad: largest change of a correction per control step
+    z_max: 3.0                 # |z| limit
+    corr: 0.3                  # rad: largest correction per joint (or that of the episode's start pose, if larger). The
+                               # squeeze: PIP / DIP servos need ~0.4 rad of lead for full force, and the decoder stops
+                               # where the fingers would touch each other
+    corr_step: 0.03            # rad: largest change of a correction per control step
     corr_leak: 0.02            # share of the correction that fades per control step
+    lead: 0.35                 # rad: decode(z) + correction runs at most this far ahead of the hand target (any joint):
+                               # lower slows a whole-hand close (0.25: 30 steps, 0.35: 28, no limit: 24);
+                               # `max_lead` below bounds the target against the measured joint on top of it
   grab:
     open: [0.9, -0.3, 0.2, 0.0, 0.1,  0.2, 0.0, 0.1, 0.1,  0.2, 0.0, 0.1, 0.1,  0.2, 0.0, 0.1, 0.1,
            0.0, 0.2, 0.0, 0.1, 0.1]   # the explorer's open hand
