@@ -8,7 +8,7 @@
 #               early pays up to 30
 #   smoothness  action changes and idle finger motion cost, phased in with the search success (skill)
 #   shake       pulses grow with the same skill from 0.5-1.5 to 1.0-2.5 x the object's weight
-#   starts      near-object starts 50 % -> 5 % over the first quarter of the run
+#   starts      near-object starts 70 % -> 5 % over the first 60 % of the run
 #   table       random height per episode, +-0.5 m, never told to the policy; the pads feel the table, as a blind hand cannot
 #               find an unknown table otherwise
 defaults:
@@ -22,7 +22,8 @@ env:
   hand: {mode: code, coupling: none}
   obs_groups: [arm_q, arm_qd, hand_q, hand_qd, q_target, tcp_pose, tcp_wrench, tip_wrench, tip_contact, tip_point,
                tip_normal, prev_action, hand_code, low_point]
-  start: {pregrasp: {p_start: 0.5, p_end: 0.05, anneal: 0.25}}
+  # grasp practice as long as in v36b: with 0.5 -> 0.05 over 150 M steps near success stood still at 0.33 from 42 M steps
+  start: {pregrasp: {p_start: 0.7, p_end: 0.05, anneal: 0.6}}
   collect:
     # search: in two short tries (w_away 0 and -0.05) the hand rose from the table without having touched anything: the
     # lift learned from near starts, whose reward is far larger than all search terms were
