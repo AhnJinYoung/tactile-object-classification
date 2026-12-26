@@ -23,7 +23,7 @@ from tacfind.robots.arm_ik import arm_pose  # noqa: E402
 from tacfind.robots.g1_revo2 import ARM, HOME, Scene, build_spec, library_object, start  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2] / "third_party"
-HEIGHTS = (0.55, 0.70, 0.85)  # lowest usable, middle, highest usable table, m
+HEIGHTS = (0.50, 0.57, 0.65)  # lowest (1.5 cm above the thighs), middle, highest table, m
 # name: x, y (world, m), turn about z (deg); z above the table comes from the object's own size
 LAYOUT = {"rubiks_cube": (0.33, 0.03, 20), "tomato_soup_can": (0.47, -0.02, 0), "banana": (0.36, -0.36, 60),
           "mug": (0.50, -0.30, 200), "tennis_ball": (0.30, 0.17, 0), "mustard_bottle": (0.62, 0.12, 30),

@@ -36,8 +36,8 @@ WRIST_LINK = (0.08457647, (0.022004, 0.000495, 0.000539), (4.93e-5, 5.97e-5, 3.9
 
 
 SEATED = {"hip_pitch": -1.52, "hip_roll": 0.10, "hip_yaw": 0.0, "knee": 1.50, "ankle_pitch": 0.02, "ankle_roll": -0.10}
-LEFT_ARM = dict(shoulder_pitch=0.476, shoulder_roll=0.173, shoulder_yaw=-0.055, elbow=0.022, wrist_roll=1.633,
-                wrist_pitch=-0.425, wrist_yaw=0.440)  # palm down on the left thigh, 2 mm above it (IK search)
+LEFT_ARM = dict(shoulder_pitch=0.10, shoulder_roll=0.28, shoulder_yaw=0.0, elbow=1.35, wrist_roll=0.0, wrist_pitch=0.0,
+                wrist_yaw=0.0)  # hangs beside the chair, so that only the thighs limit how low the table can be
 LEFT_HAND = 0.12  # flexion of the resting left hand, fraction of each motor's range
 # right arm start, rad: palm down 11 cm above the highest usable table (0.85 m) and at least 6 cm from every lower one,
 # so one start pose serves all heights and tells the policy nothing about the table
@@ -58,11 +58,11 @@ class Scene:
         objects: YCB names; poses: their (x, y, z above the table top, w, x, y, z); None = not placed (origin poses).
     """
 
-    table_z: float = 0.70
+    table_z: float = 0.57
     edge_x: float = 0.20
     table_size: tuple[float, float] = (0.60, 1.10)
     table_y: float = 0.0
-    thickness: float = 0.03
+    thickness: float = 0.02
     waist_free: bool = False
     objects: tuple[str, ...] = ()
     poses: np.ndarray | None = None
