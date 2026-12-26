@@ -213,6 +213,27 @@ randomize:
                                # object's mass range and each piece's material friction range (envs/randomize.py)
   table_height: [0.0, 0.0]     # m, uniform per world and reset, relative to `table.top_z` (envs/table_height.py: the
                                # robot base moves, the world frame stays the table's); [0, 0]: off
+  real:                        # what a real robot does differently (envs/realism.py; lean, turn, shift:
+    # table_height.py), drawn per world and episode, never told to the policy. Pairs marked [arm, hand] are no ranges.
+    # ASSUMPTION: no source, a plausible size chosen by hand; measure it on the robot and replace it
+    enabled: false
+    command_delay: [0, 1]      # control steps (50 ms) from the policy's command to the motors, whole steps. ASSUMPTION
+    read_delay: [0, 1]         # control steps the joint readings (angle, speed, torque, tcp pose) are old. ASSUMPTION
+    q_offset: [0.01, 0.03]     # rad, [arm, hand]: constant error of a joint reading, uniform +- (arm: encoder zero;
+                               # hand: gear play). ASSUMPTION
+    q_noise: [0.002, 0.005]    # rad, [arm, hand]: std of its white noise. ASSUMPTION
+    qd_noise: [0.02, 0.1]      # rad/s, [arm, hand]: std of the noise of a joint speed. ASSUMPTION
+    stiffness: [0.8, 1.2]      # x servo stiffness kp, per joint. ASSUMPTION
+    damping: [0.7, 1.3]        # x servo damping kv and (drawn apart) x passive joint damping, per joint. ASSUMPTION
+    strength: [0.8, 1.0]       # x torque limit of each hand motor (where the model has one). ASSUMPTION
+    joint_friction: [0.5, 1.5] # x dry friction of each joint (a joint without any in the model stays so). ASSUMPTION
+    armature: [0.8, 1.2]       # x reflected motor inertia of each joint. ASSUMPTION
+    table_friction: [0.25, 0.6]   # table top (0.25-0.5: wood on wood, Engineering ToolBox; up to 0.6: ASSUMPTION).
+                               # The objects' own coefficients hold on `table.friction`; they get x drawn / that. For
+                               # YCB objects: a GSO piece's friction also rules the finger contacts
+    lean: 2.0                  # deg: roll and pitch of the robot against the table, uniform +- each. ASSUMPTION
+    turn: 3.0                  # deg: yaw, uniform +-. ASSUMPTION
+    shift: 0.02                # m: x and y each, uniform +-. ASSUMPTION. All three need `table_height` on
   force_noise: 0.05            # std of Gaussian noise on each fingertip force component, N (moment: x 0.01 m)
   force_threshold: [0.15, 0.25]   # per-world contact threshold, N (replaces force_threshold when enabled)
 
@@ -223,6 +244,23 @@ pad_only: true                 # keep only contacts inside the pad's bounding bo
 pad_margin: 0.002              # growth of that box, m
 tactile_table: false           # true: pads also feel the table (wrench, flag, point, normal; never object labels)
 pad_force_clip: null           # N: the reported pad force saturates here (real sensor range 30 N); null: no limit
+taxels:                        # the 91 pressure points of the Revo 2 Touch hand (envs/taxels.py; that hand only).
+  # Ranges are drawn per world and episode. ASSUMPTION as in `randomize.real`. [SDK]: BrainCo's brainco-hand-sdk,
+  # python/revo2/revo2_touch_pressure*.py; [P]: its protocol page modbus_touch.html
+  spread: [0.003, 0.006]       # m: Gaussian width over which a contact's force is shared (points are 4-8 mm apart).
+                               # ASSUMPTION
+  gain: 1.4                    # each point reads x [1 / gain, gain], log-uniform. ASSUMPTION
+  offset: 0.01                 # N, uniform +- per point: what the SDK's zero-drift calibration leaves. ASSUMPTION
+  noise: [0.02, 0.05]          # std per sample: [N, fraction of the reading]. ASSUMPTION
+  dead: 0.03                   # share of points that read 0 for the whole episode. ASSUMPTION
+  threshold: [0.05, 0.10]      # N: a point below it reads 0; apply the same cut to the real readings. 0.05: the SDK's
+                               # contact threshold (50 mN) [SDK]; up to 0.10: ASSUMPTION
+  saturation: 10.0             # N per point (no range published). ASSUMPTION
+  resolution: 0.01             # N: whole gram-force [P]
+  hold: [1, 2]                 # control steps a reading is kept: 2 = 10 Hz, the SDK's default rate of the detailed
+                               # pressures [SDK]; 1 = 20 Hz: ASSUMPTION (a faster loop on the same bus)
+  delay: [0, 1]                # control steps (50 ms) a reading is late, on top of `hold`. ASSUMPTION
+  self_touch: true             # also feel the hand's own fingers and palm, as a real pad does; false: objects, table
 contact: soft                  # soft: MJCF contact time constants (pads 0.06 s, rest 0.02 s) | stiff: contact_stiff
 contact_stiff: {rigid: 0.004, pad: 0.012}   # s; stiff preset (2 x the 2 ms step at the shortest, MuJoCo's guideline)
 arm_force_limit: null          # N: above this net contact force on the hand (objects, table) the arm targets may
