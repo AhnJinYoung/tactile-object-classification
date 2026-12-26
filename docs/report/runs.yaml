@@ -550,4 +550,20 @@
     grasps (DexYCB) plus a small correction per joint. The table height is random by up to 0.5 m in both directions and
     never told to the policy. Rewards for touching new places and for finishing early, a penalty on idle finger motion.
     Solid fingers as in v36c.
-  outcome: "Running on the RTX PRO 5000 since 27 December 00:09; 600 M env steps planned (about 22.5 hours, estimated from the first 14 iterations)."
+  outcome: "Running on the RTX PRO 5000 since 27 December 00:09; 600 M env steps planned (about 24 hours, estimated from the first 60 iterations)."
+
+- version: v38
+  stage: matcher
+  remark: "Unitree G1, Revo 2 Touch hand"
+  star: true
+  date: 2026-12-27
+  run: "*_v38_blind_g1_revo2_ycb"
+  compare_with: v37
+  status: planned
+  model: "8 M network; YCB with the new split as v29"
+  changes: >-
+    The matcher of v37 for a second robot, a Unitree G1 on a chair with the BrainCo Revo 2 Touch hand (6 motors, 91 pressure
+    points), at a table 0.50 to 0.65 m high. The policy gets only what the real robot can measure. Random in training because it differs on the real robot:
+    table height, lean and position of the robot, delays, joint offsets, motor stiffness and strength, friction, sensor gain
+    and dead points.
+  outcome: "In preparation; starts on the A100 cluster after its short test."
