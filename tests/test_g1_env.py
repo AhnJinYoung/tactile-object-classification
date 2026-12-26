@@ -8,6 +8,7 @@ from hydra import compose, initialize_config_dir
 
 from tacfind.envs.bin_env import BinEnv
 from tacfind.envs.packing import throw
+from tacfind.envs.reach_grasp import ReachGrasp
 
 ROOT = Path(__file__).resolve().parents[1]
 pytestmark = pytest.mark.skipif(not (ROOT / "third_party/revo2_description").exists(), reason="G1 assets not fetched")
@@ -52,7 +53,7 @@ def test_starts_are_free_at_every_height(env):
         g = c["geom"]
         robot = env.hand_geom | env.tables.arm_geom
         assert not (c["valid"] & (robot[g[:, 0]] ^ robot[g[:, 1]]) & (env.env_geom[g].any(1))).any()
-        assert env.task.novelty.away(env.cfg.collect.away_height).max() < 0.2
+        assert env.task.novelty.away(env.cfg.collect.away_height).max() < env.cfg.collect.away_end - 0.1
 
 
 def test_push_stays_near_the_limit(env):
@@ -115,3 +116,16 @@ def test_thrown_objects_keep_apart(env):
     assert (gap - radius[:, None] - radius[:, :, None])[both].min() >= env.cfg.objects.packing_gap - 1e-5
     assert ((cloud[..., 2].amin(-1) + z)[valid] > env.table_z).all()  # nothing starts inside the table
     assert (valid.sum(1) <= 3).all() and valid.any(1).all()
+
+
+def test_scripted_grasps_reach_and_are_never_cut_off(env):
+    """Most plans are reachable, the hand gets to objects, and no cycle (lift included) ends for leaving the zone."""
+    types = {k: g for k, g in vars(env.cfg.start.pregrasp.types).items() if g}
+    ex, obs = ReachGrasp(env, 0, types), env.reset()
+    touched, planned = torch.zeros(N, dtype=torch.bool), []
+    for _ in range(120):
+        obs, _, _, info = env.step(ex.act(obs))
+        assert not info["c/left_end"].any()
+        touched |= info["sense"]
+        planned.append(ex.pull.float().mean())
+    assert torch.stack(planned).mean() > 0.4 and touched.float().mean() > 0.3

@@ -68,7 +68,9 @@ start:
         tall: 0.05
         squeeze: [0.12, 0.12, 0.03, 0.03, 0.03, 0.03]
         need: [thumb, fingers]
-collect: {cell_size: 0.04}     # 0.30 x 0.60 m around the zone: 8 x 15 cells
+collect:
+  cell_size: 0.04              # 0.30 x 0.60 m around the zone: 8 x 15 cells
+  away_height: 0.06            # m: with the grasp centre there the lowest point of this flat hand is 3 to 6 cm above the table
 render:                        # from the robot's right front, from its right side, and near the hand (offset from the tcp, m)
   camera: {lookat: [-0.24, 0.08, 0.10], distance: 1.45, azimuth: 322.0, elevation: -24.0}
   views:
