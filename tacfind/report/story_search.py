@@ -1,5 +1,5 @@
 """Story block of v37 (`tacfind.report.story`): the matcher with the learned hand model and random table height,
-compared with v36b. Interim: rerun it after every milestone, it finds all fetched ones by itself. Laptop side, CPU
+compared with v36b; it finds all fetched milestones by itself. Laptop side, CPU
 (matplotlib, ffmpeg). Input: `runs/reports/<version>/metrics.jsonl` (v37, v36b) and, for v37,
 `milestones/v37_<M>M.mp4` and `tests_<M>M/` (near_* / search_*: evaluation json, fail_near / fail_search: failure
 json) of the checkpoint at M million env steps; the diagnosis figures add theirs (`story_diag.py`). Output: story.json,
@@ -67,6 +67,11 @@ def collapse_step(gone: list[dict]) -> float:
     return max(gone, key=lambda r: r.get("loss/value") or 0.0)["step"] / 1e6
 
 
+def stuck_step(rows: list[dict]) -> float:
+    """Million env steps after which every update of the run was cut off by the safety stop."""
+    return max(r["step"] for r in rows if not r.get("ppo/halted")) / 1e6
+
+
 def diagnosis_sections(store: Path, out: Path, rows: list[dict], ref: list[dict], names: tuple[str, str]) -> list[dict]:
     """Why the search fails, as far as the measurements are fetched (`story_diag.py`)."""
     sections, data, lost = [], responses(store), store / "collapsed" / "metrics.jsonl"
@@ -77,9 +82,10 @@ def diagnosis_sections(store: Path, out: Path, rows: list[dict], ref: list[dict]
                      {"id": "tell", "heading": "Diagnosis: object or table?", "table": contact_table(data)}]
     if lost.is_file():
         gone = [json.loads(line) for line in lost.read_text().splitlines()]
-        collapse_figure(rows, gone, ref, names, collapse_step(gone), out / "collapse.webp")
+        at = [collapse_step(gone), stuck_step(rows)]
+        collapse_figure(rows, gone, ref, names, at, out / "collapse.webp")
         sections.append({"id": "collapse", "figure": "collapse.webp",
-                         "heading": f"Diagnosis: the collapse at {collapse_step(gone):.0f} M env steps"})
+                         "heading": f"Diagnosis: the collapses at {at[0]:.0f} M and {at[1]:.0f} M env steps"})
     return sections
 
 
@@ -88,15 +94,14 @@ def build_v37(store: Path, ref_store: Path) -> None:
     from tacfind.report.versions import read_run
     run, ref, names = read_run(store), read_run(ref_store)["rows"], ("v37", "v36b")
     rows, tests, out = run["rows"], milestone_tests(store), store / "story"
-    planned = run["cfg"]["train"]["stages"]["collector"]["iters"] * rows[0]["step"] / 1e6
+    planned, last = run["cfg"]["train"]["stages"]["collector"]["iters"] * rows[0]["step"] / 1e6, rows[-1]["step"] / 1e6
     newest = max(tests)
     out.mkdir(parents=True, exist_ok=True)
     collector_figure(rows, ref, names, out / "curves.webp", PANELS, "upper left", x_max=planned)
     objects_figure(tests, out / "objects.webp")
-    state = "Interim result" if rows[-1]["step"] / 1e6 < planned else "Result"
     sections = [
         *video_sections(store, out),  # newest first; the page opens with them
-        {"id": "result", "heading": f"{state} at {newest} M of {planned:.0f} M env steps",
+        {"id": "result", "heading": f"Result at {newest} M env steps (stopped at {last:.0f} M of {planned:.0f} M)",
          "table": result_table(rows, ref, names, checkpoint_step(newest, rows[0]["step"]))},
         *diagnosis_sections(store, out, rows, ref, names),
         {"id": "curves", "heading": "v37 against v36b over training", "figure": "curves.webp"},

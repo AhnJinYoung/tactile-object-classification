@@ -29,10 +29,10 @@ AROUND = (("touching", "a fingertip is on the object", 100, "% of episodes"),
           ("speed_m_s", "hand speed", 100, "cm/s"), ("gap_m", "gap between thumb and fingers", 100, "cm"))
 
 
-def collapse_figure(run: list[dict], gone: list[dict], ref: list[dict], names: tuple[str, str], at: float,
-                    path: Path) -> None:
+def collapse_figure(run: list[dict], gone: list[dict], ref: list[dict], names: tuple[str, str],
+                    at: list[float], path: Path) -> None:
     """`SIGNALS` against million env steps: run (orange), its discarded part `gone` (grey), reference (blue); a dashed
-    line at the collapse, `at` million env steps."""
+    line at each collapse, `at` million env steps."""
     with plt.rc_context(BIG):
         fig, axes = plt.subplots(2, 3, figsize=(16, 8.4))
         for ax, (key, title, scale, unit, w) in zip(axes.flat, SIGNALS):
@@ -41,7 +41,8 @@ def collapse_figure(run: list[dict], gone: list[dict], ref: list[dict], names: t
                 x, y = smoothed(rows, key, scale, w)
                 if len(y):
                     ax.plot(x, y, color=color, lw=2.4 if w > 1 else 1.4, label=name)
-            ax.axvline(at, color=MARK, ls="--", lw=1.4)
+            for x in at:
+                ax.axvline(x, color=MARK, ls="--", lw=1.4)
             ax.set_xlim(0, max(gone[-1]["step"], run[-1]["step"]) / 1e6)
             if key == "loss/value":
                 ax.set_yscale("log")
@@ -50,7 +51,7 @@ def collapse_figure(run: list[dict], gone: list[dict], ref: list[dict], names: t
             ax.set_title(title, loc="left")
             ax.set_ylabel(unit)
         axes[0, 1].legend(loc="upper left", frameon=False)
-        axes[0, 0].annotate("collapse", (at, 96), xytext=(-6, 0), textcoords="offset points", ha="right", va="top",
+        axes[0, 0].annotate("collapses", (at[0], 96), xytext=(-6, 0), textcoords="offset points", ha="right", va="top",
                             fontsize=13)
         for ax in axes[1]:
             ax.set_xlabel("million env steps")
