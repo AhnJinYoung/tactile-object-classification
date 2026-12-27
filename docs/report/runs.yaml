@@ -543,7 +543,7 @@
   date: 2026-12-27
   run: "*_v37_blind_human_hand_ycb"
   compare_with: v36b
-  status: running
+  status: stopped
   model: "8 M network; YCB with the new split as v29"
   changes: >-
     A new matcher from random weights in a single stage. The fingers are steered through a hand model learned from human
@@ -552,11 +552,12 @@
     leaving the space over the table, a penalty on idle finger motion.
     Solid fingers as in v36c.
   outcome: >-
-    Running on the RTX PRO 5000 since 27 December 02:11. The policy collapsed at 425 M env steps after one extreme batch;
-    the run continues from its 403 M checkpoint since 27 December 23:09, 600 M planned, end expected around 06:30 on
-    28 December (estimate). At 403 M it lifts the object in 180 of 300 attempts when it starts near it, but in only 20
-    of 300 from search starts: the hand finds objects as fast as v36b's but does not slow down when it touches one, and
-    loses it. Settings changed on the way at 62, 81, 155, 215 and 238 M steps (see the README).
+    Stopped at 468 M of 600 M env steps on 28 December 01:40 by the automatic guard, because the policy began to collapse a
+    second time; v39 took over the RTX PRO 5000. The first collapse was at 425 M, after which the run continued from its
+    403 M checkpoint. Cause of the second: with the fixed learning rate a single training step changed the policy so much
+    that every update had to be taken back. At 403 M it lifts the object in 180 of 300 attempts when it starts near it,
+    but in only 20 of 300 from search starts: the hand finds objects as fast as v36b's but does not slow down when it
+    touches one, and loses it. Settings changed on the way at 62, 81, 155, 215 and 238 M steps (see the README).
     Two short tries before it were stopped at 33 M and 15 M steps: the empty hand rose from the table while searching.
 
 - version: v38
@@ -579,12 +580,13 @@
   stage: matcher
   remark: "slows down at a touch"
   star: true
+  date: 2026-12-28
   run: "*_v39_blind_touch_stop_ycb"
   compare_with: v37
-  status: planned
+  status: running
   model: "8 M network; YCB with the new split as v29"
   changes: >-
     v37 finds objects but sweeps on after touching them. v39 pays for new places on the table only while the hand moves slowly, tells the
     policy which touches are probably the table, and starts part of the search episodes 1 to 15 cm beside an object. The
     human-hand model, the random table height and the network are those of v37; it learns from random weights in one stage.
-  outcome: "Starts on the RTX PRO 5000 as soon as v37 ends (600 M env steps)."
+  outcome: "Running on the RTX PRO 5000 since 28 December 01:41 (600 M env steps planned)."
