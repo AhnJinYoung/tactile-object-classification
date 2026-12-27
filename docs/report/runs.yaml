@@ -555,8 +555,9 @@
     Still running on the RTX PRO 5000 since 27 December 02:11; 600 M env steps planned, end expected around 03:00 on
     28 December (estimate). At 201 M steps it lifts the object in 174 of 300 attempts when it starts near it, but in only
     8 of 300 from search starts: it finds objects more often than at 101 M, but its hand is closed while it searches and
-    pushes them away. Four settings changed on the way: more practice next to objects (62 M), leaving the table counts as
-    a failure (81 M), searching pays more and pressing on the table costs less (155 M), a closed empty hand costs (215 M).
+    pushes them away. Five settings changed on the way: more practice next to objects (62 M), leaving the table counts as
+    a failure (81 M), searching pays more and pressing on the table costs less (155 M), a closed empty hand costs (215 M),
+    and sweeping the table pays only until an object is touched (238 M).
     Two short tries before it were stopped at 33 M and 15 M steps: the empty hand rose from the table while searching.
 
 - version: v38

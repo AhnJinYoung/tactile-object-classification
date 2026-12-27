@@ -63,6 +63,9 @@ _Updated after every change or finished experiment. Last update: 2026-12-27._
     searching paid about 2. New cells per search episode: 7 of 180 before, 25 at 210 M.
   - 215 M: an empty hand pays for being closed (`w_closed`), and the near-object starts fall over 510 M steps, not 360 M.
     v37 searched with a thumb-finger gap of 3.9 cm (v36b: 8.3 cm), and near-object success had stood at 46 % since 100 M.
+  - 238 M: new cells pay only until the first touch of an object (`new_cell_search`), and that touch pays 20 instead of
+    10. At 236 M the hand arrived open (7.8 cm) but swept on at 0.25 m/s after a touch, and only 4 % still touched 2 s
+    later: the cells, raised at 155 M, paid more than the object did.
 - **Status at 201 M** (measured; rollouts are the mean of the last 10 logs, tests have no action noise):
 
   | | v37 | v36b at the same step |
