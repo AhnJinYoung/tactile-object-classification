@@ -43,9 +43,9 @@ CLIP_VIEWS = (0, 40, 1920, 400)  # the four camera views of a milestone video, b
 
 
 def page_video(src: Path, dst: Path) -> None:
-    """Smaller copy of a milestone video (1440 px wide, about 0.4 of the size; the page may hold 256 MiB in all)."""
+    """Smaller copy of a milestone video (1440 px wide, about 0.3 of the size; the page may hold 256 MiB in all)."""
     if not dst.is_file() or dst.stat().st_mtime < src.stat().st_mtime:
-        subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", src, "-vf", "scale=1440:-2", "-c:v", "libx264", "-crf", "30",
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", src, "-vf", "scale=1440:-2", "-c:v", "libx264", "-crf", "33",
                         "-preset", "slow", "-an", "-movflags", "+faststart", dst], check=True)
 
 
