@@ -1,12 +1,13 @@
-"""Story block of v37 (`tacfind.report.story`): the matcher with the learned hand model and random table height,
-compared with v36b; it finds all fetched milestones by itself. Laptop side, CPU
-(matplotlib, ffmpeg). Input: `runs/reports/<version>/metrics.jsonl` (v37, v36b) and, for v37,
-`milestones/v37_<M>M.mp4` and `tests_<M>M/` (near_* / search_*: evaluation json, fail_near / fail_search: failure
-json) of the checkpoint at M million env steps; the diagnosis figures add theirs (`story_diag.py`). Output: story.json,
-figures and page videos in `runs/reports/v37/story/`; captions are the `story/v37/*` comments of docs/report/notes.yaml.
+"""Story block of the matchers that learn to search from random weights (`tacfind.report.story`): v37 against v36b, v39
+against v37; it finds all fetched milestones by itself. Laptop side, CPU (matplotlib, ffmpeg).
+Input: `runs/reports/<version>/metrics.jsonl` of both and, for the version itself, `milestones/<version>_<M>M.mp4` and
+`tests_<M>M/` (near_* / search_*: evaluation json, fail_near / fail_search: failure json) of the checkpoint at M million
+env steps; the diagnosis figures add theirs (`story_diag.py`). Output: story.json, figures and page videos in
+`runs/reports/<version>/story/`; captions are the `story/<version>/*` comments of docs/report/notes.yaml.
 """
 
 import json
+from collections.abc import Callable
 from pathlib import Path
 
 from tacfind.report.story import last_mean, pct
@@ -18,7 +19,7 @@ from tacfind.report.story_ycb import collector_figure
 PANELS = (("rollout/success_search", "success from search starts", 100, "% of episodes"),
           ("rollout/success_pregrasp", "success starting near an object", 100, "% of episodes"),
           ("rollout/first_touch_within_5s_search", "search: touch within 5 s", 100, "% of episodes"),
-          ("rollout/left_end_rate", "ended by leaving the table (only v37)", 100, "% of episodes"),
+          ("rollout/left_end_rate", "ended by leaving the table", 100, "% of episodes"),
           ("rollout/pose_odd_frac", "odd hand pose", 100, "% of steps"))
 COLUMNS = (("rollout/success_pregrasp", "Success, near an object"),
            ("rollout/success_search", "Success, search starts"),
@@ -62,6 +63,16 @@ def scene_table(tests: dict[int, Path]) -> dict:
                      for start, label in STARTS for m, t in tests.items()]}
 
 
+def versus(table: Callable[[dict[int, Path]], dict], tests: dict[int, Path], ref: dict[int, Path],
+           names: tuple[str, str]) -> dict:
+    """`table` of the run's milestones and, where the reference has the same ones, its rows below, named by version."""
+    out, same = table(tests), {m: t for m, t in ref.items() if m in tests}
+    if same:
+        out["rows"] = [[f"{n}, {label}", *cells] for n, t in zip(names, (tests, same))
+                       for label, *cells in table(t)["rows"]]
+    return out
+
+
 def collapse_step(gone: list[dict]) -> float:
     """Million env steps of the largest value loss in `gone`: the update that broke the policy."""
     return max(gone, key=lambda r: r.get("loss/value") or 0.0)["step"] / 1e6
@@ -73,9 +84,11 @@ def stuck_step(rows: list[dict]) -> float:
 
 
 def diagnosis_sections(store: Path, out: Path, rows: list[dict], ref: list[dict], names: tuple[str, str]) -> list[dict]:
-    """Why the search fails, as far as the measurements are fetched (`story_diag.py`)."""
-    sections, data, lost = [], responses(store), store / "collapsed" / "metrics.jsonl"
-    if data:
+    """Why the search fails, as far as the measurements are fetched (`story_diag.py`); the reference's own ones serve
+    unless `store` has them."""
+    sections, lost = [], store / "collapsed" / "metrics.jsonl"
+    data = {k: d for k, d in (responses(store.parent / names[1]) | responses(store)).items() if k[0] in names}
+    if {v for v, _ in data} == set(names):
         touch_figure(data, names, out / "touch.webp")
         sections += [{"id": "touch", "heading": "Diagnosis: what the hand does when it finds an object",
                       "figure": "touch.webp"},
@@ -89,24 +102,28 @@ def diagnosis_sections(store: Path, out: Path, rows: list[dict], ref: list[dict]
     return sections
 
 
-def build_v37(store: Path, ref_store: Path) -> None:
-    """Curves, videos and story.json of v37 from `store` (= runs/reports/v37), compared with v36b in `ref_store`."""
+def build(store: Path, ref_store: Path) -> None:
+    """Curves, videos and story.json of the version in `store` (= runs/reports/<version>), compared with `ref_store`."""
     from tacfind.report.versions import read_run
-    run, ref, names = read_run(store), read_run(ref_store)["rows"], ("v37", "v36b")
-    rows, tests, out = run["rows"], milestone_tests(store), store / "story"
+    run, ref, names = read_run(store), read_run(ref_store)["rows"], (store.name, ref_store.name)
+    rows, out = run["rows"], store / "story"
+    tests, ref_tests = milestone_tests(store), milestone_tests(ref_store)
     planned, last = run["cfg"]["train"]["stages"]["collector"]["iters"] * rows[0]["step"] / 1e6, rows[-1]["step"] / 1e6
-    newest = max(tests)
+    newest, training = max(tests), run["summary"].get("status") == "running"
+    state = f"still training, {planned:.0f} M planned" if training else f"stopped at {last:.0f} M of {planned:.0f} M"
+    panels = [(k, title + f" (only {names[0]})" * (not any(k in r for r in ref)), *rest) for k, title, *rest in PANELS]
     out.mkdir(parents=True, exist_ok=True)
-    collector_figure(rows, ref, names, out / "curves.webp", PANELS, "upper left", x_max=planned)
+    collector_figure(rows, ref, names, out / "curves.webp", panels, "upper left", x_max=planned)
     objects_figure(tests, out / "objects.webp")
     sections = [
         *video_sections(store, out),  # newest first; the page opens with them
-        {"id": "result", "heading": f"Result at {newest} M env steps (stopped at {last:.0f} M of {planned:.0f} M)",
+        {"id": "result", "heading": f"Result at {newest} M env steps ({state})",
          "table": result_table(rows, ref, names, checkpoint_step(newest, rows[0]["step"]))},
         *diagnosis_sections(store, out, rows, ref, names),
-        {"id": "curves", "heading": "v37 against v36b over training", "figure": "curves.webp"},
+        {"id": "curves", "heading": f"{names[0]} against {names[1]} over training", "figure": "curves.webp"},
         {"id": "objects", "heading": "Checkpoints: 30 training objects, 10 attempts each",
-         "table": checkpoint_table(tests), "figure": "objects.webp"},
-        {"id": "scenes", "heading": "Checkpoints: scenes with several objects", "table": scene_table(tests)},
+         "table": versus(checkpoint_table, tests, ref_tests, names), "figure": "objects.webp"},
+        {"id": "scenes", "heading": "Checkpoints: scenes with several objects",
+         "table": versus(scene_table, tests, ref_tests, names)},
         {"id": "next", "heading": "What we expect next (prediction)"}]
     (out / "story.json").write_text(json.dumps({"sections": sections}, indent=1))

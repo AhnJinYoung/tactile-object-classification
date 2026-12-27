@@ -590,4 +590,7 @@
     policy which touches are probably the table, and starts part of the search episodes 1 to 15 cm beside an object. The
     human-hand model, the random table height and the network are those of v37; it learns from random weights in one stage.
     Its learning rate goes down when the training steps get too large, which stopped v37.
-  outcome: "Running on the RTX PRO 5000 since 28 December 01:41 (600 M env steps planned)."
+  outcome: >-
+    Running on the RTX PRO 5000 since 28 December 01:41 (600 M env steps planned). At 101 M steps it lifts the object in 192 of 300
+    attempts when it starts near it (v37: 170) and in 7 of 300 from search starts (v37: 7). It finds objects more often and searches
+    calmly with an open hand, but does not react to a touch yet.

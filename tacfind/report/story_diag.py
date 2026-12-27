@@ -68,13 +68,13 @@ def responses(store: Path) -> dict[tuple[str, int], dict]:
 
 def touch_figure(data: dict[tuple[str, int], dict], names: tuple[str, str], path: Path) -> None:
     """`AROUND` from 1 s before to 4 s after the first touch of a search: the newest checkpoint both versions have
-    (solid) and the oldest one (dashed); run orange, reference blue."""
+    (solid) and the oldest one (dashed, if there are two); run orange, reference blue."""
     both = sorted({m for v, m in data if v == names[0]} & {m for v, m in data if v == names[1]})
     with plt.rc_context(BIG):
         fig, axes = plt.subplots(1, 3, figsize=(16, 4.8))
         for ax, (key, title, scale, unit) in zip(axes, AROUND):
             for v, color in ((names[1], REF), (names[0], RUN)):
-                for m, ls in ((both[0], "--"), (both[-1], "-")):
+                for m, ls in {both[0]: "--", both[-1]: "-"}.items():
                     d = data[v, m]["first_touch"]
                     y = [np.nan if q is None else q * scale for q in d[key]]
                     ax.plot(d["seconds"], y, color=color, ls=ls, lw=2.6 if ls == "-" else 1.8, label=f"{v}, {m} M")
