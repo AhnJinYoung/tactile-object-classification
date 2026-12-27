@@ -58,17 +58,21 @@ _Updated after every change or finished experiment. Last update: 2026-12-27._
     150 M), because near-object success had stood still at about 33 % since 42 M.
   - 81 M: leaving the space over the table is a failure with a fixed cost (`collect.w_left`). From about 70 M the empty
     hand had started to leave again, in up to 83 % of the episodes (at 84 M); at 100 M it is 6 %.
-- **Status at 101 M** (measured; rollouts are the mean of the last 10 logs, tests have no action noise):
+  - 155 M: a pad that presses only on the table pays a tenth of the overforce cost (`overforce_table`), new cells pay 0.5
+    instead of 0.1 and the first touch 10 instead of 5. Per search episode, pressing on the table had cost 3 to 4 and
+    searching paid about 2. New cells per search episode: 7 of 180 before, 25 at 210 M.
+  - 215 M: an empty hand pays for being closed (`w_closed`), and the near-object starts fall over 510 M steps, not 360 M.
+    v37 searched with a thumb-finger gap of 3.9 cm (v36b: 8.3 cm), and near-object success had stood at 46 % since 100 M.
+- **Status at 201 M** (measured; rollouts are the mean of the last 10 logs, tests have no action noise):
 
   | | v37 | v36b at the same step |
   |---|---|---|
-  | Rollouts: success near an object / search starts | 45.8 % / 1.0 % | 55.7 % / 2.5 % |
-  | Rollouts: search, first touch within 5 s | 26.1 % | 26.5 % |
-  | Rollouts: steps with an odd hand pose | 39.8 % | 11.2 % |
-  | 30 objects x 10, near starts / search starts | 170 / 7 of 300 | no test at this step |
+  | Rollouts: success near an object / search starts | 45.9 % / 1.4 % | 64.5 % / 4.4 % |
+  | Rollouts: search, first touch within 5 s | 35.6 % | 28.3 % |
+  | Rollouts: steps with an odd hand pose | 13.0 % | 20.0 % |
+  | 30 objects x 10, near starts / search starts | 174 / 8 of 300 (101 M: 170 / 7) | no test at this step |
 
-  In search the hand goes down to the table, curls into a fist and stays almost in one place: 39 of 64 episodes never
-  touch an object, 22 touch one without gripping it.
+  In search 28 of 64 episodes never touch an object (39 at 101 M) and 33 touch one without gripping it.
 - **Why:** three goals: no more episodes that never touch the target, no idle finger motion with a hand that looks
   human, and more than 95 % success with a tight hold. Checked on v10, v12, v29 and v36b in the same scenes (192
   episodes with one object, no action noise): 22 to 62 episodes never touch the target, although the hand passes within
@@ -141,7 +145,7 @@ page's Reports tab.
 | Version | Name | Date | Reward | Physics | Env steps | Status | Outcome |
 |---|---|---|---|---|---|---|---|
 | v38 | matcher - Unitree G1, Revo 2 Touch hand ★ | 2026-12-27 |  |  | n/a | planned | Waiting in the queue of the A100 cluster since 27 December 03:00 (2 A100s, 600 M env steps). |
-| v37 | matcher - human-like hand, random table height ★ | 2026-12-27 | new_point, new_object, lift, reach, new_cell, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 109.6 M | running | Still running on the RTX PRO 5000 since 27 December 02:11; 600 M env steps planned, end expected around 03:00 on 28 December (estimate). At 101 M steps it lifts the object in 170 of 300 attempts when it starts near it, but in only 7 of 300 from search starts: the hand reaches the table, curls into a fist and hardly moves. Two settings changed on the way: more practice next to objects since 62 M, and leaving the table counts as a failure since 81 M. Two short tries before it were stopped at 33 M and 15 M steps: the empty hand rose from the table while searching. |
+| v37 | matcher - human-like hand, random table height ★ | 2026-12-27 | new_point, new_object, lift, reach, new_cell, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 212.6 M | running | Still running on the RTX PRO 5000 since 27 December 02:11; 600 M env steps planned, end expected around 03:00 on 28 December (estimate). At 201 M steps it lifts the object in 174 of 300 attempts when it starts near it, but in only 8 of 300 from search starts: it finds objects more often than at 101 M, but its hand is closed while it searches and pushes them away. Four settings changed on the way: more practice next to objects (62 M), leaving the table counts as a failure (81 M), searching pays more and pressing on the table costs less (155 M), a closed empty hand costs (215 M). Two short tries before it were stopped at 33 M and 15 M steps: the empty hand rose from the table while searching. |
 | v36c | matcher - free grip, solid fingers, from scratch ★ | 2026-12-26 |  |  | n/a | stopped | Paused by the user at 27.8 M of 1000 M env steps on 26 December (50 minutes) to make room for v37; its checkpoint is kept and can be continued. |
 | v36b | matcher - free grip, from scratch ★ | 2026-12-24 | new_point, new_object, lift, reach, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 1000.3 M | done | Finished 1000 M env steps on 25 December (25.5 h on one RTX PRO 5000). Holds more firmly than v29 (firm grip 50 % of the carrying time against 31 %, same rule), but lifts fewer of the 30 objects: 247 against 268 of 300 attempts from near starts, 168 against 198 of 300 from search starts, mostly because of the pitcher, the wrench and the bleach bottle. More odd hand poses (44 % against 28 %) and more pad force (median 21 N against 18 N). |
 | v36a | matcher - free grip, continued from v29 ★ | 2026-12-26 | new_point, new_object, lift, reach, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 37.2 M | stopped | Paused at 193 M env steps on 26 December: its fingers passed through each other (more than 5 mm deep in 39 % of the steps at 176 M), and the user prefers matchers trained in a single stage. Replaced by v36c; the checkpoint is kept. |
