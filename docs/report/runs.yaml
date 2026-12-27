@@ -567,14 +567,14 @@
   date: 2026-12-27
   run: "*_v38_blind_g1_revo2_ycb"
   compare_with: v37
-  status: planned
+  status: running
   model: "8 M network; YCB with the new split as v29"
   changes: >-
     The matcher of v39 for a second robot, a Unitree G1 on a chair with the BrainCo Revo 2 Touch hand (6 motors, 91 pressure
     points), at a table 0.50 to 0.65 m high. The policy gets only what the real robot can measure. Random in training because it differs on the real robot:
     table height, lean and position of the robot, delays, joint offsets, motor stiffness and strength, friction, sensor gain
     and dead points.
-  outcome: "Waiting in the queue of the A100 cluster since 27 December 03:00 (2 A100s, 600 M env steps)."
+  outcome: "Running on 2 A100s of the cluster since 28 December 03:24 (600 M env steps planned)."
 
 - version: v39
   stage: matcher
