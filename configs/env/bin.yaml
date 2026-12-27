@@ -431,6 +431,7 @@ collect:                       # task collect: per-step weights, sense < lift < 
   novel_points: 128            # surface points per object tracked (a random subset of the cloud)
   w_new_cell: 0.0              # per table cell a fingertip visits for the first time (pad centre below cell_height)
   new_cell_free: false         # true: no pay for new cells while an object is carried
+  new_cell_search: false       # true: no pay for new cells after the first pad-object touch of the episode
   cell_size: 0.05              # m, grid over the object zone + 5 cm
   cell_height: 0.02            # m above the table top
   w_away: 0.0                  # (<= 0) per step x d / 0.25 m, d = distance of the tcp from the space over the zone (+ 5 cm),

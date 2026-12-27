@@ -65,6 +65,21 @@ def test_new_cells_pay_nothing_while_carrying():
     assert torch.allclose(pay(), torch.tensor([0.0, 0.06]))
 
 
+def test_new_cells_pay_only_until_the_first_touch():
+    env, task = clamp_env()
+    env.cfg.collect.w_new_cell, env.cfg.collect.new_cell_search = 0.03, True
+    task.novelty = lambda r: {k: torch.full((2,), 2) for k in ("new_points", "new_objects", "new_cells", "objects",
+                                                              "coverage")}
+    task.novelty.reset = lambda mask: None
+    info = {"height": torch.zeros(2, 3), "timeout": torch.zeros(2, dtype=torch.bool)}
+    pay = lambda r: task(r, info, torch.zeros(2, 28), torch.zeros(2, 28))[2]["r/new_cell"]  # noqa: E731
+    touch = reading({1: (0, [1.0, 0.0, 0.0])})  # world 0: the index on slot 0
+    assert torch.allclose(pay(touch), torch.tensor([0.06, 0.06]))  # the step of the touch still pays
+    assert torch.allclose(pay(reading({})), torch.tensor([0.0, 0.06]))
+    task.reset(torch.tensor([True, False]))
+    assert torch.allclose(pay(reading({})), torch.tensor([0.06, 0.06]))
+
+
 @pytest.mark.parametrize("skill, lo, hi", [(0.0, 0.5, 1.5), (0.5, 0.75, 2.0), (1.0, 1.0, 2.5)])
 def test_shake_range_follows_the_skill(skill, lo, hi):
     n, k = 500, 2

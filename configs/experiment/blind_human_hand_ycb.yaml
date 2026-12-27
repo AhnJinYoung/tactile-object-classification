@@ -3,7 +3,7 @@
 # (10 numbers z, built from DexYCB; control/latent_hand.py) plus small joint corrections, in place of v36's limited
 # freedom around one jaw. Against v36c (blind_free_grip_ycb_solid):
 #   actions     6 arm + 10 hand code + 22 corrections
-#   search      0.5 per new table cell swept below 2 cm while nothing is carried, 10 for the first touch of an object;
+#   search      0.5 per new table cell swept below 2 cm until an object is touched, 20 for the first touch of an object;
 #               an empty hand pays for leaving the space over the table, the episode ends 0.4 m from it; finishing
 #               early pays up to 30; an empty hand also pays for being closed, it cannot grip what it finds
 #   smoothness  action changes and idle finger motion cost, phased in with the search success (skill)
@@ -34,8 +34,12 @@ env:
     # at 150 M steps a search episode paid 0.7 for new cells and 1.3 for touching, and cost 4 for pressing on the table
     # (which v36's pads did not feel): the hand hovered in place
     overforce_table: 0.1
-    w_first_touch: 10.0
+    # at 236 M the hand swept on at 0.25 m/s after a touch (v36b at 400 M slows to 0.13 m/s): new cells paid 0.1 per step,
+    # more than the object. They now pay only before the first touch, which pays more than the cells it ends (0.12 per
+    # step, about 12 discounted)
+    w_first_touch: 20.0
     w_new_cell: 0.5
+    new_cell_search: true
     # at 200 M steps v37 searched with a closed hand (gap 4 cm; v36b 8 cm) and lost what it touched: 9 % of the first
     # touches still touched 2 s later (v36b: 17 % at 200 M, 43 % at 400 M)
     w_closed: -0.1

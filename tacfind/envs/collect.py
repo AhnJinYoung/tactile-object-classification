@@ -28,7 +28,8 @@ above are then unchanged):
     sense_mode    "novel": no per-step sense; instead w_new_point per object surface point felt for the first time in
                   the episode and w_new_object per object touched for the first time (`novelty.py`)
     new_cell      w_new_cell per table cell a fingertip visits for the first time in the episode; `new_cell_free`: not
-                  while an object is carried
+                  while an object is carried; `new_cell_search`: only until a pad first feels an object, else sweeping
+                  on pays more than staying with what was found
     away          w_away (<= 0) x d / 0.25 m, d = distance of the tcp from the search space (`Novelty.away`: over the
                   zone, up to `away_height` above the table), while no pad feels an object and nothing is carried;
                   beyond `away_end` m the episode fails (terminal) and costs w_left (<= 0) once. Far from the table
@@ -209,6 +210,8 @@ class CollectTask:
             terms["r/new_cell"] = c.w_new_cell * nov["new_cells"].float()
             if getattr(c, "new_cell_free", False):
                 terms["r/new_cell"] = terms["r/new_cell"] * ~up.any(1)
+            if getattr(c, "new_cell_search", False):  # `touched`: before this step, so the step of the touch still pays
+                terms["r/new_cell"] = terms["r/new_cell"] * ~self.touched
         terms |= self._ladder(touch, up, clamp, elig) | self._search(r, sense)
         reach, left = {}, torch.zeros_like(sense)
         if getattr(c, "w_away", 0.0):
