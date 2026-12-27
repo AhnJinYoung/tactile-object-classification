@@ -10,6 +10,7 @@ import yaml
 from tacfind.report import story_search
 from tacfind.report.find_tables import compare_section
 from tacfind.report.story import story_data
+from tacfind.report.story_diag import contact_table, responses
 from tacfind.report.story_fail import config_diff, failure_table
 from tacfind.report.story_find import confusion_table, object_table, probe_table
 from tacfind.report.story_free import grip_log
@@ -138,3 +139,16 @@ def test_v37_tables_find_every_milestone(tmp_path: Path) -> None:
     assert [r[0] for r in rows] == [f"{m} M, {s}" for s in ("search start", "start near an object") for m in (101, 201)]
     table = story_search.result_table([{"step": 1e6, "rollout/left_end_rate": 0.06}], [{"step": 1e6}], ("a", "b"), 1e6)
     assert [r[-1] for r in table["rows"]] == ["6.0 %", "not logged"]
+
+
+def test_v37_diagnosis_reads_the_touch_measurements(tmp_path: Path) -> None:
+    kind = {"begins": 20, "speed_before": 0.25, "speed_after": 0.1}
+    (tmp_path / "touch_response").mkdir()
+    for v, m in (("v37", 403), ("v36b", 101)):
+        (tmp_path / "touch_response" / f"{v}_{m}M.json").write_text(json.dumps(
+            {"version": v, "env_steps": m * 1e6, "worlds": 10, "separation": {"hidden": {"auc": 0.784}},
+             "contacts": {"object": kind, "table": {"begins": 0, "speed_before": None, "speed_after": None}}}))
+    rows = contact_table(responses(tmp_path))["rows"]
+    assert rows == [["v36b, 101 M", "2.0", "0.0", "25 to 10 cm/s", "- to - cm/s", "0.78"],
+                    ["v37, 403 M", "2.0", "0.0", "25 to 10 cm/s", "- to - cm/s", "0.78"]]
+    assert story_search.collapse_step([{"step": 1e6, "loss/value": 9.0}, {"step": 2e6}]) == 1.0

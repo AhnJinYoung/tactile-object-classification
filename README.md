@@ -66,16 +66,23 @@ _Updated after every change or finished experiment. Last update: 2026-12-27._
   - 238 M: new cells pay only until the first touch of an object (`new_cell_search`), and that touch pays 20 instead of
     10. At 236 M the hand arrived open (7.8 cm) but swept on at 0.25 m/s after a touch, and only 4 % still touched 2 s
     later: the cells, raised at 155 M, paid more than the object did.
-- **Status at 201 M** (measured; rollouts are the mean of the last 10 logs, tests have no action noise):
+  - 403 M: **the policy collapsed at 425 M** (value loss 77,000 in one update, usually 110). The KL stop ended that update
+    but kept the bad step, and every later update did the same; the run went on to 600 M with success 0. The likely source
+    is an object flung far away, whose position reached the critic unbounded (not proven). Now the step is undone
+    (`train/undo.py`) and that input is bounded. The run continues from its 403 M checkpoint since 27 December 23:09, with
+    `ppo.target_kl` 0.04 instead of 0.02: v37 had made 1.2 passes over each batch, v36b 2.0.
+- **Status at 302 M and 403 M** (measured; rollouts are the mean of the last 10 logs, tests have no action noise):
 
-  | | v37 | v36b at the same step |
+  | | v37, 302 M / 403 M | v36b at the same steps |
   |---|---|---|
-  | Rollouts: success near an object / search starts | 45.9 % / 1.4 % | 64.5 % / 4.4 % |
-  | Rollouts: search, first touch within 5 s | 35.6 % | 28.3 % |
-  | Rollouts: steps with an odd hand pose | 13.0 % | 20.0 % |
-  | 30 objects x 10, near starts / search starts | 174 / 8 of 300 (101 M: 170 / 7) | no test at this step |
+  | Rollouts: success from search starts | 2.9 % / 7.3 % | 10.2 % / 25.8 % |
+  | Rollouts: success near an object | 49.9 % / 54.0 % | 69.5 % / 69.1 % |
+  | Rollouts: search, first touch within 5 s | 47.3 % / 55.3 % | 45.1 % / 61.2 % |
+  | 30 objects x 10, near starts / search starts | 181 / 9 of 300 (302 M) | no test at this step |
+  | Hand speed about 0.5 s after the first touch (403 M) | 25 cm/s | 12 cm/s |
+  | Still touching 2 s after the first touch (403 M) | 15 % | 35 % |
 
-  In search 28 of 64 episodes never touch an object (39 at 101 M) and 33 touch one without gripping it.
+  v37 finds objects as fast as v36b but does not slow down when it feels one (`diagnostics/touch_response.py`).
 - **Why:** three goals: no more episodes that never touch the target, no idle finger motion with a hand that looks
   human, and more than 95 % success with a tight hold. Checked on v10, v12, v29 and v36b in the same scenes (192
   episodes with one object, no action noise): 22 to 62 episodes never touch the target, although the hand passes within
@@ -148,7 +155,7 @@ page's Reports tab.
 | Version | Name | Date | Reward | Physics | Env steps | Status | Outcome |
 |---|---|---|---|---|---|---|---|
 | v38 | matcher - Unitree G1, Revo 2 Touch hand ★ | 2026-12-27 |  |  | n/a | planned | Waiting in the queue of the A100 cluster since 27 December 03:00 (2 A100s, 600 M env steps). |
-| v37 | matcher - human-like hand, random table height ★ | 2026-12-27 | new_point, new_object, lift, reach, new_cell, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 212.6 M | running | Still running on the RTX PRO 5000 since 27 December 02:11; 600 M env steps planned, end expected around 03:00 on 28 December (estimate). At 201 M steps it lifts the object in 174 of 300 attempts when it starts near it, but in only 8 of 300 from search starts: it finds objects more often than at 101 M, but its hand is closed while it searches and pushes them away. Four settings changed on the way: more practice next to objects (62 M), leaving the table counts as a failure (81 M), searching pays more and pressing on the table costs less (155 M), a closed empty hand costs (215 M). Two short tries before it were stopped at 33 M and 15 M steps: the empty hand rose from the table while searching. |
+| v37 | matcher - human-like hand, random table height ★ | 2026-12-27 | new_point, new_object, lift, reach, new_cell, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 403.4 M | running | Running on the RTX PRO 5000 since 27 December 02:11. The policy collapsed at 425 M env steps after one extreme batch; the run continues from its 403 M checkpoint since 27 December 23:09, 600 M planned, end expected around 04:00 on 28 December (estimate). At 302 M it lifts the object in 181 of 300 attempts when it starts near it, but in only 9 of 300 from search starts: the hand finds objects as fast as v36b's but does not slow down when it touches one, and loses it. Settings changed on the way at 62, 81, 155, 215 and 238 M steps (see the README). Two short tries before it were stopped at 33 M and 15 M steps: the empty hand rose from the table while searching. |
 | v36c | matcher - free grip, solid fingers, from scratch ★ | 2026-12-26 |  |  | n/a | stopped | Paused by the user at 27.8 M of 1000 M env steps on 26 December (50 minutes) to make room for v37; its checkpoint is kept and can be continued. |
 | v36b | matcher - free grip, from scratch ★ | 2026-12-24 | new_point, new_object, lift, reach, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 1000.3 M | done | Finished 1000 M env steps on 25 December (25.5 h on one RTX PRO 5000). Holds more firmly than v29 (firm grip 50 % of the carrying time against 31 %, same rule), but lifts fewer of the 30 objects: 247 against 268 of 300 attempts from near starts, 168 against 198 of 300 from search starts, mostly because of the pitcher, the wrench and the bleach bottle. More odd hand poses (44 % against 28 %) and more pad force (median 21 N against 18 N). |
 | v36a | matcher - free grip, continued from v29 ★ | 2026-12-26 | new_point, new_object, lift, reach, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 37.2 M | stopped | Paused at 193 M env steps on 26 December: its fingers passed through each other (more than 5 mm deep in 39 % of the steps at 176 M), and the user prefers matchers trained in a single stage. Replaced by v36c; the checkpoint is kept. |

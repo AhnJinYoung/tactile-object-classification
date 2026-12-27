@@ -2,14 +2,15 @@
 compared with v36b. Interim: rerun it after every milestone, it finds all fetched ones by itself. Laptop side, CPU
 (matplotlib, ffmpeg). Input: `runs/reports/<version>/metrics.jsonl` (v37, v36b) and, for v37,
 `milestones/v37_<M>M.mp4` and `tests_<M>M/` (near_* / search_*: evaluation json, fail_near / fail_search: failure
-json) of the checkpoint at M million env steps. Output: story.json, curves and page videos in
-`runs/reports/v37/story/`; captions are the `story/v37/*` comments of docs/report/notes.yaml.
+json) of the checkpoint at M million env steps; the diagnosis figures add theirs (`story_diag.py`). Output: story.json,
+figures and page videos in `runs/reports/v37/story/`; captions are the `story/v37/*` comments of docs/report/notes.yaml.
 """
 
 import json
 from pathlib import Path
 
 from tacfind.report.story import last_mean, pct
+from tacfind.report.story_diag import collapse_figure, contact_table, objects_figure, responses, touch_figure
 from tacfind.report.story_free import object_counts, video_sections
 from tacfind.report.story_grip import SCENE_HEAD, scene_row
 from tacfind.report.story_ycb import collector_figure
@@ -55,6 +56,27 @@ def scene_table(tests: dict[int, Path]) -> dict:
                      for start, label in STARTS for m, t in tests.items()]}
 
 
+def collapse_step(gone: list[dict]) -> float:
+    """Million env steps of the largest value loss in `gone`: the update that broke the policy."""
+    return max(gone, key=lambda r: r.get("loss/value") or 0.0)["step"] / 1e6
+
+
+def diagnosis_sections(store: Path, out: Path, rows: list[dict], ref: list[dict], names: tuple[str, str]) -> list[dict]:
+    """Why the search fails, as far as the measurements are fetched (`story_diag.py`)."""
+    sections, data, lost = [], responses(store), store / "collapsed" / "metrics.jsonl"
+    if data:
+        touch_figure(data, names, out / "touch.webp")
+        sections += [{"id": "touch", "heading": "Diagnosis: what the hand does when it finds an object",
+                      "figure": "touch.webp"},
+                     {"id": "tell", "heading": "Diagnosis: object or table?", "table": contact_table(data)}]
+    if lost.is_file():
+        gone = [json.loads(line) for line in lost.read_text().splitlines()]
+        collapse_figure(rows, gone, ref, names, collapse_step(gone), out / "collapse.webp")
+        sections.append({"id": "collapse", "figure": "collapse.webp",
+                         "heading": f"Diagnosis: the collapse at {collapse_step(gone):.0f} M env steps"})
+    return sections
+
+
 def build_v37(store: Path, ref_store: Path) -> None:
     """Curves, videos and story.json of v37 from `store` (= runs/reports/v37), compared with v36b in `ref_store`."""
     from tacfind.report.versions import read_run
@@ -64,14 +86,16 @@ def build_v37(store: Path, ref_store: Path) -> None:
     newest = max(tests)
     out.mkdir(parents=True, exist_ok=True)
     collector_figure(rows, ref, names, out / "curves.webp", PANELS, "upper left", x_max=planned)
+    objects_figure(tests, out / "objects.webp")
     state = "Interim result" if rows[-1]["step"] / 1e6 < planned else "Result"
     sections = [
         *video_sections(store, out),  # newest first; the page opens with them
         {"id": "result", "heading": f"{state} at {newest} M of {planned:.0f} M env steps",
          "table": result_table(rows, ref, names, newest * 1e6)},
+        *diagnosis_sections(store, out, rows, ref, names),
         {"id": "curves", "heading": "v37 against v36b over training", "figure": "curves.webp"},
         {"id": "objects", "heading": "Checkpoints: 30 training objects, 10 attempts each",
-         "table": checkpoint_table(tests)},
+         "table": checkpoint_table(tests), "figure": "objects.webp"},
         {"id": "scenes", "heading": "Checkpoints: scenes with several objects", "table": scene_table(tests)},
         {"id": "next", "heading": "What we expect next (prediction)"}]
     (out / "story.json").write_text(json.dumps({"sections": sections}, indent=1))
