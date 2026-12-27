@@ -164,7 +164,8 @@ class TableHeight:
 
     def start_q(self, pick: torch.Tensor) -> torch.Tensor:
         """Search start: arm angles (N, n_arm) for bank states `pick` (N,). The tcp is uniform over the zone, its height
-        uniform from `start.clearance` above the tallest object up to `top`, so it does not give the height away."""
+        uniform from `start.clearance` above the tallest object up to `top`, so it does not give the height away.
+        `start.beside`: a share of them low beside an object instead (beside.py)."""
         env, n, dev = self.env, self.env.n, self.env.device
         rand = lambda *s: torch.rand(n, *s, generator=self.gen, device=dev)  # noqa: E731
         tilted = rand() < env.tilt_prob
@@ -181,7 +182,10 @@ class TableHeight:
         ok = clear > (self.table_top() + MARGIN)[:, None]
         first = torch.where(ok.any(1), ok.float().argmax(1), p.shape[1] - 1)
         rows = torch.arange(n, device=dev)
-        return lattice_q(env.start_axes, env.start_q, p[rows, first], which[rows, first])
+        p, which = p[rows, first], which[rows, first]
+        if env.beside:
+            p, which = env.beside(pick, tilted, p, which)
+        return lattice_q(env.start_axes, env.start_q, p, which)
 
     def _best_spots(self) -> torch.Tensor:
         """(nz-1, 2) xy of the cell inside the zone where the straight-down arm clears the highest table, per layer."""

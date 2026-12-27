@@ -21,6 +21,7 @@ from tacfind.control.coupling import couple, deviation, project
 from tacfind.control.grab import GrabHand, digit_forces
 from tacfind.control.latent_hand import LatentHand
 from tacfind.envs.arm_starts import ArmStarts
+from tacfind.envs.beside import Beside
 from tacfind.envs.collect import CollectTask
 from tacfind.envs.focus import Focus, weighted_pick
 from tacfind.envs.ik import height_range, lattice_q, solve_lattice
@@ -37,6 +38,7 @@ from tacfind.envs.scene import HAND, build_scene, park_position
 from tacfind.envs.sim import BAD_OVERFLOW, make_sim
 from tacfind.envs.softness import Softness
 from tacfind.envs.table_height import LowPoint, TableHeight
+from tacfind.envs.table_touch import TableTouch
 from tacfind.envs.tactile import N_TIPS, Tactile
 from tacfind.robots.description import robot_of
 from tacfind.spec import EnvSpec
@@ -48,13 +50,13 @@ def group_sizes(a: int, h: int) -> dict[str, int]:
     """Width of every observation group for a arm joints and h hand motors."""
     return {"arm_q": a, "arm_qd": a, "hand_q": h, "hand_qd": h, "q_target": a + h, "tcp_pose": 9, "tcp_wrench": 6,
             "tip_wrench": 30, "tip_force": 5, "tip_contact": 5, "tip_point": 15, "tip_normal": 15, "prev_action": a + h,
-            "hand_tau": h, "hand_err": h, "low_point": 1}
+            "hand_tau": h, "hand_err": h, "low_point": 1, "tip_table": 10}
 
 
 N_ARM, N_HAND = 6, 22  # UR10e + Sharpa Wave; the env itself reads `env.n_arm`, `env.n_hand`
 GROUP_SIZES = group_sizes(N_ARM, N_HAND)
 # options: hand_tau joint torque / vendor effort (proprio.py), hand_err target - angle, low_point height of the lowest
-# pad above its lowest so far (table_height.py)
+# pad above its lowest so far (table_height.py), tip_table pad contacts that are probably the table (table_touch.py)
 GRID = (3, 4)  # cells of the object zone (x, y): one object per cell, so up to 12 objects never overlap
 PRIV_PER_SLOT = 10  # object position relative to the tcp (3), 6-D rotation (6), is-target flag (1)
 # priv is padded to cfg.n_slots slots: empty slots are all zeros (their is-target flag included)
@@ -180,6 +182,7 @@ class BinEnv:
         self.ep_limit = torch.full((n_envs,), self.max_steps, dtype=torch.long, device=dev)  # per-world timeout
         self.from_pregrasp = torch.zeros(n_envs, dtype=torch.bool, device=dev)  # this episode started from it
         self.from_loose = torch.zeros_like(self.from_pregrasp)  # ... in a loose grasp (pregrasp.loose)
+        self.from_beside = torch.zeros_like(self.from_pregrasp)  # a search start beside an object (beside.py)
         self.packer = ShelfPacker(self) if getattr(cfg.objects, "packing", "random") == "shelf" else None
         self.soft_hand = hand_cfg is not None and hand_cfg.coupling == "soft"  # fingers near one jaw (coupling.py)
         self.free_share = 1.0  # share of `hand.free` that is open; the trainer anneals it
@@ -187,6 +190,8 @@ class BinEnv:
         self.real = None  # `randomize.real`: off while the banks are built (settling objects, scripted grasps)
         self._build_bank(cfg.bank_size)
         self.real = Realism(self) if real_cfg(cfg) else None
+        bs = getattr(cfg.start, "beside", None)
+        self.beside = Beside(self) if bs is not None and bs.enabled else None  # needs the bank's scenes
         if self.focus:
             self.focus.attach()
         self.last, self._mjm_textured = {}, None
@@ -263,7 +268,7 @@ class BinEnv:
         self.comply_lead = t(limit * lever / m.actuator_gainprm[:self.n_arm, 0]).clamp(
             min=getattr(cfg, "min_arm_lead", 0.0))
         self.arm_limited = t(np.zeros(self.n), torch.bool)  # (N,) the compliance acted this step
-        self.low_point = LowPoint(self)
+        self.low_point, self.table_touch = LowPoint(self), TableTouch(self)
         self.pad_body = t(m.geom_bodyid[self.tactile.pad_geom.cpu().numpy()], torch.long)  # (5,) links of the pads
         self.arm_starts = ArmStarts(self) if cfg.start.random and self.n_arm > 6 else None  # a 7-joint arm
         if self.arm_starts:
@@ -380,20 +385,23 @@ class BinEnv:
         reward, done = torch.where(bad, 0.0, reward), done | bad
         info |= {"bad": bad, "trunc": info["trunc"] & ~bad}
         self.prev_action = action
-        if self.pregrasp is not None:  # success of pregrasp-start vs search-start episodes (logger: success_*)
-            pg, ok = self.from_pregrasp, info["success"] & ~bad
-            info |= {"c/ep_pregrasp": (done & pg).float(), "c/succ_pregrasp": (ok & pg).float(),
-                     "c/ep_search": (done & ~pg).float(), "c/succ_search": (ok & ~pg).float(),
-                     "m/p_pregrasp": torch.full_like(reward, self.pregrasp.p)}
+        ok, search = info["success"] & ~bad, self.from_search
+        count = lambda kind, on: {f"c/ep_{kind}": (done & on).float(),  # noqa: E731
+                                  f"c/succ_{kind}": (ok & on).float()}
+        if self.pregrasp is not None or self.beside:  # success of the episodes by their start (logger: success_*)
+            info |= count("search", search)
+        if self.pregrasp is not None:
+            info |= count("pregrasp", self.from_pregrasp) | {"m/p_pregrasp": torch.full_like(reward, self.pregrasp.p)}
             if self.pregrasp.loose:
-                info |= {"c/ep_loose": (done & self.from_loose).float(), "c/succ_loose": (ok & self.from_loose).float()}
+                info |= count("loose", self.from_loose)
+        if self.beside:
+            info |= count("beside", self.from_beside) | {"m/p_beside": torch.full_like(reward, self.beside.p)}
         if self.tables:
-            search = ~self.from_pregrasp
-            info |= self.tables.counts(done & search, info["success"] & ~bad & search)
+            info |= self.tables.counts(done & search, ok & search)
             if self.real:
-                info |= self.real.counts(done & search, info["success"] & ~bad & search)
+                info |= self.real.counts(done & search, ok & search)
         if self.pressure:
-            info |= self.pressure.counts(done & ~self.from_pregrasp, info["success"] & ~bad & ~self.from_pregrasp)
+            info |= self.pressure.counts(done & search, ok & search)
         self._reset(done)  # masked: no host sync; the extra forward also refreshes the reset worlds' readings
         fresh = self.tactile.read(self.sim, self.obj_slot, self.k, self.randomizer.threshold, self._noise(), self.gen)
         # finished worlds take the new episode's reading; the others keep the one their labels came from
@@ -485,6 +493,11 @@ class BinEnv:
     def active_target(self) -> torch.Tensor:
         """(N,) long object body index j of each world's target."""
         return self.active.gather(1, self.target[:, None])[:, 0]
+
+    @property
+    def from_search(self) -> torch.Tensor:
+        """(N,) bool: this episode began with the usual search start, not around (pregrasp) or beside an object."""
+        return ~self.from_pregrasp & ~self.from_beside
 
     @property
     def target_present(self) -> torch.Tensor:
@@ -826,6 +839,8 @@ class BinEnv:
             if "lead" in st:  # a loose grasp keeps part of its squeeze
                 lead = st["lead"] * use[:, None]
                 self.from_loose = torch.where(mask, use & (st["loose"] > 0), self.from_loose)
+        if self.beside:
+            self.from_beside = torch.where(mask, self.beside.use & ~self.from_pregrasp, self.from_beside)
         if self.tables:
             self.tables.apply(mask)
         if self.real:
@@ -963,6 +978,7 @@ class BinEnv:
             "hand_err": lambda: (self.q_target[:, n_a:] - q[:, n_a:]) / self.q_scale[n_a:],
             "low_point": lambda: self.low_point(first, own["pads"]),
             "arm_tau": lambda: own["tau"][:, :n_a] / self.arm_limit,
+            "tip_table": lambda: self.table_touch(r, first),
         }
         if self.pressure:  # what a hand with pressure points reports replaces the true contacts
             groups |= self.pressure.read(own)

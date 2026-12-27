@@ -29,7 +29,10 @@ above are then unchanged):
                   the episode and w_new_object per object touched for the first time (`novelty.py`)
     new_cell      w_new_cell per table cell a fingertip visits for the first time in the episode; `new_cell_free`: not
                   while an object is carried; `new_cell_search`: only until a pad first feels an object, else sweeping
-                  on pays more than staying with what was found
+                  on pays more than staying with what was found; `cell_speed` [lo, hi] m/s: x (hi - v) / (hi - lo)
+                  within [0, 1], v = horizontal speed of the tcp over the step (0 in an episode's first step): with
+                  lo = hi / 2 pay per cell x cells per second is largest at lo, so the hand sweeps slowly enough to
+                  stop at what it feels; logs "m/sweep_speed" (mean v of the worlds that feel and carry no object)
     away          w_away (<= 0) x d / 0.25 m, d = distance of the tcp from the search space (`Novelty.away`: over the
                   zone, up to `away_height` above the table), while no pad feels an object and nothing is carried;
                   beyond `away_end` m the episode fails (terminal) and costs w_left (<= 0) once. Far from the table
@@ -115,6 +118,9 @@ class CollectTask:
         self.prev_grip = torch.zeros(env.n, device=env.device)  # grab primitive: grip of the previous step
         self.novel = getattr(c, "sense_mode", "per_step") == "novel"
         self.novelty = Novelty(env)
+        self.cell_speed = getattr(c, "cell_speed", None)  # [lo, hi] m/s: new cells pay less when swept faster
+        self.tcp_xy = torch.zeros(env.n, 2, device=env.device)  # tcp after the previous step, m ...
+        self.fresh = torch.ones(env.n, dtype=torch.bool, device=env.device)  # ... which an episode's first step has not
         pr = getattr(c, "press", None)
         self.press = Press(env, pr) if pr is not None and pr.w else None  # softness: slow bounded press (press.py)
         tg = getattr(c, "target", None)
@@ -140,6 +146,7 @@ class CollectTask:
         for k, v in self.paid.items():
             self.paid[k] = torch.where(mask, 0, v)
         self.novelty.reset(mask)
+        self.fresh |= mask
         if self.grip:
             self.grip.reset(mask)
         if self.stable:
@@ -193,6 +200,7 @@ class CollectTask:
         success, wrong = self.gate.outcome(done_k) if self.gate else (done_k.any(1), torch.zeros_like(done_k[:, 0]))
         sense = touch.any(2).any(1)  # an object, not the table (pads may feel it: `tactile_table`)
         nov = self.novelty(r)
+        speed, moved = self._tcp_speed() if self.cell_speed else (None, None)
         per_step = 0.0 if self.novel else c.w_sense  # novel mode: pay new points / objects instead (below)
         terms = {"r/sense": per_step * self._budget("sense", sense, self.sense_cap).float(),
                  "r/grab": c.w_grab * (held & elig).any(1).float(),
@@ -212,12 +220,18 @@ class CollectTask:
                 terms["r/new_cell"] = terms["r/new_cell"] * ~up.any(1)
             if getattr(c, "new_cell_search", False):  # `touched`: before this step, so the step of the touch still pays
                 terms["r/new_cell"] = terms["r/new_cell"] * ~self.touched
+            if self.cell_speed:
+                lo, hi = self.cell_speed
+                terms["r/new_cell"] = terms["r/new_cell"] * ((hi - speed) / (hi - lo)).clamp(0, 1)
         terms |= self._ladder(touch, up, clamp, elig) | self._search(r, sense)
         reach, left = {}, torch.zeros_like(sense)
+        if self.cell_speed:
+            free = moved & ~sense & ~up.any(1)
+            reach["m/sweep_speed"] = ((speed * free).sum() / free.sum().clamp(min=1)).expand(env.n)
         if getattr(c, "w_away", 0.0):
             d, empty = self.novelty.away(c.away_height), ~sense & ~up.any(1)
             terms["r/away"] = c.w_away * d / 0.25 * empty
-            reach, left = {"m/away_dist": d}, empty & (d > (c.away_end or torch.inf))
+            reach["m/away_dist"], left = d, empty & (d > (c.away_end or torch.inf))
             terms["r/left"] = c.w_left * left.float()
         if getattr(c, "w_closed", 0.0):
             gap = self._pad_gap()
@@ -311,6 +325,14 @@ class CollectTask:
             out["r/thumb_pose"] = th.w_oppose * (self._pad_gap() - th.gap0).clamp(min=0)
         return out
 
+    def _tcp_speed(self) -> tuple[torch.Tensor, torch.Tensor]:
+        """Horizontal speed of the tcp over the step just taken (N,), m/s, and where it is known (N,) bool: not in an
+        episode's first step (the arm jumped to its start; speed 0). Call once per step."""
+        xy = self.env.sim.site_xpos[:, self.env.tcp_site, :2].clone()
+        known, v = ~self.fresh, ((xy - self.tcp_xy).norm(dim=1) / self.dt).nan_to_num(0.0, 0.0)  # broken physics: 0
+        self.tcp_xy, self.fresh = xy, torch.zeros_like(self.fresh)
+        return v * known, known
+
     def _pad_gap(self) -> torch.Tensor:
         """(N,) distance from the thumb pad centre to the centroid of the index and middle pad centres, m."""
         pads = self.env.sim.geom_xpos[:, self.env.tactile.pad_geom]  # (N, 5, 3)
@@ -350,7 +372,7 @@ class CollectTask:
         self.touched |= sense
         t = env.t.float() * self.dt
         broken = (hold_prev > 0) & (self.hold == 0) & ~done_k  # the hold condition broke before hold_time: a drop
-        search = ~env.from_pregrasp if hasattr(env, "from_pregrasp") else torch.ones_like(first)
+        search = env.from_search if hasattr(env, "from_search") else torch.ones_like(first)
         out = {"c/first_touch_search": (first & search).float(), "c/first_touch_s_search": t * (first & search),
                "c/first_touch_5s_search": (first & search & (t <= 5.0)).float()}
         if getattr(env, "grab", None) is not None:  # grab attempts: the grip crossing 0.3 upward

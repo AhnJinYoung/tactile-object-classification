@@ -173,9 +173,11 @@ def rates(s: dict) -> dict:
         out["rollout/grab_tight_frac"] = s["c/lift_clamped"] / s["c/lift_steps"]
     if "c/lift_clamped_strict" in s:  # the strict pad clamp's share of lifted steps, whatever level pays
         out["rollout/clamp_strict_frac"] = s["c/lift_clamped_strict"] / s["c/lift_steps"]
-    if "c/ep_pregrasp" in s:  # reverse curriculum: success by start kind (env pregrasp bank)
-        out |= {"rollout/success_pregrasp": s["c/succ_pregrasp"] / s["c/ep_pregrasp"],
-                "rollout/success_search": s["c/succ_search"] / s["c/ep_search"]}
+    for kind in ("pregrasp", "beside"):  # success by start kind (envs/pregrasp.py, envs/beside.py)
+        if f"c/ep_{kind}" in s:
+            out[f"rollout/success_{kind}"] = s[f"c/succ_{kind}"] / s[f"c/ep_{kind}"]
+    if "c/ep_search" in s:  # the usual search starts, without the two above
+        out["rollout/success_search"] = s["c/succ_search"] / s["c/ep_search"]
         if "c/first_touch_search" in s:  # normal-start (search) episodes only
             out |= {"rollout/time_to_first_touch_search": s["c/first_touch_s_search"] / s["c/first_touch_search"],
                     "rollout/first_touch_within_5s_search": s["c/first_touch_5s_search"] / s["c/ep_search"]}
