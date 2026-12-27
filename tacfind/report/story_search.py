@@ -41,6 +41,12 @@ def result_table(run: list[dict], ref: list[dict], names: tuple[str, str], step:
                      for n, rows in zip(names, (run, ref))]}
 
 
+def checkpoint_step(m: int, per_iter: int, every: int = 96) -> int:
+    """Env steps of the numbered checkpoint nearest to `m` million (one is saved every `every` iterations of `per_iter`
+    env steps). Logs after it can belong to a restart, whose first iterations are not representative."""
+    return round(m * 1e6 / per_iter / every) * every * per_iter
+
+
 def checkpoint_table(tests: dict[int, Path]) -> dict:
     """Successes over all training objects per milestone, one object on the table, from both kinds of start."""
     total = lambda t, s: "{} of {}".format(*map(sum, zip(*object_counts(t, s).values())))  # noqa: E731
@@ -91,7 +97,7 @@ def build_v37(store: Path, ref_store: Path) -> None:
     sections = [
         *video_sections(store, out),  # newest first; the page opens with them
         {"id": "result", "heading": f"{state} at {newest} M of {planned:.0f} M env steps",
-         "table": result_table(rows, ref, names, newest * 1e6)},
+         "table": result_table(rows, ref, names, checkpoint_step(newest, rows[0]["step"]))},
         *diagnosis_sections(store, out, rows, ref, names),
         {"id": "curves", "heading": "v37 against v36b over training", "figure": "curves.webp"},
         {"id": "objects", "heading": "Checkpoints: 30 training objects, 10 attempts each",

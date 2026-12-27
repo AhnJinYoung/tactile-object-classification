@@ -75,10 +75,10 @@ _Updated after every change or finished experiment. Last update: 2026-12-27._
 
   | | v37, 302 M / 403 M | v36b at the same steps |
   |---|---|---|
-  | Rollouts: success from search starts | 2.9 % / 7.3 % | 10.2 % / 25.8 % |
-  | Rollouts: success near an object | 49.9 % / 54.0 % | 69.5 % / 69.1 % |
-  | Rollouts: search, first touch within 5 s | 47.3 % / 55.3 % | 45.1 % / 61.2 % |
-  | 30 objects x 10, near starts / search starts | 181 / 9 of 300 (302 M) | no test at this step |
+  | Rollouts: success from search starts | 2.9 % / 7.0 % | 10.2 % / 25.9 % |
+  | Rollouts: success near an object | 49.9 % / 54.2 % | 69.5 % / 68.5 % |
+  | Rollouts: search, first touch within 5 s | 47.3 % / 55.4 % | 45.1 % / 61.0 % |
+  | 30 objects x 10, near starts / search starts | 181 / 9 and 180 / 20 of 300 | no test at these steps |
   | Hand speed about 0.5 s after the first touch (403 M) | 25 cm/s | 12 cm/s |
   | Still touching 2 s after the first touch (403 M) | 15 % | 35 % |
 
@@ -155,7 +155,7 @@ page's Reports tab.
 | Version | Name | Date | Reward | Physics | Env steps | Status | Outcome |
 |---|---|---|---|---|---|---|---|
 | v38 | matcher - Unitree G1, Revo 2 Touch hand ★ | 2026-12-27 |  |  | n/a | planned | Waiting in the queue of the A100 cluster since 27 December 03:00 (2 A100s, 600 M env steps). |
-| v37 | matcher - human-like hand, random table height ★ | 2026-12-27 | new_point, new_object, lift, reach, new_cell, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 403.4 M | running | Running on the RTX PRO 5000 since 27 December 02:11. The policy collapsed at 425 M env steps after one extreme batch; the run continues from its 403 M checkpoint since 27 December 23:09, 600 M planned, end expected around 04:00 on 28 December (estimate). At 302 M it lifts the object in 181 of 300 attempts when it starts near it, but in only 9 of 300 from search starts: the hand finds objects as fast as v36b's but does not slow down when it touches one, and loses it. Settings changed on the way at 62, 81, 155, 215 and 238 M steps (see the README). Two short tries before it were stopped at 33 M and 15 M steps: the empty hand rose from the table while searching. |
+| v37 | matcher - human-like hand, random table height ★ | 2026-12-27 | new_point, new_object, lift, reach, new_cell, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 413.9 M | running | Running on the RTX PRO 5000 since 27 December 02:11. The policy collapsed at 425 M env steps after one extreme batch; the run continues from its 403 M checkpoint since 27 December 23:09, 600 M planned, end expected around 06:30 on 28 December (estimate). At 403 M it lifts the object in 180 of 300 attempts when it starts near it, but in only 20 of 300 from search starts: the hand finds objects as fast as v36b's but does not slow down when it touches one, and loses it. Settings changed on the way at 62, 81, 155, 215 and 238 M steps (see the README). Two short tries before it were stopped at 33 M and 15 M steps: the empty hand rose from the table while searching. |
 | v36c | matcher - free grip, solid fingers, from scratch ★ | 2026-12-26 |  |  | n/a | stopped | Paused by the user at 27.8 M of 1000 M env steps on 26 December (50 minutes) to make room for v37; its checkpoint is kept and can be continued. |
 | v36b | matcher - free grip, from scratch ★ | 2026-12-24 | new_point, new_object, lift, reach, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 1000.3 M | done | Finished 1000 M env steps on 25 December (25.5 h on one RTX PRO 5000). Holds more firmly than v29 (firm grip 50 % of the carrying time against 31 %, same rule), but lifts fewer of the 30 objects: 247 against 268 of 300 attempts from near starts, 168 against 198 of 300 from search starts, mostly because of the pitcher, the wrench and the bleach bottle. More odd hand poses (44 % against 28 %) and more pad force (median 21 N against 18 N). |
 | v36a | matcher - free grip, continued from v29 ★ | 2026-12-26 | new_point, new_object, lift, reach, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 37.2 M | stopped | Paused at 193 M env steps on 26 December: its fingers passed through each other (more than 5 mm deep in 39 % of the steps at 176 M), and the user prefers matchers trained in a single stage. Replaced by v36c; the checkpoint is kept. |

@@ -151,4 +151,5 @@ def test_v37_diagnosis_reads_the_touch_measurements(tmp_path: Path) -> None:
     rows = contact_table(responses(tmp_path))["rows"]
     assert rows == [["v36b, 101 M", "2.0", "0.0", "25 to 10 cm/s", "- to - cm/s", "0.78"],
                     ["v37, 403 M", "2.0", "0.0", "25 to 10 cm/s", "- to - cm/s", "0.78"]]
+    assert story_search.checkpoint_step(403, 262144) == 1536 * 262144
     assert story_search.collapse_step([{"step": 1e6, "loss/value": 9.0}, {"step": 2e6}]) == 1.0

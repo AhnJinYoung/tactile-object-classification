@@ -553,9 +553,9 @@
     Solid fingers as in v36c.
   outcome: >-
     Running on the RTX PRO 5000 since 27 December 02:11. The policy collapsed at 425 M env steps after one extreme batch;
-    the run continues from its 403 M checkpoint since 27 December 23:09, 600 M planned, end expected around 04:00 on
-    28 December (estimate). At 302 M it lifts the object in 181 of 300 attempts when it starts near it, but in only 9 of
-    300 from search starts: the hand finds objects as fast as v36b's but does not slow down when it touches one, and
+    the run continues from its 403 M checkpoint since 27 December 23:09, 600 M planned, end expected around 06:30 on
+    28 December (estimate). At 403 M it lifts the object in 180 of 300 attempts when it starts near it, but in only 20
+    of 300 from search starts: the hand finds objects as fast as v36b's but does not slow down when it touches one, and
     loses it. Settings changed on the way at 62, 81, 155, 215 and 238 M steps (see the README).
     Two short tries before it were stopped at 33 M and 15 M steps: the empty hand rose from the table while searching.
 
