@@ -23,6 +23,7 @@ from tacfind.envs.tempo import Skill
 from tacfind.networks.model import Percept, TacFind
 from tacfind.networks.scene_set import scene_top1
 from tacfind.train import dist
+from tacfind.train.adapt_lr import adapt_lr
 from tacfind.train.checkpoint import load_resume, run_dir, save_state
 from tacfind.train.find import FindCaption, add_conf_sums, add_rel_sums, candidates
 from tacfind.train.logger import RunLogger, gpu_mem_gb, rates, to_floats
@@ -185,7 +186,9 @@ class Trainer:
         params = model.set_trainable(stage.train)
         opt = torch.optim.Adam(params, lr=stage.lr)
         if optim_state is not None:
-            opt.load_state_dict(optim_state)
+            opt.load_state_dict(optim_state)  # with its learning rate, which `ppo.lr_adapt` may have lowered
+            if cfg.ppo.get("lr_adapt"):  # the stage's lr stays the upper limit, also when the resume lowers it
+                opt.param_groups[0]["lr"] = min(opt.param_groups[0]["lr"], stage.lr)
         try:
             self._iterations(stage, start, opt, params)
         except KeyboardInterrupt:
@@ -505,7 +508,8 @@ class Trainer:
     def update(self, stage: Stage, opt: torch.optim.Optimizer, params: list) -> dict:
         """Epochs of minibatch steps on the rollout; PPO stops early when the epoch's mean KL exceeds target_kl, and
         at once when one minibatch's KL exceeds `ppo.max_kl`: the step that led there is undone (`undo.py`; v35 and
-        v37 collapsed by such steps)."""
+        v37 collapsed by such steps).
+        `ppo.lr_adapt`: the update's KL sets the next learning rate (`adapt_lr.py`)."""
         cfg, N, policy = self.cfg, self.N, "ppo" in stage.loss  # a frozen policy may act without being trained
         adv = ret = None
         if policy:
@@ -528,6 +532,7 @@ class Trainer:
         n_mb = math.ceil(size / stage.batch_size)
         terms_all, max_kl, halt = defaultdict(list), cfg.ppo.get("max_kl") if policy else None, False
         undo = Undo(params, opt) if max_kl is not None else None
+        lr = opt.param_groups[0]["lr"]
 
         def jumped(terms: dict) -> bool:  # the global mean: every worker stops together (NaN stops too)
             kl = terms.get("ppo/kl", torch.zeros((), device=self.dev)).detach()
@@ -560,18 +565,24 @@ class Trainer:
                     terms_all[k].append(v.detach())
             if halt:
                 break
-            if policy and dist.reduce_dict({"kl": torch.stack(terms_all["ppo/kl"][-len(mbs):]).mean()}, self.world,
-                                           True)["kl"] > cfg.ppo.target_kl:
-                break  # one host sync per epoch; the global mean: every worker stops together
+            if policy:
+                kl = torch.stack(terms_all["ppo/kl"][-len(mbs):]).mean()
+                kl = dist.reduce_dict({"kl": kl}, self.world, True)["kl"]
+                if kl > cfg.ppo.target_kl:
+                    break  # one host sync per epoch; the global mean: every worker stops together
         if undo and not halt:  # the last step has had no check yet
             t, n = mbs[0] // N, mbs[0] % N
             with torch.no_grad():
                 halt = jumped(self.losses(stage, t, n, adv[t, n], ret[t, n])[1] if len(t) else {})
         if halt:
             undo.restore()
+        if policy and cfg.ppo.get("lr_adapt"):  # from global means: every worker sets the same rate
+            cut = halt or epoch + 1 < stage.epochs
+            opt.param_groups[0]["lr"] = adapt_lr(lr, cfg.ppo.lr_adapt, stage.lr, cut, math.nan if cut else float(kl),
+                                                 cfg.ppo.target_kl)
         terms_all["rollout/contact_window_frac"] = [has_contact.float().mean()]
         out = {k: torch.stack(v).float().nanmean() for k, v in terms_all.items()}
-        return out | extra | ({"ppo/epochs": epoch + 1} if policy else {}) | (
+        return out | extra | ({"ppo/epochs": epoch + 1, "ppo/lr": lr} if policy else {}) | (
             {"ppo/halted": float(halt)} if max_kl is not None else {})
 
     def _aux_losses(self, w: dict, t: torch.Tensor, n: torch.Tensor, aux: dict) -> tuple[torch.Tensor, dict]:

@@ -11,7 +11,7 @@
 #             2 -> 15 cm from it (seen from above): more first touches to learn stopping from. Counted apart
 #             (success_beside): success_search compares with v36b and v37
 #   update    target_kl 0.03: 0.02 was tuned for v36b's 28 action numbers; v37 has 38 and stopped after 1.2 passes
-#             per batch
+#             per batch. lr_adapt 1.5: at the fixed lr v35 and v37 ended with nearly every step beyond max_kl
 defaults:
   - blind_human_hand_ycb
   - _self_
@@ -25,4 +25,4 @@ env:
   collect:
     cell_speed: [0.15, 0.30]
     w_new_cell: 0.3
-ppo: {target_kl: 0.03}
+ppo: {target_kl: 0.03, lr_adapt: 1.5}
