@@ -46,6 +46,10 @@ ppo:
   entropy_coef: 0.001  # entropy bonus weight inside the ppo term
   target_kl: 0.02      # stop the epochs of an update when their mean approximate KL exceeds this
   max_kl: null         # end an update at once, before the step, when a single minibatch's KL exceeds this (null: off)
+  lr_adapt: null       # factor (e.g. 1.5) by which the learning rate falls after an update that was cut short (epochs
+                       # stopped by target_kl before the last one, or halted by max_kl) and rises again after an update
+                       # with all epochs whose last-epoch mean KL is below target_kl / 2; otherwise unchanged. Never
+                       # above the stage's lr, never below 1e-5 (null: fixed lr)
 loss:
   temperature: 0.1     # InfoNCE temperature of the contrastive loss
   uniform_t: 2.0       # kernel sharpness of the uniformity loss
