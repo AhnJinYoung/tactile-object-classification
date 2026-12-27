@@ -209,6 +209,8 @@ class Trainer:
             if self.env.pregrasp is not None:  # p_start -> p_end linearly until `anneal` of the stage
                 pg = self.cfg.env.start.pregrasp
                 self.env.pregrasp.p = pg.p_start + (pg.p_end - pg.p_start) * min(1.0, self.progress / pg.anneal)
+            if self.env.beside:  # share and gap of the starts beside an object (envs/beside.py)
+                self.env.beside.schedule(self.progress)
             if self.env.soft_hand:  # the fingers' freedom opens linearly until `anneal` of the stage (coupling.py)
                 free = self.cfg.env.hand.free
                 self.env.free_share = free.start + (1 - free.start) * min(1.0, self.progress / free.anneal)

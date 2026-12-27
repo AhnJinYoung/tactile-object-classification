@@ -69,6 +69,13 @@ start:                         # hand start pose per episode, drawn per world at
                                #   need   parts that must all touch the aimed object at the capture: thumb, index, middle,
                                #          ring, pinky, fingers (any of the four), palm: any link; thumb_pad, finger_pad:
                                #          fingertip pads only. Needs capture: touch
+  beside:                      # some search starts low beside a random object of the scene (envs/beside.py; needs
+    enabled: false             # randomize.table_height). Only in training runs; counted apart from the search starts
+    p_start: 0.7               # share of the search starts (not of the pregrasp starts) at the start of the run ...
+    p_end: 0.1                 # ... down to this,
+    anneal: 0.6                # ... linearly until this fraction of the run
+    gap: [0.02, 0.15]          # m: largest horizontal distance between the nearest points of hand and object, start ->
+                               # `anneal` (uniform from 1 cm up to it)
   pregrasp_timeout: 15.0       # s: episode length of pregrasp starts (the normal `timeout` for the others)
   hand_posture: open           # hand at reset: open (all hand joints at 0) | claw (below) | pinch (explorer.grasp_pre
                                # x explorer.close: the posture of the explorer's tilted pinch)
@@ -252,6 +259,9 @@ stagger_start: false           # true: the first reset gives every world a rando
 # hand_err       22  hand target - angle, same scaling as hand_q (a torque proxy under the position servo)
 # low_point       1  height of the lowest fingertip pad above the lowest any pad has    UR + Sharpa kinematics
 #                    reached this episode / 0.25 m, clamped to [0, 4]
+# tip_table      10  5 x flag: probably the table (contact < 1 cm above the lowest      tactile + UR + Sharpa kinematics
+#                    point of the episode, normal within 30 deg of up), then 5 x that
+#                    height / 0.02 m, clamped to [0, 3] (0 if none; envs/table_touch.py)
 hand_tau_noise: [0.0, 0.0]     # std of the hand_tau noise: [N m, fraction of the reading] (sensor spec 0.003, 0.05)
 obs_groups: [arm_q, arm_qd, hand_q, hand_qd, q_target, tcp_pose, tcp_wrench, tip_wrench, tip_contact, tip_point,
              tip_normal, prev_action]
@@ -389,6 +399,7 @@ collect:                       # task collect: per-step weights, sense < lift < 
   w_new_cell: 0.0              # per table cell a fingertip visits for the first time (pad centre below cell_height)
   new_cell_free: false         # true: no pay for new cells while an object is carried
   new_cell_search: false       # true: no pay for new cells after the first pad-object touch of the episode
+  cell_speed: null             # [lo, hi] m/s: x (hi - tcp speed) / (hi - lo) within [0, 1]: sweeping fast pays less
   cell_size: 0.05              # m, grid over the object zone + 5 cm
   cell_height: 0.02            # m above the table top
   w_away: 0.0                  # (<= 0) per step x d / 0.25 m, d = distance of the tcp from the space over the zone (+ 5 cm),

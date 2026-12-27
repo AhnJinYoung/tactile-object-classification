@@ -574,3 +574,17 @@
     table height, lean and position of the robot, delays, joint offsets, motor stiffness and strength, friction, sensor gain
     and dead points.
   outcome: "Waiting in the queue of the A100 cluster since 27 December 03:00 (2 A100s, 600 M env steps)."
+
+- version: v39
+  stage: matcher
+  remark: "slows down at a touch"
+  star: true
+  run: "*_v39_blind_touch_stop_ycb"
+  compare_with: v37
+  status: planned
+  model: "8 M network; YCB with the new split as v29"
+  changes: >-
+    v37 finds objects but sweeps on after touching them. v39 pays for new places on the table only while the hand moves slowly, tells the
+    policy which touches are probably the table, and starts part of the search episodes 1 to 15 cm beside an object. The
+    human-hand model, the random table height and the network are those of v37; it learns from random weights in one stage.
+  outcome: "Starts on the RTX PRO 5000 as soon as v37 ends (600 M env steps)."

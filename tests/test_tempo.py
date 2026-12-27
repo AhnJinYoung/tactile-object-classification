@@ -80,6 +80,35 @@ def test_new_cells_pay_only_until_the_first_touch():
     assert torch.allclose(pay(reading({})), torch.tensor([0.06, 0.06]))
 
 
+def test_new_cells_pay_less_when_swept_fast():
+    """0.05 s per step: 5 mm = 0.1 m/s, 11.25 mm = 0.225 m/s, 20 mm = 0.4 m/s."""
+    env, task = clamp_env()
+    env.table_z, env.tcp_site, env.sim = 0.0, 0, SimpleNamespace(site_xpos=torch.zeros(2, 1, 3))
+    env.cfg.collect.w_new_cell = 0.03
+    task.novelty = lambda r: {k: torch.full((2,), 2) for k in ("new_points", "new_objects", "new_cells", "objects",
+                                                              "coverage")}
+    task.novelty.reset = lambda mask: None
+    info = {"height": torch.zeros(2, 3), "timeout": torch.zeros(2, dtype=torch.bool)}
+
+    def pay(dx: float) -> dict:
+        env.sim.site_xpos[:, 0, 0] += dx
+        return task(reading({}), info, torch.zeros(2, 28), torch.zeros(2, 28))[2]
+
+    out = pay(0.02)
+    assert torch.allclose(out["r/new_cell"], torch.tensor([0.06, 0.06])) and "m/sweep_speed" not in out  # off
+    task.cell_speed = [0.15, 0.30]
+    assert torch.allclose(pay(0.5)["r/new_cell"], torch.tensor([0.06, 0.06]))  # the first step: no speed yet
+    assert torch.allclose(pay(0.005)["r/new_cell"], torch.tensor([0.06, 0.06]))
+    out = pay(0.01125)
+    assert torch.allclose(out["r/new_cell"], torch.tensor([0.03, 0.03]), atol=1e-5)
+    assert torch.allclose(out["m/sweep_speed"], torch.full((2,), 0.225), atol=1e-4)
+    assert (pay(0.02)["r/new_cell"] == 0).all()
+    task.reset(torch.tensor([True, False]))
+    out = pay(0.02)  # world 0 jumped to a new start: the metric is world 1's alone
+    assert torch.allclose(out["r/new_cell"], torch.tensor([0.06, 0.0]))
+    assert torch.allclose(out["m/sweep_speed"], torch.full((2,), 0.4), atol=1e-4)
+
+
 @pytest.mark.parametrize("skill, lo, hi", [(0.0, 0.5, 1.5), (0.5, 0.75, 2.0), (1.0, 1.0, 2.5)])
 def test_shake_range_follows_the_skill(skill, lo, hi):
     n, k = 500, 2

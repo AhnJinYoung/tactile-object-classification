@@ -1,0 +1,28 @@
+# @package _global_
+# v39: v37 that slows down when it feels something. v37 finds objects as fast as v36b, but half a second after the
+# first touch its hand still moves at 25 cm/s (v36b: 12) and after 2 s only 15 % still touch the object (v36b: 35 %).
+# Its pads also feel the table: 21 contacts with only the table and 2 with an object per search. Against v37
+# (blind_human_hand_ycb):
+#   sweep     new table cells pay in full up to 0.15 m/s and nothing from 0.30 m/s on: pay per cell x cells per second
+#             is largest at 0.15 m/s. 0.3 per cell instead of 0.5
+#   touch     every pad contact comes with a mark "probably the table" and its height above the lowest point of the
+#             episode (observation group tip_table)
+#   starts    60 % -> 10 % of the search starts begin low beside an object, the hand's nearest point 1 cm to at most
+#             2 -> 15 cm from it (seen from above): more first touches to learn stopping from. Counted apart
+#             (success_beside): success_search compares with v36b and v37
+#   update    target_kl 0.03: 0.02 was tuned for v36b's 28 action numbers; v37 has 38 and stopped after 1.2 passes
+#             per batch
+defaults:
+  - blind_human_hand_ycb
+  - _self_
+name: blind_touch_stop_ycb
+version: v39
+description: v39 touch and stop - v37 with slower sweeping, table contacts marked, search starts beside an object.
+env:
+  obs_groups: [arm_q, arm_qd, hand_q, hand_qd, q_target, tcp_pose, tcp_wrench, tip_wrench, tip_contact, tip_point,
+               tip_normal, prev_action, hand_code, low_point, tip_table]
+  start: {beside: {enabled: true, p_start: 0.6, p_end: 0.1, anneal: 0.6, gap: [0.02, 0.15]}}
+  collect:
+    cell_speed: [0.15, 0.30]
+    w_new_cell: 0.3
+ppo: {target_kl: 0.03}
