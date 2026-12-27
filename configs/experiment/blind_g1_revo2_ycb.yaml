@@ -22,5 +22,6 @@ env:
                touch_point, prev_action, low_point]
   collect:
     pad_force_limit: 13.5
+    open_gap: 0.07                       # a smaller hand: 5.5 to 10.7 cm at the search starts, 1 to 4 cm closed
     grip: {force_cap: 13.5}
     posture: null

@@ -5,10 +5,10 @@
 #   actions     6 arm + 10 hand code + 22 corrections
 #   search      0.5 per new table cell swept below 2 cm while nothing is carried, 10 for the first touch of an object;
 #               an empty hand pays for leaving the space over the table, the episode ends 0.4 m from it; finishing
-#               early pays up to 30
+#               early pays up to 30; an empty hand also pays for being closed, it cannot grip what it finds
 #   smoothness  action changes and idle finger motion cost, phased in with the search success (skill)
 #   shake       pulses grow with the same skill from 0.5-1.5 to 1.0-2.5 x the object's weight
-#   starts      near-object starts 70 % -> 5 % over the first 60 % of the run
+#   starts      near-object starts 70 % -> 5 % over the first 85 % of the run
 #   table       random height per episode, +-0.5 m, never told to the policy; the pads feel the table, as a blind hand cannot
 #               find an unknown table otherwise
 defaults:
@@ -22,8 +22,9 @@ env:
   hand: {mode: code, coupling: none}
   obs_groups: [arm_q, arm_qd, hand_q, hand_qd, q_target, tcp_pose, tcp_wrench, tip_wrench, tip_contact, tip_point,
                tip_normal, prev_action, hand_code, low_point]
-  # grasp practice as long as in v36b: with 0.5 -> 0.05 over 150 M steps near success stood still at 0.33 from 42 M steps
-  start: {pregrasp: {p_start: 0.7, p_end: 0.05, anneal: 0.6}}
+  # grasp practice about as long as in v36b (600 M steps): near success stood still at 0.33 from 42 M steps with 0.5 -> 0.05
+  # over 150 M, and at 0.46 from 100 M with 0.7 -> 0.05 over 360 M; now over 510 M
+  start: {pregrasp: {p_start: 0.7, p_end: 0.05, anneal: 0.85}}
   collect:
     # search: in two short tries (w_away 0 and -0.05) the hand rose from the table without having touched anything: the
     # lift learned from near starts, whose reward is far larger than all search terms were
@@ -35,6 +36,9 @@ env:
     overforce_table: 0.1
     w_first_touch: 10.0
     w_new_cell: 0.5
+    # at 200 M steps v37 searched with a closed hand (gap 4 cm; v36b 8 cm) and lost what it touched: 9 % of the first
+    # touches still touched 2 s later (v36b: 17 % at 200 M, 43 % at 400 M)
+    w_closed: -0.1
     new_cell_free: true
     tempo: {w_fast: 30.0, w_jerk: 0.3, w_motion: 0.1}
     skill: {enabled: true, goal: 0.6}   # v36b reached 0.47 search success at 600 M steps: 0.7 might never be met

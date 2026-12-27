@@ -168,6 +168,17 @@ def test_pressing_on_the_table_alone_costs_a_share_of_the_overforce():
     assert torch.allclose(task(r, info, a, a)[2]["r/overforce"], torch.tensor([-0.04, -0.04]))
 
 
+def test_an_empty_hand_pays_for_being_closed():
+    """Gap 4 cm of 8 cm: half the price while nothing is touched; no price while a pad feels an object or when open."""
+    task, gap = make(options(w_closed=-0.1, open_gap=0.08)), torch.full((N,), 0.04)
+    task._pad_gap = lambda: gap
+    a, info = torch.zeros(N, 28), {"height": torch.zeros(N, K), "timeout": torch.zeros(N, dtype=torch.bool)}
+    out = task(reading({(1, 0): [1]}), info, a, a)[2]  # world 1 touches an object
+    assert torch.allclose(out["r/closed"], torch.tensor([-0.05, 0.0])) and torch.equal(out["m/hand_gap"], gap)
+    gap = torch.full((N,), 0.1)
+    assert not task(reading({}), info, a, a)[2]["r/closed"].any()
+
+
 def test_novel_touch_pays_each_point_once(cfg):
     """sense_mode novel on a real env: new surface points / objects are paid once per episode, coverage in [0, 1]."""
     cfg.task, cfg.collect.sense_mode, cfg.collect.w_new_cell = "collect", "novel", 0.02
