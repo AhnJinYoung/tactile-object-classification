@@ -34,6 +34,8 @@ above are then unchanged):
                   beyond `away_end` m the episode fails (terminal) and costs w_left (<= 0) once. Far from the table
                   every other term is 0, and the lift learned from near-object starts carries the empty hand up; logs
                   "m/away_dist"
+    closed        w_closed (<= 0) x (1 - gap / open_gap) while no pad feels an object and nothing is carried, gap =
+                  thumb pad to index-middle pads: a closed hand pushes what it finds away; logs "m/hand_gap"
     tempo         (`tempo.py`) a bonus for finishing early and, scaled with the training's `skill`, a smoothness term
     overforce     w_overforce (<= 0) x the force above `pad_force_limit` on each pad plus the hand-link (non-pad)
                   object contact force above `link_force_limit`, N; a pad that feels only the table counts with the
@@ -214,6 +216,10 @@ class CollectTask:
             terms["r/away"] = c.w_away * d / 0.25 * empty
             reach, left = {"m/away_dist": d}, empty & (d > (c.away_end or torch.inf))
             terms["r/left"] = c.w_left * left.float()
+        if getattr(c, "w_closed", 0.0):
+            gap = self._pad_gap()
+            terms["r/closed"] = c.w_closed * (1 - gap / c.open_gap).clamp(min=0) * (~sense & ~up.any(1))
+            reach |= {"m/hand_gap": gap}
         if self.grab_contact:  # grip > min_grip with >= 2 digits on one object, at most `budget` s per episode
             gc, env = self.grab_contact, self.env
             dig, _ = part_contacts(env.sim.contacts(), env.digit_of_geom, 5, env.tactile.obj_of_geom, env.obj_slot,
@@ -299,10 +305,13 @@ class CollectTask:
         if th is not None and th.w_touch:
             out["r/thumb_touch"] = th.w_touch * self._budget("thumb", rung1, self.thumb_cap[0]).float()
         if th is not None and th.w_oppose:
-            pads = self.env.sim.geom_xpos[:, self.env.tactile.pad_geom]  # (N, 5, 3)
-            d = (pads[:, 0] - (pads[:, 1] + pads[:, 2]) / 2).norm(dim=-1)
-            out["r/thumb_pose"] = th.w_oppose * (d - th.gap0).clamp(min=0)
+            out["r/thumb_pose"] = th.w_oppose * (self._pad_gap() - th.gap0).clamp(min=0)
         return out
+
+    def _pad_gap(self) -> torch.Tensor:
+        """(N,) distance from the thumb pad centre to the centroid of the index and middle pad centres, m."""
+        pads = self.env.sim.geom_xpos[:, self.env.tactile.pad_geom]  # (N, 5, 3)
+        return (pads[:, 0] - (pads[:, 1] + pads[:, 2]) / 2).norm(dim=-1)
 
     def _idle(self, r: dict) -> torch.Tensor:
         """(N,) bool: the tcp is more than 15 cm above the table and no pad reads anything."""

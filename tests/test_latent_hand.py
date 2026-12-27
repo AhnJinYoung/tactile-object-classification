@@ -203,7 +203,7 @@ def test_preset():
     assert c.version == "v37" and c.policy_hidden == [1024, 1024, 1024] and c.init_from is None and c.ppo.max_kl == 0.2
     e = c.env
     assert e.hand.mode == "code" and e.hand.coupling == "none" and e.hand.self_contact and "hand_code" in e.obs_groups
-    assert (e.start.pregrasp.p_start, e.start.pregrasp.p_end, e.start.pregrasp.anneal) == (0.7, 0.05, 0.6)
+    assert (e.start.pregrasp.p_start, e.start.pregrasp.p_end, e.start.pregrasp.anneal) == (0.7, 0.05, 0.85)
     assert e.collect.skill.enabled and e.collect.skill.goal == 0.6 and e.collect.tempo.w_fast == 30 and list(e.collect.shake.hard_scale) == [1.0, 2.5]
     assert c.train.stages.collector.iters * 8192 * 32 >= 600e6
 

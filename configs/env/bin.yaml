@@ -395,6 +395,8 @@ collect:                       # task collect: per-step weights, sense < lift < 
   away_height: 0.10            # m above the table: top of that space (fingertips 2 to 6 cm above the table)
   away_end: null               # m: the episode fails when d is larger than this; null: never
   w_left: 0.0                  # (<= 0) once, when it fails so
+  w_closed: 0.0                # (<= 0) per step x (1 - gap / open_gap) while no pad feels an object and nothing is carried;
+  open_gap: 0.08               # m, gap = thumb pad to the centroid of the index and middle pads: search with an open hand
   tempo:                       # speed and smoothness (envs/tempo.py)
     w_fast: 0.0                # x (1 - t / timeout) once, at the success
     w_jerk: 0.0                # x skill x mean squared action change, a penalty per step
