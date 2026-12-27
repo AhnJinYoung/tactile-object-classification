@@ -10,7 +10,7 @@ import yaml
 from tacfind.report import story_search
 from tacfind.report.find_tables import compare_section
 from tacfind.report.story import story_data
-from tacfind.report.story_diag import contact_table, responses
+from tacfind.report.story_diag import contact_table, near, responses
 from tacfind.report.story_fail import config_diff, failure_table
 from tacfind.report.story_find import confusion_table, object_table, probe_table
 from tacfind.report.story_free import grip_log
@@ -154,4 +154,6 @@ def test_v37_diagnosis_reads_the_touch_measurements(tmp_path: Path) -> None:
     assert rows == [["v36b, 101 M", "2.0", "0.0", "25 to 10 cm/s", "- to - cm/s", "0.78"],
                     ["v37, 403 M", "2.0", "0.0", "25 to 10 cm/s", "- to - cm/s", "0.78"]]
     assert story_search.checkpoint_step(403, 262144) == 1536 * 262144
+    assert story_search.checkpoint_step(100, 262144) == 100_000_000
+    assert (near(100, [101, 201]), near(150, [101, 201])) == (101, None)
     assert story_search.collapse_step([{"step": 1e6, "loss/value": 9.0}, {"step": 2e6}]) == 1.0

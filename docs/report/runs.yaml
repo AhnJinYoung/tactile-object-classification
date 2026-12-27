@@ -566,7 +566,7 @@
   star: true
   date: 2026-12-27
   run: "*_v38_blind_g1_revo2_ycb"
-  compare_with: v37
+  compare_with: v39
   status: running
   model: "8 M network; YCB with the new split as v29"
   changes: >-
@@ -574,7 +574,9 @@
     points), at a table 0.50 to 0.65 m high. The policy gets only what the real robot can measure. Random in training because it differs on the real robot:
     table height, lean and position of the robot, delays, joint offsets, motor stiffness and strength, friction, sensor gain
     and dead points.
-  outcome: "Running on 2 A100s of the cluster since 28 December 03:24 (600 M env steps planned)."
+  outcome: >-
+    Running on 2 A100s of the cluster since 28 December 03:24 (600 M env steps planned). At 100 M steps it lifts the object in 121 of 300
+    attempts when it starts near it and in 24 of 300 from search starts. In scenes with several objects 12 of 64 searches succeed.
 
 - version: v39
   stage: matcher

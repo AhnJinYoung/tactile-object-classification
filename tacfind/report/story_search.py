@@ -1,5 +1,6 @@
 """Story block of the matchers that learn to search from random weights (`tacfind.report.story`): v37 against v36b, v39
-against v37; it finds all fetched milestones by itself. Laptop side, CPU (matplotlib, ffmpeg).
+against v37, v38 (the same design on the G1) against v39; it finds all fetched milestones by itself. Laptop side, CPU
+(matplotlib, ffmpeg).
 Input: `runs/reports/<version>/metrics.jsonl` of both and, for the version itself, `milestones/<version>_<M>M.mp4` and
 `tests_<M>M/` (near_* / search_*: evaluation json, fail_near / fail_search: failure json) of the checkpoint at M million
 env steps; the diagnosis figures add theirs (`story_diag.py`). Output: story.json, figures and page videos in
@@ -11,7 +12,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from tacfind.report.story import last_mean, pct
-from tacfind.report.story_diag import collapse_figure, contact_table, objects_figure, responses, touch_figure
+from tacfind.report.story_diag import collapse_figure, contact_table, near, objects_figure, responses, touch_figure
 from tacfind.report.story_free import object_counts, video_sections
 from tacfind.report.story_grip import SCENE_HEAD, scene_row
 from tacfind.report.story_ycb import collector_figure
@@ -43,9 +44,10 @@ def result_table(run: list[dict], ref: list[dict], names: tuple[str, str], step:
 
 
 def checkpoint_step(m: int, per_iter: int, every: int = 96) -> int:
-    """Env steps of the numbered checkpoint nearest to `m` million (one is saved every `every` iterations of `per_iter`
-    env steps). Logs after it can belong to a restart, whose first iterations are not representative."""
-    return round(m * 1e6 / per_iter / every) * every * per_iter
+    """Env steps of the numbered checkpoint at `m` million (one is saved every `every` iterations of `per_iter` env
+    steps), else `m` million. Logs after it can belong to a restart, whose first iterations are not representative."""
+    step = round(m * 1e6 / per_iter / every) * every * per_iter
+    return step if round(step / 1e6) == m else m * 10**6
 
 
 def checkpoint_table(tests: dict[int, Path]) -> dict:
@@ -66,7 +68,7 @@ def scene_table(tests: dict[int, Path]) -> dict:
 def versus(table: Callable[[dict[int, Path]], dict], tests: dict[int, Path], ref: dict[int, Path],
            names: tuple[str, str]) -> dict:
     """`table` of the run's milestones and, where the reference has the same ones, its rows below, named by version."""
-    out, same = table(tests), {m: t for m, t in ref.items() if m in tests}
+    out, same = table(tests), {m: t for m, t in ref.items() if near(m, tests)}
     if same:
         out["rows"] = [[f"{n}, {label}", *cells] for n, t in zip(names, (tests, same))
                        for label, *cells in table(t)["rows"]]
@@ -111,7 +113,8 @@ def build(store: Path, ref_store: Path) -> None:
     planned, last = run["cfg"]["train"]["stages"]["collector"]["iters"] * rows[0]["step"] / 1e6, rows[-1]["step"] / 1e6
     newest, training = max(tests), run["summary"].get("status") == "running"
     state = f"still training, {planned:.0f} M planned" if training else f"stopped at {last:.0f} M of {planned:.0f} M"
-    panels = [(k, title + f" (only {names[0]})" * (not any(k in r for r in ref)), *rest) for k, title, *rest in PANELS]
+    logs = {k: [n for n, log in zip(names, (rows, ref)) if any(k in r for r in log)] for k, *_ in PANELS}
+    panels = [(k, title + f" (only {logs[k][0]})" * (len(logs[k]) == 1), *rest) for k, title, *rest in PANELS]
     out.mkdir(parents=True, exist_ok=True)
     collector_figure(rows, ref, names, out / "curves.webp", panels, "upper left", x_max=planned)
     objects_figure(tests, out / "objects.webp")
