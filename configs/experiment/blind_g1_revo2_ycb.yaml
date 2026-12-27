@@ -7,7 +7,8 @@
 #   forces      hand motors at most 0.9 x their effort; pads above 13.5 N cost (0.9 x the 15 N pinch force of the manual)
 # From v39 (blind_touch_stop_ycb, UR10e): new cells pay less from 0.15 m/s on; pad contacts at the height of the lowest point
 # so far are marked as probably the table (tip_table; no normals here: the height alone decides); 60 % -> 10 % of the search
-# starts begin beside an object. Not its target_kl 0.03: that was for 38 action numbers, here they are 13.
+# starts begin beside an object; the learning rate follows the KL of the updates (lr_adapt). Not its target_kl 0.03: that was
+# for 38 action numbers, here they are 13.
 defaults:
   - blind_human_hand_ycb
   - /robot/g1_revo2
@@ -31,3 +32,4 @@ env:
     open_gap: 0.07                       # a smaller hand: 5.5 to 10.7 cm at the search starts, 1 to 4 cm closed
     grip: {force_cap: 13.5}
     posture: null
+ppo: {lr_adapt: 1.5}

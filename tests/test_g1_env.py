@@ -181,3 +181,4 @@ def test_v38_has_v39s_changes_but_its_own_update_size():
     assert new.version == "v38" and new.env.start.beside == v39.env.start.beside
     assert all(new.env.collect[k] == v39.env.collect[k] for k in ("cell_speed", "w_new_cell"))
     assert new.env.obs_groups[-1] == "tip_table" and new.ppo.target_kl == 0.02
+    assert (new.ppo.max_kl, new.ppo.lr_adapt) == (0.2, 1.5)
