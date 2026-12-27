@@ -97,7 +97,7 @@ class Trainer:
         pg = getattr(cfg.env.start, "pregrasp", None)
         if pg is not None and pg.enabled:  # reverse curriculum: pregrasp start states (envs/pregrasp.py)
             from tacfind.envs.pregrasp import PregraspBank
-            stats = PregraspBank(env, pg).build()
+            stats = PregraspBank(env, pg).build(tick=dist.beat)
             print(f"pregrasp bank (worker {self.rank}): " + str({k: v for k, v in stats.items() if "per_object" not in k}),
                   flush=True)
             if logger:

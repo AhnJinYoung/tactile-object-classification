@@ -24,6 +24,7 @@ loose state then needs either a thumb squeeze or the type's parts on an object t
 """
 
 import time
+from collections.abc import Callable
 
 import torch
 
@@ -49,9 +50,10 @@ class PregraspBank:
             self.need = torch.tensor([[p in g.need for p in PARTS] for g in self.types.values()], device=env.device)
             self.part = part_of_geom(env)
 
-    def build(self, seed: int = 1) -> dict:
+    def build(self, seed: int = 1, tick: Callable[[], None] = lambda: None) -> dict:
         """Collect the states (`cfg.steps` explorer steps on all worlds) and attach the bank to the env
-        (`env.pregrasp`). seed: of the explorer's draws. Returns statistics for the run summary."""
+        (`env.pregrasp`). seed: of the explorer's draws. tick: called at every step, so that a slow GPU's minutes of
+        collecting do not look like a stalled run. Returns statistics for the run summary."""
         from tacfind.envs.explorer import CLOSE, HOLD, Explorer
         env, cfg, t0 = self.env, self.cfg, time.time()
         ex_cfg = env.cfg.explorer
@@ -68,6 +70,7 @@ class PregraspBank:
         taken = torch.zeros(env.n, dtype=torch.bool, device=env.device)  # this cycle's state already taken
         taken_loose = torch.zeros_like(taken)
         for _ in range(cfg.steps):
+            tick()
             action = ex.act(obs)
             closing = (ex.phase == CLOSE) & ex.pull
             taken &= ~((ex.phase == CLOSE) & (ex.timer == 0))
