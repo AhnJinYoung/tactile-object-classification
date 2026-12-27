@@ -72,7 +72,8 @@ start:                         # hand start pose per episode, drawn per world at
                                #          ring, pinky, fingers (any of the four), palm: any link; thumb_pad, finger_pad:
                                #          fingertip pads only. Needs capture: touch
   beside:                      # some search starts low beside a random object of the scene (envs/beside.py; needs
-    enabled: false             # randomize.table_height). Only in training runs; counted apart from the search starts
+    enabled: false             # randomize.table_height). Only in training runs; counted apart from the search starts.
+                               # The G1 takes hand poses drawn as in `pose`, count / 128 of them (envs/beside_arm.py)
     p_start: 0.7               # share of the search starts (not of the pregrasp starts) at the start of the run ...
     p_end: 0.1                 # ... down to this,
     anneal: 0.6                # ... linearly until this fraction of the run
@@ -305,6 +306,7 @@ stagger_start: false           # true: the first reset gives every world a rando
 # tip_table      10  5 x flag: probably the table (contact < 1 cm above the lowest      tactile + UR + Sharpa kinematics
 #                    point of the episode, normal within 30 deg of up), then 5 x that
 #                    height / 0.02 m, clamped to [0, 3] (0 if none; envs/table_touch.py)
+#                    G1 + Revo 2 Touch: no contact normal, the flag is the height alone    pressures + G1 kinematics
 hand_tau_noise: [0.0, 0.0]     # std of the hand_tau noise: [N m, fraction of the reading] (sensor spec 0.003, 0.05)
 obs_groups: [arm_q, arm_qd, hand_q, hand_qd, q_target, tcp_pose, tcp_wrench, tip_wrench, tip_contact, tip_point,
              tip_normal, prev_action]

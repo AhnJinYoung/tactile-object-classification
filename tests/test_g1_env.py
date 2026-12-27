@@ -9,6 +9,8 @@ from hydra import compose, initialize_config_dir
 from tacfind.envs.bin_env import BinEnv
 from tacfind.envs.explorer import scripted
 from tacfind.envs.packing import throw
+from tacfind.envs.table_touch import FLAT, RISE
+from test_beside import deepest, seen_from_above
 
 ROOT = Path(__file__).resolve().parents[1]
 pytestmark = pytest.mark.skipif(not (ROOT / "third_party/revo2_description").exists(), reason="G1 assets not fetched")
@@ -128,3 +130,54 @@ def test_scripted_grasps_reach_and_are_never_cut_off(env):
         touched |= info["sense"]
         planned.append(ex.pull.float().mean())
     assert torch.stack(planned).mean() > 0.4 and touched.float().mean() > 0.3
+
+
+def test_starts_beside_an_object(env):
+    """The hand stands where its hand pose says, with that pose's aperture, the drawn gap away, and touches nothing."""
+    b, rows, used = env.beside, torch.arange(N), []
+    try:
+        for gap in (0.02, 0.02, 0.15):
+            b.p, b.gap = 1.0, gap
+            env.reset()
+            on, body = env.from_beside, env.obj_body[env.active[rows, b.aim]]
+            space = torch.tensor([seen_from_above(env, i, int(body[i])) for i in range(N)])[on]
+            assert (space > 0).all() and (space < gap + 0.01).all()
+            rot = env.turn_to_base(env.sim.site_xmat[:, env.tcp_site].mT).mT
+            assert (rot - b.rot[b.wrist])[on].abs().max() < 0.02
+            assert torch.allclose(env.sim.qpos[:, env.qadr[7:]][on], b.posture[b.wrist][on], atol=1e-5)
+            assert (deepest(env)[on] < 0.002).all()
+            used.append(on)
+    finally:
+        b.p = 0.0
+    assert torch.cat(used).float().mean() > 0.4
+    env.reset()
+    assert not env.from_beside.any()
+
+
+def test_tip_table_is_what_the_robot_can_know(env):
+    """Heights of the measured contact points above the lowest measured point, robot's base frame, of felt pads only."""
+    env.reset()
+    ref = env.table_touch.ref.clone()
+    obs, *_ = env.step(torch.zeros(N, 13))
+    seen, (pts, felt) = groups(env, obs["o"])["tip_table"], env.pressure.points()
+    going = ~obs["first"]
+    assert (env.table_touch.ref <= ref)[going].all() and (seen[:, 5:] * ~felt == 0).all()
+    want = ((pts[..., 2] - env.table_touch.ref[:, None]) / RISE).clamp(0, 3) * felt
+    assert torch.allclose(seen[:, 5:], want, atol=1e-4)
+    pads = env.sim.geom_xpos[:, env.tactile.pad_geom] + 0.004  # measured, not the simulator's
+    low = env.to_base(pads)[..., 2].amin(1)
+    pts, felt = torch.zeros(N, 5, 7), torch.zeros(N, 5, dtype=torch.bool)
+    felt[:, :3] = True
+    pts[..., 2] = low[:, None] + torch.tensor([0.0, FLAT + 0.002, 3 * RISE, 0.0, 0.0])
+    out = env.table_touch.sensed(pts, felt, pads, torch.ones(N, dtype=torch.bool))
+    assert (out[:, :5] == torch.tensor([1.0, 0, 0, 0, 0])).all()
+    assert torch.allclose(out[:, 5:], torch.tensor([0.0, 0.6, 3.0, 0, 0]).expand(N, 5), atol=1e-3)
+
+
+def test_v38_has_v39s_changes_but_its_own_update_size():
+    with initialize_config_dir(str(ROOT / "configs"), version_base=None):
+        new, v39 = (compose("config", overrides=[f"+experiment={e}"]) for e in (
+            "blind_g1_revo2_ycb", "blind_touch_stop_ycb"))
+    assert new.version == "v38" and new.env.start.beside == v39.env.start.beside
+    assert all(new.env.collect[k] == v39.env.collect[k] for k in ("cell_speed", "w_new_cell"))
+    assert new.env.obs_groups[-1] == "tip_table" and new.ppo.target_kl == 0.02

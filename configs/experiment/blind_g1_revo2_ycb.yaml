@@ -5,13 +5,16 @@
 #   touch       91 pressure points in place of the pads' force, point and normal; no wrist force: arm motor torques
 #   scenes      3 to 5 objects in the 0.20 x 0.50 m the arm reaches
 #   forces      hand motors at most 0.9 x their effort; pads above 13.5 N cost (0.9 x the 15 N pinch force of the manual)
+# From v39 (blind_touch_stop_ycb, UR10e): new cells pay less from 0.15 m/s on; pad contacts at the height of the lowest point
+# so far are marked as probably the table (tip_table; no normals here: the height alone decides); 60 % -> 10 % of the search
+# starts begin beside an object. Not its target_kl 0.03: that was for 38 action numbers, here they are 13.
 defaults:
   - blind_human_hand_ycb
   - /robot/g1_revo2
   - _self_
 name: blind_g1_revo2_ycb
 version: v38
-description: v38 G1 - seated Unitree G1 with the BrainCo Revo 2 Touch hand (91 pressure points), table 0.50-0.65 m, v37's task and rewards; 8 M, one stage.
+description: v38 G1 - seated Unitree G1 with the BrainCo Revo 2 Touch hand (91 pressure points), table 0.50-0.65 m, v37's task and rewards with v39's slower sweep, marked table contacts and starts beside an object; 8 M, one stage.
 env:
   n_slots: 5
   n_active: [3, 5]
@@ -19,8 +22,11 @@ env:
   randomize: {real: {enabled: true}}   # delays, reading errors, motors, table friction, a robot that stands askew
   # what the real robot reports: no wrist force and no fingertip force, point or normal; motor torques and pressures instead
   obs_groups: [arm_q, arm_qd, hand_q, hand_qd, q_target, tcp_pose, arm_tau, hand_tau, touch, touch_sum, tip_contact,
-               touch_point, prev_action, low_point]
+               touch_point, prev_action, low_point, tip_table]
+  start: {beside: {enabled: true, p_start: 0.6, p_end: 0.1, anneal: 0.6, gap: [0.02, 0.15]}}   # as v39
   collect:
+    cell_speed: [0.15, 0.30]             # as v39, with
+    w_new_cell: 0.3
     pad_force_limit: 13.5
     open_gap: 0.07                       # a smaller hand: 5.5 to 10.7 cm at the search starts, 1 to 4 cm closed
     grip: {force_cap: 13.5}

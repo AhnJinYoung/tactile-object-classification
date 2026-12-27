@@ -22,6 +22,7 @@ from tacfind.control.grab import GrabHand, digit_forces
 from tacfind.control.latent_hand import LatentHand
 from tacfind.envs.arm_starts import ArmStarts
 from tacfind.envs.beside import Beside
+from tacfind.envs.beside_arm import BesideArm
 from tacfind.envs.collect import CollectTask
 from tacfind.envs.focus import Focus, weighted_pick
 from tacfind.envs.ik import height_range, lattice_q, solve_lattice
@@ -191,7 +192,9 @@ class BinEnv:
         self._build_bank(cfg.bank_size)
         self.real = Realism(self) if real_cfg(cfg) else None
         bs = getattr(cfg.start, "beside", None)
-        self.beside = Beside(self) if bs is not None and bs.enabled else None  # needs the bank's scenes
+        self.beside = None
+        if bs is not None and bs.enabled:  # needs the bank's scenes
+            self.beside = BesideArm(self) if self.arm_starts else Beside(self)
         if self.focus:
             self.focus.attach()
         self.last, self._mjm_textured = {}, None
@@ -689,7 +692,8 @@ class BinEnv:
             return None
         if self.arm_starts:
             top = self.tables.table_top() - self.table_z if self.tables else self.height
-            return self.arm_starts.draw(self.bank_top[pick], top, self.gen)
+            q = self.arm_starts.draw(self.bank_top[pick], top, self.gen)
+            return self.beside.arm(pick, q) if self.beside else q
         if self.tables:
             return self.tables.start_q(pick)
         u = torch.rand(self.n, 3, generator=self.gen, device=self.device)
@@ -822,6 +826,8 @@ class BinEnv:
             self.tables.draw(mask)
         pose, arm, hand = torch.where(mask[:, None, None], self.bank_pose[pick], current), self._start_q(pick), \
             self._start_hand()
+        if self.beside and self.arm_starts:  # its outline is that of its own aperture
+            hand = self.beside.hand(hand)
         lead = None
         if self.pregrasp is not None:  # reverse curriculum: some episodes start around an object (pregrasp.py)
             use, st = self.pregrasp.pick(mask)
@@ -982,6 +988,7 @@ class BinEnv:
         }
         if self.pressure:  # what a hand with pressure points reports replaces the true contacts
             groups |= self.pressure.read(own)
+            groups["tip_table"] = lambda: self.table_touch.sensed(*self.pressure.points(), own["pads"], first)
         point = torch.where(r["valid"][..., None], self.to_base(r["point_base"]), 0.0) if self.tables else \
             r["point_base"]  # the reading is in the world frame; the policy sees the robot's base frame
         pts = torch.cat([point, self.turn_to_base(r["normal_base"]), (r["force"] * r["valid"])[..., None]], -1)
