@@ -58,6 +58,7 @@ GROUP_SIZES = group_sizes(N_ARM, N_HAND)
 GRID = (3, 4)  # cells of the object zone (x, y): one object per cell, so up to 12 objects never overlap
 PRIV_PER_SLOT = 10  # object position relative to the tcp (3), 6-D rotation (6), is-target flag (1)
 # priv is padded to cfg.n_slots slots: empty slots are all zeros (their is-target flag included)
+PRIV_MAX = 20.0  # largest object position given to the critic, x 0.25 m: 5 m from the tcp, well outside the scene
 
 
 def plain(node):
@@ -902,7 +903,10 @@ class BinEnv:
         self.off_table |= off
         is_tgt = torch.nn.functional.one_hot(tgt, self.k).bool() & present[:, None]  # target absent: no slot
         tcp = sim.site_xpos[:, self.tcp_site]
-        priv = torch.cat([(pos - tcp[:, None]) / 0.25, rot6d(mat), is_tgt[..., None].float()], -1) * valid[..., None]
+        # an object flung away can be far outside the scene: unbounded, it gives the critic an absurd value, and that one
+        # sample's error dominates the whole update (v37 at 425 M steps)
+        rel = ((pos - tcp[:, None]) / 0.25).clamp(-PRIV_MAX, PRIV_MAX)
+        priv = torch.cat([rel, rot6d(mat), is_tgt[..., None].float()], -1) * valid[..., None]
         priv = torch.nn.functional.pad(priv, (0, 0, 0, cfg.n_slots - self.k))  # (N, n_slots, 10)
         info = {
             "touched": torch.where(per_slot.amax(1) > 0, lib_active.gather(1, per_slot.argmax(1, True))[:, 0], -1),
