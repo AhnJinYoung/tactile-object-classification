@@ -52,10 +52,16 @@ def checkpoint_step(m: int, per_iter: int, every: int = 96) -> int:
 
 
 def checkpoint_table(tests: dict[int, Path]) -> dict:
-    """Successes over all training objects per milestone, one object on the table, from both kinds of start."""
+    """Successes over all training objects per milestone, one object on the table, from both kinds of start, and the
+    attempts in which the hand pushes the object off the table."""
     total = lambda t, s: "{} of {}".format(*map(sum, zip(*object_counts(t, s).values())))  # noqa: E731
-    return {"head": ["Env steps", "Success, hand starts near the object", "Success, search start"],
-            "rows": [[f"{m} M", total(t, "near"), total(t, "search")] for m, t in tests.items()]}
+    objects = lambda t, s: (o for f in t.glob(f"{s}_[12]/results_train.json")  # noqa: E731
+                            for o in json.loads(f.read_text())["objects"])
+    fallen = lambda t, s: str(sum(o.get("pushed_off_attempts", 0) for o in objects(t, s)))  # noqa: E731
+    return {"head": ["Env steps", "Success, hand starts near the object", "Success, search start",
+                     "Pushed off the table, near", "Pushed off the table, search"],
+            "rows": [[f"{m} M", *(count(t, s) for count in (total, fallen) for s in ("near", "search"))]
+                     for m, t in tests.items()]}
 
 
 def scene_table(tests: dict[int, Path]) -> dict:

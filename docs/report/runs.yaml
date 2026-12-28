@@ -575,10 +575,9 @@
     table height, lean and position of the robot, delays, joint offsets, motor stiffness and strength, friction, sensor gain
     and dead points.
   outcome: >-
-    Running on 2 A100s of the cluster since 28 December 03:24 (600 M env steps planned). At 300 M steps it lifts the object in 136 of 300
-    attempts when it starts near it and in 54 of 300 from search starts (200 M: 128 and 42). In scenes with several objects 26 of 64
-    searches succeed. Its training success from search starts was flat at about 20 % from 125 M to 267 M steps; since its critic
-    has its own learning rate it has risen to 33 %, and is flat again since 320 M.
+    Running on 2 A100s of the cluster since 28 December 03:24 (600 M env steps planned). At 400 M steps it lifts the object in 139 of 300
+    attempts when it starts near it and in 62 of 300 from search starts (300 M: 136 and 54). In scenes with several objects 34 of
+    64 searches succeed (26). Its main loss: it pushes the object off the table in 85 of 300 search attempts (v39: 24).
 
 - version: v39
   stage: matcher

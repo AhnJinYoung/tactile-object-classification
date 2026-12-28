@@ -106,11 +106,15 @@ _Updated after every change or finished experiment. Last update: 2026-12-28._
   bounded force penalty as well.
 - **Measured for v38 at 300 M env steps:** 136 of 300 near, 54 of 300 from search starts, 26 of 64 searches in scenes with
   several objects. 2 s after the first touch a fingertip is still on the object in 46 % of the episodes (22 % at 200 M).
-  Search success in training rose from 20 to 33 % by 320 M after the critic was set apart and is flat again up to 380 M; near
-  an object it is flat at 61 %. It ends around 21:45 (estimate from the measured speed).
-- **Prediction for v38 (not a result):** gripping, not finding, limits it now, so the tests at 400 M are only a little better
-  than at 300 M; they decide whether this run is changed. In training it still searches better than v39, against the first
-  prediction.
+  Search success in training rose from 20 to 33 % by 320 M after the critic was set apart and to 38 % at 420 M; near an object
+  it is at 63 %. It ends around 21:45 (estimate from the measured speed).
+- **Measured for v38 at 400 M env steps:** 139 of 300 near, 62 of 300 from search starts, 34 of 64 searches in scenes with
+  several objects. It pushes the object off the table in 85 of 300 search attempts (23 at 100 M; v39: 24 at 302 M): its objects
+  start as close as 5 cm to the table edge next to the robot (v39: 10 cm) and nothing in the reward counts against it.
+- **Decision:** v38 goes on unchanged to 600 M. For the next G1 matcher: objects at least 10 cm from the edge and a cost for
+  pushing one off (to be approved).
+- **Prediction for v38 (not a result):** a few more searches succeed at 500 and 600 M; objects pushed off the table stay the main
+  loss.
 
 ### Future works
 
