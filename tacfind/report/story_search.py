@@ -36,11 +36,12 @@ def milestone_tests(store: Path) -> dict[int, Path]:
 
 
 def result_table(run: list[dict], ref: list[dict], names: tuple[str, str], step: float) -> dict:
-    """`COLUMNS` of run and reference at the same env step (mean of the last 10 logs)."""
+    """`COLUMNS` of run and reference at the same env step, or at the newest one of a version that is not there yet
+    (mean of the last 10 logs)."""
     show = lambda v: "not logged" if v != v else pct(v)  # noqa: E731
     return {"head": ["Version, env steps", *[label for _, label in COLUMNS]],
-            "rows": [[f"{n}, {step / 1e6:.0f} M", *[show(last_mean(rows, k, step)) for k, _ in COLUMNS]]
-                     for n, rows in zip(names, (run, ref))]}
+            "rows": [[f"{n}, {min(step, rows[-1]['step']) / 1e6:.0f} M",
+                      *[show(last_mean(rows, k, step)) for k, _ in COLUMNS]] for n, rows in zip(names, (run, ref))]}
 
 
 def checkpoint_step(m: int, per_iter: int, every: int = 96) -> int:

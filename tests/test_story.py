@@ -141,6 +141,8 @@ def test_v37_tables_find_every_milestone(tmp_path: Path) -> None:
     assert pair == [["a, 101 M", "4 of 20", "4 of 20"], ["b, 101 M", "4 of 20", "4 of 20"]]
     table = story_search.result_table([{"step": 1e6, "rollout/left_end_rate": 0.06}], [{"step": 1e6}], ("a", "b"), 1e6)
     assert [r[-1] for r in table["rows"]] == ["6.0 %", "not logged"]
+    behind = story_search.result_table([{"step": 3e6}], [{"step": 1e6}, {"step": 2e6}], ("a", "b"), 3e6)["rows"]
+    assert [r[0] for r in behind] == ["a, 3 M", "b, 2 M"]  # the reference is not there yet: its own step is shown
 
 
 def test_v37_diagnosis_reads_the_touch_measurements(tmp_path: Path) -> None:
