@@ -575,8 +575,9 @@
     table height, lean and position of the robot, delays, joint offsets, motor stiffness and strength, friction, sensor gain
     and dead points.
   outcome: >-
-    Running on 2 A100s of the cluster since 28 December 03:24 (600 M env steps planned). At 100 M steps it lifts the object in 121 of 300
-    attempts when it starts near it and in 24 of 300 from search starts. In scenes with several objects 12 of 64 searches succeed.
+    Running on 2 A100s of the cluster since 28 December 03:24 (600 M env steps planned). At 200 M steps it lifts the object in 128 of 300
+    attempts when it starts near it and in 42 of 300 from search starts. In scenes with several objects 22 of 64 searches succeed.
+    Its training success has been flat since 125 M steps, because the learning rate had lowered itself to its floor.
 
 - version: v39
   stage: matcher
@@ -593,6 +594,7 @@
     human-hand model, the random table height and the network are those of v37; it learns from random weights in one stage.
     Its learning rate goes down when the training steps get too large, which stopped v37.
   outcome: >-
-    Running on the RTX PRO 5000 since 28 December 01:41 (600 M env steps planned). At 101 M steps it lifts the object in 192 of 300
-    attempts when it starts near it (v37: 170) and in 7 of 300 from search starts (v37: 7). It finds objects more often and searches
-    calmly with an open hand, but does not react to a touch yet.
+    Running on the RTX PRO 5000 since 28 December 01:41 (600 M env steps planned). At 201 M steps it lifts the object in 192 of 300
+    attempts when it starts near it (v37: 174) and in 16 of 300 from search starts (v37: 8). It finds objects more often, but does
+    not close its hand on them yet. Since 205 M steps its critic has its own learning rate, because the shared one had
+    fallen so low that the learning had become very slow.

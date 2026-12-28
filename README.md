@@ -56,6 +56,8 @@ _Updated after every change or finished experiment. Last update: 2026-12-28._
   | Search starts | anywhere over the zone | 60 % -> 10 % of them low beside an object, 1 to 2 cm away at first, up to 15 cm later (`envs/beside.py`); counted apart |
   | KL at which an update ends | 0.02 (0.04 since 403 M) | 0.03 |
   | Learning rate | fixed, 3e-4 | follows the KL of the updates, 1e-5 to 3e-4 (`ppo.lr_adapt`, on since 5 M env steps) |
+  | Critic | shares the touch encoder and the learning rate with the actor | since 205 M env steps apart: own rate 3e-4, own gradient clip, no gradient into the encoder (`ppo.critic_lr`) |
+  | Force penalty | without bound | since 205 M env steps at most 250 N above the limits count per step (`collect.overforce_max`) |
 
   Measured before the start: on v37's own contacts the mark is right for 99.6 % of the table contacts and wrong for 6 %
   of the object contacts, mostly low flat ones. The hand starts 1.3 cm (first) and 7 cm (last) from the object in the
@@ -64,6 +66,14 @@ _Updated after every change or finished experiment. Last update: 2026-12-28._
 - **Measured at 101 M env steps (v37 at the same step):** 192 of 300 lifts from starts near the object (170), 7 of 300 from
   search starts (7), a touch within 5 s in 38 % of the searches (26 %). The hand searches at about 11 cm/s and open, but it
   does not slow down or close after a touch yet.
+- **Measured at 201 M env steps:** 192 of 300 lifts from starts near the object (v37: 174), 16 of 300 from search starts (8);
+  in scenes with several objects 1 of 64 searches succeeds, 17 never touch an object (30 at 101 M). The hand slows from 20 to
+  15 cm/s after a touch but does not close.
+- **Why the critic is apart since 205 M:** the shared learning rate had fallen to 1.5e-5 in v39 and 1.2e-5 in v38, and v38's
+  success had been flat since 125 M. Measured on a copy of v39's state with fresh, warmed-up Adam averages: at equal rate an
+  update changes the policy by a KL of 0.024 with the shared critic and 0.009 with the critic apart; without gain in the
+  first case (the gain itself is within the noise in both). **Prediction (not a result):** the actor's rate rises to 3e-5 to 5e-5
+  and search success grows faster than before within 50 M env steps.
 - **Prediction for v39 (not a result):** the hand slows to about 12 cm/s within 0.5 s of the first touch, as v36b does,
   and the search success passes v37's at the same step from about 200 M steps on.
 - **What: v38 (`blind_g1_revo2_ycb`, branch `exp/g1-revo2`)** trains on 2 A100s of the cluster since 28 December 03:24
@@ -86,6 +96,9 @@ _Updated after every change or finished experiment. Last update: 2026-12-28._
   scenes with several objects 12 of 64 searches succeed (v39: 0). So far the prediction below is wrong about the search.
   At the first touch the hand slows from 25 to 13 cm/s within 0.3 s and starts to close, which v39 does not do yet.
   It lifts objects up to its own head: a height limit is needed before the real robot.
+- **Measured for v38 at 200 M env steps:** 128 of 300 near, 42 of 300 from search starts, 22 of 64 searches in scenes with
+  several objects. Success in training is flat since 125 M (56 % near, 20 % search); it gets the critic apart and the bounded
+  force penalty next.
 - **Prediction for v38 (not a result):** it learns to lift from near starts as v37 did, but searches worse than v39 at the
   same step, because it cannot tell the table from an object as well.
 
@@ -132,8 +145,8 @@ page's Reports tab.
 <!-- runs:begin (generated from docs/report/runs.yaml) -->
 | Version | Name | Date | Reward | Physics | Env steps | Status | Outcome |
 |---|---|---|---|---|---|---|---|
-| v39 | matcher - slows down at a touch ★ | 2026-12-28 | new_point, new_object, lift, reach, new_cell, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 108.5 M | running | Running on the RTX PRO 5000 since 28 December 01:41 (600 M env steps planned). At 101 M steps it lifts the object in 192 of 300 attempts when it starts near it (v37: 170) and in 7 of 300 from search starts (v37: 7). It finds objects more often and searches calmly with an open hand, but does not react to a touch yet. |
-| v38 | matcher - Unitree G1, Revo 2 Touch hand ★ | 2026-12-27 | new_point, new_object, lift, reach, new_cell, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 113.0 M | running | Running on 2 A100s of the cluster since 28 December 03:24 (600 M env steps planned). At 100 M steps it lifts the object in 121 of 300 attempts when it starts near it and in 24 of 300 from search starts. In scenes with several objects 12 of 64 searches succeed. |
+| v39 | matcher - slows down at a touch ★ | 2026-12-28 | new_point, new_object, lift, reach, new_cell, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 208.7 M | running | Running on the RTX PRO 5000 since 28 December 01:41 (600 M env steps planned). At 201 M steps it lifts the object in 192 of 300 attempts when it starts near it (v37: 174) and in 16 of 300 from search starts (v37: 8). It finds objects more often, but does not close its hand on them yet. Since 205 M steps its critic has its own learning rate, because the shared one had fallen so low that the learning had become very slow. |
+| v38 | matcher - Unitree G1, Revo 2 Touch hand ★ | 2026-12-27 | new_point, new_object, lift, reach, new_cell, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 257.7 M | running | Running on 2 A100s of the cluster since 28 December 03:24 (600 M env steps planned). At 200 M steps it lifts the object in 128 of 300 attempts when it starts near it and in 42 of 300 from search starts. In scenes with several objects 22 of 64 searches succeed. Its training success has been flat since 125 M steps, because the learning rate had lowered itself to its floor. |
 | v37 | matcher - human-like hand, random table height ★ | 2026-12-27 | new_point, new_object, lift, reach, new_cell, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 468.2 M | stopped | Stopped at 468 M of 600 M env steps on 28 December 01:40 by the automatic guard, because the policy began to collapse a second time; v39 took over the RTX PRO 5000. The first collapse was at 425 M, after which the run continued from its 403 M checkpoint. Cause of the second: with the fixed learning rate a single training step changed the policy so much that every update had to be taken back. At 453 M, its best checkpoint, it lifts the object in 167 of 300 attempts when it starts near it, but in only 31 of 300 from search starts: the hand finds objects as fast as v36b's but does not slow down when it touches one, and loses it. Settings changed on the way at 62, 81, 155, 215 and 238 M steps (see the README). Two short tries before it were stopped at 33 M and 15 M steps: the empty hand rose from the table while searching. |
 | v36c | matcher - free grip, solid fingers, from scratch ★ | 2026-12-26 |  |  | n/a | stopped | Paused by the user at 27.8 M of 1000 M env steps on 26 December (50 minutes) to make room for v37; its checkpoint is kept and can be continued. |
 | v36b | matcher - free grip, from scratch ★ | 2026-12-24 | new_point, new_object, lift, reach, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 1000.3 M | done | Finished 1000 M env steps on 25 December (25.5 h on one RTX PRO 5000). Holds more firmly than v29 (firm grip 50 % of the carrying time against 31 %, same rule), but lifts fewer of the 30 objects: 247 against 268 of 300 attempts from near starts, 168 against 198 of 300 from search starts, mostly because of the pitcher, the wrench and the bleach bottle. More odd hand poses (44 % against 28 %) and more pad force (median 21 N against 18 N). |
