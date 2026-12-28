@@ -166,6 +166,8 @@ def test_pressing_on_the_table_alone_costs_a_share_of_the_overforce():
     assert torch.allclose(task(r, info, a, a)[2]["r/overforce"], torch.tensor([-0.04, -0.004]))
     task.skill = 1.0
     assert torch.allclose(task(r, info, a, a)[2]["r/overforce"], torch.tensor([-0.04, -0.04]))
+    task = make(options(w_overforce=-0.02, pad_force_limit=18.0, link_force_limit=50.0, overforce_max=1.5))
+    assert torch.allclose(task(r, info, a, a)[2]["r/overforce"], torch.tensor([-0.03, -0.03]))  # 2 N above, 1.5 count
 
 
 def test_an_empty_hand_pays_for_being_closed():

@@ -71,6 +71,7 @@ class ActorCritic(nn.Module):
         in_dim = obs_dim + dim + self.n_target + actor_priv_dim
         self.skip = 0 if actor_obs else obs_dim  # leading o_t columns the actor does not read
         self.actor, self.critic = mlp(in_dim - self.skip, *hidden, act_dim), mlp(in_dim + priv_dim, *hidden, 1)
+        self.critic_apart = False  # `ppo.critic_lr` (set by the trainer): the value loss trains the critic alone
         self.log_std = nn.Parameter(torch.full((act_dim,), init_log_std))
         with torch.no_grad():
             self.actor[-1].weight.mul_(0.01)  # near-zero initial actions
@@ -102,7 +103,7 @@ class ActorCritic(nn.Module):
         dist = Normal(self.actor(x[:, self.skip:]), self.log_std.exp().expand(x.shape[0], -1))
         if self.priv_dim:
             x = torch.cat([x, priv], -1)
-        return dist, self.critic(x).squeeze(-1)
+        return dist, self.critic(x.detach() if self.critic_apart else x).squeeze(-1)
 
     def widen_blind(self, state: dict[str, Tensor], prefix: str = "policy.") -> dict[str, Tensor]:
         """A blind policy's weights in this sighted `split_norm` policy's layout: zero columns for the target inputs

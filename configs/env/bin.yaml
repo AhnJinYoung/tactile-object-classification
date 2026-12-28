@@ -428,6 +428,7 @@ collect:                       # task collect: per-step weights, sense < lift < 
   pad_force_limit: 30.0        # N per pad (the real sensor's range)
   overforce_table: 1.0         # share of it a pad pays that feels only the table (tactile_table), at skill 0; 1 at skill 1
   link_force_limit: 50.0       # N, hand-link (non-pad) contact force on objects, per world
+  overforce_max: null          # N above the limits that count per step at most, all pads and links together; null: no bound
   pad_force_max: null          # N: a pad above it ends the episode as a failure (Sharpa's 50 N max load); null: off
   target:                      # target gate (envs/target_gate.py): the collect task becomes target finding
     enabled: false

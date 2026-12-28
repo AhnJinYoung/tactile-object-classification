@@ -50,6 +50,9 @@ ppo:
                        # stopped by target_kl before the last one, or halted by max_kl) and rises again after an update
                        # with all epochs whose last-epoch mean KL is below target_kl / 2; otherwise unchanged. Never
                        # above the stage's lr, never below 1e-5 (null: fixed lr)
+  critic_lr: null      # the critic's own fixed learning rate: the value loss then trains the critic alone and no longer
+                       # moves the touch encoder it shares with the actor, and each part has its own gradient clip
+                       # (null: one rate, one clip, the value loss also trains the encoder)
 loss:
   temperature: 0.1     # InfoNCE temperature of the contrastive loss
   uniform_t: 2.0       # kernel sharpness of the uniformity loss

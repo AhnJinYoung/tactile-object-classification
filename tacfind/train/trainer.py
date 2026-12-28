@@ -29,6 +29,7 @@ from tacfind.train.find import FindCaption, add_conf_sums, add_rel_sums, candida
 from tacfind.train.logger import RunLogger, gpu_mem_gb, rates, to_floats
 from tacfind.train.losses import chamfer_loss, confidence_loss, contrastive_loss, ppo_loss, uniformity_loss
 from tacfind.train.metrics import object_share, perception_metrics, scene_mask
+from tacfind.train.optimizer import make_optimizer
 from tacfind.train import structured_loss as aux_loss
 from tacfind.train.rollout import END_FIELDS, Rollout, future_flag, gae
 from tacfind.train.stages import Stage, matcher_inputs, overlaps, parse_stages
@@ -184,11 +185,8 @@ class Trainer:
         or SIGTERM saves ckpt/latest.pt (the last finished iteration) before stopping."""
         cfg, model = self.cfg, self.model
         params = model.set_trainable(stage.train)
-        opt = torch.optim.Adam(params, lr=stage.lr)
-        if optim_state is not None:
-            opt.load_state_dict(optim_state)  # with its learning rate, which `ppo.lr_adapt` may have lowered
-            if cfg.ppo.get("lr_adapt"):  # the stage's lr stays the upper limit, also when the resume lowers it
-                opt.param_groups[0]["lr"] = min(opt.param_groups[0]["lr"], stage.lr)
+        opt = make_optimizer(model, params, stage.lr, cfg.ppo.get("critic_lr"), optim_state,
+                             bool(cfg.ppo.get("lr_adapt")))
         try:
             self._iterations(stage, start, opt, params)
         except KeyboardInterrupt:
@@ -555,8 +553,9 @@ class Trainer:
                         total.backward()
                     if self.world > 1:
                         dist.mean_grads(params, self.world)
-                    norm = torch.nn.utils.clip_grad_norm_(params, cfg.optim.max_grad_norm)
-                    if not torch.isfinite(norm):  # the same averaged gradient on every worker: all skip together
+                    norms = [torch.nn.utils.clip_grad_norm_(g["params"], cfg.optim.max_grad_norm)
+                             for g in opt.param_groups]
+                    if not torch.isfinite(sum(norms)):  # the same averaged gradient everywhere: all workers skip
                         opt.zero_grad(set_to_none=True)
                         terms["ppo/skipped_steps"] = torch.ones((), device=self.dev)
                     opt.step()
