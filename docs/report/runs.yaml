@@ -578,7 +578,7 @@
     Running on 2 A100s of the cluster since 28 December 03:24 (600 M env steps planned). At 300 M steps it lifts the object in 136 of 300
     attempts when it starts near it and in 54 of 300 from search starts (200 M: 128 and 42). In scenes with several objects 26 of 64
     searches succeed. Its training success from search starts was flat at about 20 % from 125 M to 267 M steps; since its critic
-    has its own learning rate it has risen to 33 % (at 328 M).
+    has its own learning rate it has risen to 33 %, and is flat again since 320 M.
 
 - version: v39
   stage: matcher
@@ -595,7 +595,7 @@
     human-hand model, the random table height and the network are those of v37; it learns from random weights in one stage.
     Its learning rate goes down when the training steps get too large, which stopped v37.
   outcome: >-
-    Running on the RTX PRO 5000 since 28 December 01:41 (600 M env steps planned). At 201 M steps it lifts the object in 192 of 300
-    attempts when it starts near it (v37: 174) and in 16 of 300 from search starts (v37: 8). It finds objects more often, but does
-    not close its hand on them yet. Since 205 M steps its critic has its own learning rate, because the shared one had
-    fallen so low that the learning had become very slow.
+    Running on the RTX PRO 5000 since 28 December 01:41 (600 M env steps planned). At 302 M steps it lifts the object in 203 of 300
+    attempts when it starts near it (v37: 181) and in 38 of 300 from search starts (v37: 9). In scenes with several objects 29 of 64
+    searches succeed, up from 1 at 201 M steps. It now grips what it finds, but not at once after the touch, and it still misses
+    flat and tiny objects.
