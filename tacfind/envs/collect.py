@@ -257,6 +257,8 @@ class CollectTask:
             table = getattr(c, "overforce_table", 1.0)  # < 1: feeling for the table must not cost more than it finds
             share = torch.where(touch.any(2), 1.0, table + (1 - table) * self.skill)  # (N, 5)
             excess = ((raw - c.pad_force_limit).clamp(min=0) * share).sum(1) + (link - c.link_force_limit).clamp(min=0)
+            if getattr(c, "overforce_max", None):  # a broken contact reports 1e5 N and would ruin the critic
+                excess = excess.clamp(max=c.overforce_max)
             terms["r/overforce"] = c.w_overforce * excess
         if self.tempo:
             more, speed = self.tempo(success, ~sense & ~up.any(1), action, prev_action, self.skill)

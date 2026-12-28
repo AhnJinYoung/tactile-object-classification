@@ -27,6 +27,7 @@ SPLITS = {"train": "Training objects",
           "heldout": "Zero-shot objects (never seen in training; only their shape, a point cloud, is given)"}
 FORCE_LIMIT = 50.0  # N: the hand's maximum load; the real pad sensor reads up to 30 N
 SPRITE_WIDTH, SPRITE_COLS = 400, 8  # px per poster cell, cells per sprite row
+PACK_WIDTH = 1440  # px, the joined clips
 
 
 def import_showcase(src: Path, version: str, store: Path = STORE) -> Path:
@@ -53,8 +54,8 @@ def duration(clip: Path) -> float | None:
 
 
 def pack(clips: list[Path], out: Path) -> list[float] | None:
-    """Join `clips` (one encoding: they come from one recorder) into `out` without re-encoding. Kept while newer than
-    every clip and made from the same clip list (`out`.json).
+    """Join `clips` (one encoding: they come from one recorder) into `out`, `PACK_WIDTH` px wide: about half the size,
+    the page may hold 256 MiB in all. Kept while newer than every clip and made the same way (`out`.json).
 
     Returns:
         Start times of the clips in `out` and its end, s (len(clips) + 1), or None when a clip cannot be read or
@@ -63,7 +64,7 @@ def pack(clips: list[Path], out: Path) -> list[float] | None:
     meta, names = out.with_suffix(".json"), [c.name for c in clips]
     if out.is_file() and meta.is_file() and out.stat().st_mtime >= max(c.stat().st_mtime for c in clips):
         cached = json.loads(meta.read_text())
-        if cached["clips"] == names:
+        if cached["clips"] == names and cached.get("width") == PACK_WIDTH:
             return cached["bounds"]
     lengths = [duration(c) for c in clips]
     if not shutil.which("ffmpeg") or None in lengths:
@@ -71,13 +72,14 @@ def pack(clips: list[Path], out: Path) -> list[float] | None:
     out.parent.mkdir(parents=True, exist_ok=True)
     listing = out.with_suffix(".txt")
     listing.write_text("".join(f"file '{c.resolve()}'\n" for c in clips))
-    done = subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", str(listing), "-c", "copy",
-                           "-movflags", "+faststart", str(out)], capture_output=True)
+    done = subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", str(listing), "-vf",
+                           f"scale='min(iw,{PACK_WIDTH})':-2", "-c:v", "libx264", "-crf", "33", "-g", "50", "-preset",
+                           "slow", "-an", "-movflags", "+faststart", str(out)], capture_output=True)
     listing.unlink()
     if done.returncode != 0:
         return None
     bounds = [round(float(t), 3) for t in np.concatenate([[0.0], np.cumsum(lengths)])]
-    meta.write_text(json.dumps({"clips": names, "bounds": bounds}))
+    meta.write_text(json.dumps({"clips": names, "width": PACK_WIDTH, "bounds": bounds}))
     return bounds
 
 

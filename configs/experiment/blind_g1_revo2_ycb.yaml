@@ -8,7 +8,8 @@
 # From v39 (blind_touch_stop_ycb, UR10e): new cells pay less from 0.15 m/s on; pad contacts at the height of the lowest point
 # so far are marked as probably the table (tip_table; no normals here: the height alone decides); 60 % -> 10 % of the search
 # starts begin beside an object; the learning rate follows the KL of the updates (lr_adapt). Not its target_kl 0.03: that was
-# for 38 action numbers, here they are 13.
+# for 38 action numbers, here they are 13. From about 260 M steps on also its critic with an own learning rate (critic_lr) and its
+# bound on the force penalty (overforce_max): the one learning rate had fallen to its floor and success had stopped rising.
 defaults:
   - blind_human_hand_ycb
   - /robot/g1_revo2
@@ -28,8 +29,9 @@ env:
   collect:
     cell_speed: [0.15, 0.30]             # as v39, with
     w_new_cell: 0.3
+    overforce_max: 250.0
     pad_force_limit: 13.5
     open_gap: 0.07                       # a smaller hand: 5.5 to 10.7 cm at the search starts, 1 to 4 cm closed
     grip: {force_cap: 13.5}
     posture: null
-ppo: {lr_adapt: 1.5}
+ppo: {lr_adapt: 1.5, critic_lr: 3.0e-4}

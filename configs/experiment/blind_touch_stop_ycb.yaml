@@ -12,6 +12,9 @@
 #             (success_beside): success_search compares with v36b and v37
 #   update    target_kl 0.03: 0.02 was tuned for v36b's 28 action numbers; v37 has 38 and stopped after 1.2 passes
 #             per batch. lr_adapt 1.5: at the fixed lr v35 and v37 ended with nearly every step beyond max_kl
+#   critic    (from 205 M steps on) its own rate, the value loss no longer moves the encoder shared with the actor:
+#             it made two thirds of every policy change, and lr_adapt had lowered the one rate to its floor
+#   force     (from 205 M steps on) at most 250 N count in the force penalty: broken contacts report far more
 defaults:
   - blind_human_hand_ycb
   - _self_
@@ -25,4 +28,5 @@ env:
   collect:
     cell_speed: [0.15, 0.30]
     w_new_cell: 0.3
-ppo: {target_kl: 0.03, lr_adapt: 1.5}
+    overforce_max: 250.0
+ppo: {target_kl: 0.03, lr_adapt: 1.5, critic_lr: 3.0e-4}

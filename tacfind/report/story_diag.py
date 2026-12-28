@@ -6,6 +6,7 @@ checkpoint), `touch_response/<version>_<M>M.json` (tacfind/diagnostics/touch_res
 """
 
 import json
+from collections.abc import Iterable
 from pathlib import Path
 
 import matplotlib
@@ -29,10 +30,10 @@ AROUND = (("touching", "a fingertip is on the object", 100, "% of episodes"),
           ("speed_m_s", "hand speed", 100, "cm/s"), ("gap_m", "gap between thumb and fingers", 100, "cm"))
 
 
-def collapse_figure(run: list[dict], gone: list[dict], ref: list[dict], names: tuple[str, str], at: float,
-                    path: Path) -> None:
+def collapse_figure(run: list[dict], gone: list[dict], ref: list[dict], names: tuple[str, str],
+                    at: list[float], path: Path) -> None:
     """`SIGNALS` against million env steps: run (orange), its discarded part `gone` (grey), reference (blue); a dashed
-    line at the collapse, `at` million env steps."""
+    line at each collapse, `at` million env steps."""
     with plt.rc_context(BIG):
         fig, axes = plt.subplots(2, 3, figsize=(16, 8.4))
         for ax, (key, title, scale, unit, w) in zip(axes.flat, SIGNALS):
@@ -41,7 +42,8 @@ def collapse_figure(run: list[dict], gone: list[dict], ref: list[dict], names: t
                 x, y = smoothed(rows, key, scale, w)
                 if len(y):
                     ax.plot(x, y, color=color, lw=2.4 if w > 1 else 1.4, label=name)
-            ax.axvline(at, color=MARK, ls="--", lw=1.4)
+            for x in at:
+                ax.axvline(x, color=MARK, ls="--", lw=1.4)
             ax.set_xlim(0, max(gone[-1]["step"], run[-1]["step"]) / 1e6)
             if key == "loss/value":
                 ax.set_yscale("log")
@@ -50,7 +52,7 @@ def collapse_figure(run: list[dict], gone: list[dict], ref: list[dict], names: t
             ax.set_title(title, loc="left")
             ax.set_ylabel(unit)
         axes[0, 1].legend(loc="upper left", frameon=False)
-        axes[0, 0].annotate("collapse", (at, 96), xytext=(-6, 0), textcoords="offset points", ha="right", va="top",
+        axes[0, 0].annotate("collapses", (at[0], 96), xytext=(-6, 0), textcoords="offset points", ha="right", va="top",
                             fontsize=13)
         for ax in axes[1]:
             ax.set_xlabel("million env steps")
@@ -65,15 +67,22 @@ def responses(store: Path) -> dict[tuple[str, int], dict]:
             for d in sorted(found, key=lambda d: (d["version"], d["env_steps"]))}
 
 
+def near(m: int, steps: Iterable[int]) -> int | None:
+    """The step within 2 M of `m` (million env steps), None without one: runs save at 100 M or at 101 M."""
+    return next((s for s in steps if abs(s - m) <= 2), None)
+
+
 def touch_figure(data: dict[tuple[str, int], dict], names: tuple[str, str], path: Path) -> None:
     """`AROUND` from 1 s before to 4 s after the first touch of a search: the newest checkpoint both versions have
-    (solid) and the oldest one (dashed); run orange, reference blue."""
-    both = sorted({m for v, m in data if v == names[0]} & {m for v, m in data if v == names[1]})
+    (solid) and the oldest one (dashed, if there are two); run orange, reference blue."""
+    own, other = (sorted(m for v, m in data if v == n) for n in names)
+    both = [m for m in own if near(m, other)]
     with plt.rc_context(BIG):
         fig, axes = plt.subplots(1, 3, figsize=(16, 4.8))
         for ax, (key, title, scale, unit) in zip(axes, AROUND):
             for v, color in ((names[1], REF), (names[0], RUN)):
-                for m, ls in ((both[0], "--"), (both[-1], "-")):
+                for m, ls in {both[0]: "--", both[-1]: "-"}.items():
+                    m = m if v == names[0] else near(m, other)
                     d = data[v, m]["first_touch"]
                     y = [np.nan if q is None else q * scale for q in d[key]]
                     ax.plot(d["seconds"], y, color=color, ls=ls, lw=2.6 if ls == "-" else 1.8, label=f"{v}, {m} M")
