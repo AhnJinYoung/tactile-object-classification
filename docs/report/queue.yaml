@@ -1,0 +1,36 @@
+# The run queue at the top of the report's Results tab (tacfind/report/queue.py). Words only: every number is read from
+# the run files. `running` and `next` are in order; names and stars come from runs.yaml.
+running:
+  - version: v39
+    what: The robot arm learns to slow down and close its hand as soon as it touches something.
+    machine: RTX PRO 5000 workstation
+  - version: v38
+    what: "The same task on a second robot: a seated Unitree G1 with the Revo 2 Touch hand."
+    machine: 2 x A100, cluster
+
+next:
+  - version: v24d
+    what: The arm learns from zero to find, grasp and lift a new set of objects by touch, Google's scanned household objects.
+    waits_for: a free machine
+  - version: v25
+    what: Learns to recognise by touch whether the object under the fingers is the one it is looking for.
+    waits_for: v24d
+  - version: v26
+    what: "Puts both together: the arm searches the table for one given object and lifts only that one."
+    waits_for: v25
+  - version: v27
+    what: The touch recognition also learns how soft or hard each part of an object is.
+    waits_for: v26
+  - version: v28
+    what: The search for one given object again, now also using how soft the object feels.
+    waits_for: v27
+  - version: v21
+    what: The search is trained with more realistic weight, balance and friction of the objects.
+    waits_for: v28
+  - version: v22
+    what: The arm is paid for resting its fingers on an object for a moment, so that it can recognise it before moving on.
+    waits_for: v28
+  - version: v23
+    what: "Both changes together: resting on an object and the more realistic physics."
+    waits_for: v28
+next_note: "Still open: whether these runs use the larger network."

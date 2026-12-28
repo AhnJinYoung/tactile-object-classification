@@ -1,0 +1,91 @@
+/* Results tab, the run queue (queue.js): cards of the running experiments, the queue behind them, the last finished. */
+.q-board { --q-hatch: color-mix(in srgb, var(--accent) 45%, var(--panel)); }
+.q-board ol, .q-board ul { list-style: none; margin: 0; padding: 0; }
+.q-good { --q: var(--good); } .q-mixed { --q: var(--warn); } .q-bad { --q: var(--bad); } .q-none { --q: var(--muted); }
+.q-cards { display: grid; gap: 1.1rem; }
+.q-card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 1.1rem 1.3rem 1.2rem; min-width: 0; }
+.q-card header { display: flex; flex-wrap: wrap; gap: 0.5rem 1.5rem; justify-content: space-between; align-items: flex-start; }
+.q-card header > div { flex: 1 1 18rem; min-width: 0; }
+.q-card h3 { margin: 0; font-size: 1.15rem; overflow-wrap: anywhere; }
+.q-card header p { font-size: 1rem; color: var(--muted); }
+.q-open-report { font-weight: 600; white-space: nowrap; }
+
+/* progress */
+.q-progress { margin-top: 0.8rem; font-variant-numeric: tabular-nums; }
+.q-head { display: flex; flex-wrap: wrap; gap: 0 0.8rem; align-items: baseline; margin-bottom: 0.35rem; }
+.q-percent { font-size: 2rem; font-weight: 700; line-height: 1.15; letter-spacing: -0.02em; }
+.q-now { color: var(--muted); }
+.q-bar { position: relative; height: 22px; border-radius: 6px; overflow: hidden; background: var(--accent-soft); }
+.q-bar > * { position: absolute; top: 0; bottom: 0; }
+.q-solid { left: 0; background: var(--accent); }
+.q-guess { background: repeating-linear-gradient(135deg, var(--q-hatch) 0 4px, var(--accent-soft) 4px 8px); }
+.q-bar i { width: 1px; background: var(--panel); opacity: 0.75; }
+.q-scale { position: relative; height: 1.2rem; margin-top: 0.15rem; font-size: 0.75rem; color: var(--muted); }
+.q-scale span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+.q-scale span:first-child { transform: none; } .q-scale span:last-child { transform: translateX(-100%); }
+.q-news { margin: 0.1rem 0 0; font-size: 0.8rem; color: var(--muted); }
+.q-stale { color: var(--warn); font-weight: 600; }
+.q-facts { display: flex; flex-wrap: wrap; gap: 0.7rem 2.6rem; margin: 0.8rem 0 0; }
+.q-facts dt, .q-label { font-size: 0.8rem; color: var(--muted); }
+.q-facts dd { margin: 0; display: flex; flex-wrap: wrap; gap: 0 0.6rem; }
+.q-facts dd > span { color: var(--muted); }
+.q-facts dd > .q-chip { color: var(--fg); }
+.q-chip { display: inline-flex; align-items: center; gap: 0.4rem; font-weight: 600; }
+.q-chip svg { width: 16px; height: 16px; flex: none; fill: none; stroke: var(--accent); stroke-width: 1.4; }
+
+/* health and success */
+.q-body { display: grid; grid-template-columns: 190px minmax(0, 1fr) minmax(0, 1.25fr); gap: 1.2rem 2rem; align-items: center;
+  margin-top: 1.1rem; padding-top: 1.1rem; border-top: 1px solid var(--line); }
+.q-gauge { text-align: center; }
+.q-gauge svg { display: block; width: 100%; max-width: 190px; margin: 0 auto; }
+.q-zone { fill: none; stroke: var(--q); stroke-width: 20; opacity: 0.32; }
+.q-zone.q-on { opacity: 1; }
+.q-needle, .q-hub { fill: var(--fg); }
+.q-word { font-size: 1.15rem; font-weight: 700; color: var(--q); margin-top: 0.2rem; }
+.q-checks { display: grid; gap: 0.75rem; }
+.q-checks li { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 0.65rem; align-items: start; }
+.q-checks b, .q-checks span { display: block; line-height: 1.35; }
+.q-checks span { color: var(--muted); }
+.q-light { width: 20px; height: 20px; fill: var(--q); }
+.q-light .q-sign { fill: none; stroke: var(--panel); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.q-light .q-open { fill: none; stroke: var(--q); stroke-width: 2; stroke-dasharray: 3 3; }
+.q-rates { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem 1.6rem; align-items: end; }
+.q-value { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0 0.6rem;
+  font-variant-numeric: tabular-nums; }
+.q-value b { font-size: 1.5rem; line-height: 1.3; }
+.q-value span { font-size: 0.75rem; color: var(--muted); }
+.q-rate svg { display: block; width: 100%; height: auto; }
+.q-line { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.q-dot { fill: var(--accent); }
+.q-base { stroke: var(--line); }
+.q-goal { stroke: var(--good); stroke-width: 1.4; stroke-dasharray: 5 4; }
+
+/* the queue behind them, and what finished */
+.q-lists { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 0 2.6rem; margin-top: 0.6rem; }
+.q-next li { position: relative; display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; gap: 0 0.8rem; padding-bottom: 0.9rem; }
+.q-next li:not(:last-child)::before { content: ""; position: absolute; left: 13px; top: 28px; bottom: 0; width: 2px; background: var(--line); }
+.q-num { width: 28px; height: 28px; box-sizing: border-box; border-radius: 50%; border: 2px solid var(--line); background: var(--panel);
+  display: grid; place-items: center; font-size: 0.85rem; font-weight: 700; }
+.q-next li:first-child .q-num { border-color: var(--accent); color: var(--accent); }
+.q-item { padding-top: 0.2rem; }
+.q-item p, .q-recent p { margin: 0.1rem 0 0; color: var(--muted); }
+.q-wait { font-size: 0.8rem; color: var(--muted); padding-top: 0.3rem; white-space: nowrap; }
+.q-note { color: var(--muted); font-size: 0.85rem; }
+.q-recent li { padding: 0.2rem 0 0.8rem 0.9rem; border-left: 3px solid var(--line); margin-bottom: 0.7rem; }
+.q-recent a { font-weight: 600; }
+.q-when { display: block; font-size: 0.8rem; color: var(--muted); }
+.q-recent p { font-size: 0.85rem; }
+.q-older { margin-top: 1.4rem; border-top: 1px solid var(--line); padding-top: 0.8rem; }
+.q-older > summary { cursor: pointer; font-weight: 600; }
+@media (max-width: 960px) {
+  .q-body { grid-template-columns: 170px minmax(0, 1fr); }
+  .q-rates { grid-column: 1 / -1; }
+  .q-lists { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 560px) {
+  .q-card { padding: 0.9rem 0.9rem 1rem; }
+  .q-body { grid-template-columns: minmax(0, 1fr); }
+  .q-rates { gap: 1rem; }
+  .q-next li { grid-template-columns: 28px minmax(0, 1fr); }
+  .q-wait { grid-column: 2; padding-top: 0.1rem; }
+}

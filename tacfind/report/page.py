@@ -11,17 +11,19 @@ from pathlib import Path
 from tacfind.report.configs import CONFIGS, REPO, config_sources
 from tacfind.report.gso_physics import FOLDER as GSO67, physics_files, physics_section
 from tacfind.report.gso_section import FOLDER as GSO, gso_files, gso_section
-from tacfind.report.runs import collect_runs, load_notes, planned
+from tacfind.report.queue import QUEUE, queue_data
+from tacfind.report.runs import collect_runs
 from tacfind.report.specs import load_specs
 from tacfind.report.sprites import sheet
 from tacfind.report.versions import VERSIONS, collect_versions
 
 SRC = REPO / "docs" / "report" / "src"
-SCRIPTS = ("symbols.js", "compose.js", "charts.js", "diagram.js", "scene.js", "results.js", "arch.js", "selection.js",
-           "gallery.js", "gso.js", "gso_edits.js", "gso_edit_ui.js", "gso_groups.js", "gso_set.js", "gso_phys.js",
-           "gso_set_view.js", "objects_tab.js", "showcase.js", "evaluation.js", "failures.js", "perception.js",
-           "tracedraw.js", "trace.js", "probe.js", "confuse.js", "story.js", "reports.js", "app.js")  # load order
-STYLES = ("style.css", "failures.css", "gso.css", "gso_groups.css", "gso_phys.css")
+# In load order.
+SCRIPTS = ("symbols.js", "compose.js", "charts.js", "diagram.js", "scene.js", "queue.js", "results.js", "arch.js",
+           "selection.js", "gallery.js", "gso.js", "gso_edits.js", "gso_edit_ui.js", "gso_groups.js", "gso_set.js",
+           "gso_phys.js", "gso_set_view.js", "objects_tab.js", "showcase.js", "evaluation.js", "failures.js",
+           "perception.js", "tracedraw.js", "trace.js", "probe.js", "confuse.js", "story.js", "reports.js", "app.js")
+STYLES = ("style.css", "queue.css", "failures.css", "gso.css", "gso_groups.css", "gso_phys.css")
 ROBOT_FRAME = "table_sanity_150.png"  # a rendered frame of our scene: arm, hand and objects on the table
 ENV_VIDEO = "table_sanity.mp4"  # scripted explorer, no learning (environment check)
 YCB_FILE = REPO / "tacfind" / "envs" / "ycb.py"
@@ -31,10 +33,9 @@ GALLERY = "objects"  # runs/dev/objects/: written by tacfind/report/gallery.py (
 SPRITE_QUALITY = 80  # WebP quality of the object sprites (their cells were saved at 60 and 70)
 
 
-def page_data(runs_dir: Path, notes_path: Path, configs: Path = CONFIGS) -> dict:
-    """Everything the page shows. Video paths are relative to the page (`videos/<run>/<file>`)."""
-    sources, notes = config_sources(configs), load_notes(notes_path)
-    runs = collect_runs(runs_dir, sources, notes)
+def page_data(runs_dir: Path, configs: Path = CONFIGS) -> dict:
+    """Everything the page shows. Video paths are relative to the page (`videos/dev/<file>`)."""
+    sources = config_sources(configs)
     dev = runs_dir / "dev"
     frame = robot_frame(dev)
     gso = gso_section(dev / GSO)
@@ -42,7 +43,7 @@ def page_data(runs_dir: Path, notes_path: Path, configs: Path = CONFIGS) -> dict
         gso["physics"] = physics_section(dev / GSO67)
     return {
         "generated": date.today().isoformat(),
-        "runs": runs, "planned": planned(sources, runs, notes), "config": sources, "specs": load_specs(),
+        "runs": collect_runs(runs_dir, sources), "config": sources, "specs": load_specs(),
         "envCheck": {"video": f"videos/dev/{ENV_VIDEO}"} if (dev / ENV_VIDEO).is_file() else None,
         "ycb": ycb_splits(), "gallery": object_gallery(dev / GALLERY), "gso": gso,
         "robotImage": f"images/{frame.name}" if frame else None,
@@ -99,8 +100,7 @@ def object_gallery(cache: Path) -> dict | None:
 def side_files(data: dict, runs_dir: Path) -> dict[str, Path]:
     """{published path: source file} of every video, image and sprite the page references."""
     dev = runs_dir / "dev"
-    out = {f"videos/{r['id']}/{v['file']}": runs_dir / r["id"] / "videos" / v["file"] for r in data["runs"]
-           for v in r["videos"]}
+    out = {}
     if data["envCheck"]:
         out[data["envCheck"]["video"]] = dev / ENV_VIDEO
     if data["robotImage"]:
@@ -121,8 +121,8 @@ def render_html(data: dict, src: Path = SRC) -> str:
     return html
 
 
-def build(runs_dir: Path, out_dir: Path, notes_path: Path, configs: Path = CONFIGS,
-          versions: Path = VERSIONS, max_files: int = MAX_FILES) -> tuple[Path, dict, dict]:
+def build(runs_dir: Path, out_dir: Path, configs: Path = CONFIGS,
+          versions: Path = VERSIONS, queue: Path = QUEUE, max_files: int = MAX_FILES) -> tuple[Path, dict, dict]:
     """Write out_dir/index.html and copy the side files next to it (videos/, images/, objects/ sprites, reports/ figures
     and videos of the run versions listed in `versions`, fetched into runs_dir/reports/). Refuses, before writing
     anything, a page with more than `max_files` files in all (the published artifact holds at most 512).
@@ -130,7 +130,8 @@ def build(runs_dir: Path, out_dir: Path, notes_path: Path, configs: Path = CONFI
     Returns:
         (page path, page data, {published path: copied file}).
     """
-    data = page_data(runs_dir, notes_path, configs)
+    data = page_data(runs_dir, configs)
+    data["queue"] = queue_data(versions, runs_dir / "reports", queue)
     data["reports"], report_files = collect_versions(versions, runs_dir / "reports")
     side = {rel: src for rel, src in {**side_files(data, runs_dir),
                                       **report_files}.items() if src.is_file()}

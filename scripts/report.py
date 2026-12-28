@@ -1,6 +1,6 @@
-"""Build the report page: docs/report/build/index.html (+ side files), from runs/, configs/, docs/report/notes.yaml
-and the run versions of docs/report/runs.yaml (fetched into runs/reports/ by scripts/milestone.py); also refreshes
-the README "Runs" table.
+"""Build the report page: docs/report/build/index.html (+ side files), from runs/, configs/ and the hand-typed
+files of docs/report/ (notes.yaml, queue.yaml, runs.yaml; the versions' run files are fetched into runs/reports/ by
+scripts/milestone.py); also refreshes the README "Runs" table.
 
     python scripts/report.py                 # then publish docs/report/build/index.html with its side files
     python scripts/report.py --objects       # first render the object gallery into runs/dev/objects/ (CPU, minutes;
@@ -21,7 +21,6 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--runs", type=Path, default=REPO / "runs", help="directory of run directories")
     parser.add_argument("--out", type=Path, default=REPO / "docs" / "report" / "build", help="output directory")
-    parser.add_argument("--notes", type=Path, default=REPO / "docs" / "report" / "notes.yaml", help="comments file")
     parser.add_argument("--objects", action="store_true", help="render the object gallery first (CPU MuJoCo, EGL)")
     args = parser.parse_args()
     if args.objects:
@@ -31,11 +30,10 @@ def main() -> None:
         from tacfind.envs.bin_env import plain
         from tacfind.report.gallery import render_gallery
         render_gallery(plain(OmegaConf.load(REPO / "configs" / "env" / "bin.yaml")), args.runs / "dev" / "objects")
-    page, data, copied = build(args.runs, args.out, args.notes)
+    page, data, copied = build(args.runs, args.out)
     rel = lambda p: p.resolve().relative_to(REPO) if p.resolve().is_relative_to(REPO) else p  # noqa: E731
     print(f"page: {rel(page)} ({page.stat().st_size / 1024:.0f} KiB)")
     print(f"runs: {len(data['runs'])} ({', '.join(r['id'] for r in data['runs']) or 'none yet: the page shows the empty state'})")
-    print(f"planned presets without a run: {len(data['planned'])}")
     versions = data["reports"]["versions"]
     print(f"run versions: {', '.join(v['version'] + ('' if v['fetched'] else ' (not fetched)') for v in versions)}; "
           f"README runs table {'updated' if update_readme(data['reports']) else 'unchanged'}")
