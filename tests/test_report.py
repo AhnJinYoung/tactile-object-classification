@@ -164,8 +164,8 @@ def test_ideas_tab_is_inlined_and_cannot_break_the_page(tmp_path):
     html = render_html({"note": "{{IDEAS}}"})
     body, script = html.split("<script", 1)
     section = body.split('<section id="view-ideas" aria-labelledby="tab-ideas" hidden>')[1].split("</section>")[0]
-    assert 'href="#ideas" id="tab-ideas"' in body and "{{" not in body and ".ideas-fig" in body
-    assert section.count("<svg") == section.count("<figcaption>") - 1 == 2 and "data:" not in section
+    assert 'href="#ideas" id="tab-ideas"' in body and "{{" not in body and "#view-ideas .ideas-cards" in body
+    assert section.count('<li class="panel">') == section.count("Tight nut: ") == 8 and "data:" not in section
     (tmp_path / "ideas.html").write_text("<p>{{DATA}} {{SCRIPTS}}</p>")
     other = render_html({"note": "{{IDEAS}}"}, ideas=tmp_path / "ideas.html")
     assert "<p>{{DATA}} {{SCRIPTS}}</p>" in other and other.split("<script", 1)[1] == script
