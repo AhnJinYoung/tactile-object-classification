@@ -1,6 +1,7 @@
-"""Builds the report page: collects runs, configs and module specs into one JSON blob and inlines it, the stylesheet
-and the scripts of `docs/report/src/` into a single HTML file (opens offline; videos, images and sprites sit next to
-it: no data URIs, which keep a shared artifact from being opened outside the organization)."""
+"""Builds the report page: collects runs, configs and module specs into one JSON blob and inlines it, the hand-written
+Ideas tab (`docs/report/ideas.html`), the stylesheets and the scripts of `docs/report/src/` into a single HTML file
+(opens offline; videos, images and sprites sit next to it: no data URIs, which keep a shared artifact from being opened
+outside the organization)."""
 
 import ast
 import json
@@ -18,12 +19,13 @@ from tacfind.report.sprites import sheet
 from tacfind.report.versions import VERSIONS, collect_versions
 
 SRC = REPO / "docs" / "report" / "src"
+IDEAS = REPO / "docs" / "report" / "ideas.html"  # the Ideas tab: an HTML fragment written by hand
 # In load order.
 SCRIPTS = ("symbols.js", "compose.js", "charts.js", "diagram.js", "scene.js", "queue.js", "results.js", "arch.js",
            "selection.js", "gallery.js", "gso.js", "gso_edits.js", "gso_edit_ui.js", "gso_groups.js", "gso_set.js",
            "gso_phys.js", "gso_set_view.js", "objects_tab.js", "showcase.js", "evaluation.js", "failures.js",
            "perception.js", "tracedraw.js", "trace.js", "probe.js", "confuse.js", "story.js", "reports.js", "app.js")
-STYLES = ("style.css", "queue.css", "failures.css", "gso.css", "gso_groups.css", "gso_phys.css")
+STYLES = ("style.css", "queue.css", "ideas.css", "failures.css", "gso.css", "gso_groups.css", "gso_phys.css")
 ROBOT_FRAME = "table_sanity_150.png"  # a rendered frame of our scene: arm, hand and objects on the table
 ENV_VIDEO = "table_sanity.mp4"  # scripted explorer, no learning (environment check)
 YCB_FILE = REPO / "tacfind" / "envs" / "ycb.py"
@@ -111,12 +113,12 @@ def side_files(data: dict, runs_dir: Path) -> dict[str, Path]:
     return out | gso_files(gso, dev / GSO) | physics_files(gso.get("physics"), dev / GSO67)
 
 
-def render_html(data: dict, src: Path = SRC) -> str:
-    """The single-file page."""
+def render_html(data: dict, src: Path = SRC, ideas: Path = IDEAS) -> str:
+    """The single-file page. The Ideas fragment goes in last, so no text in it is taken for a placeholder."""
     blob = json.dumps(data, separators=(",", ":")).replace("<", "\\u003c")
     scripts = "\n".join((src / name).read_text() for name in SCRIPTS)
     html, style = (src / "page.html").read_text(), "\n".join((src / n).read_text() for n in STYLES)
-    for key, value in (("STYLE", style), ("DATA", blob), ("SCRIPTS", scripts)):
+    for key, value in (("STYLE", style), ("DATA", blob), ("SCRIPTS", scripts), ("IDEAS", ideas.read_text())):
         html = html.replace(f"{{{{{key}}}}}", value, 1)
     return html
 

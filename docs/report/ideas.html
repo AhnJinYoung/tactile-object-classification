@@ -1,0 +1,265 @@
+<!-- Tab "Ideas" of the report page: hand-written working notes, edited here and inlined by tacfind/report/page.py.
+     Styles: src/ideas.css. Both figures are plain SVG; their colours come from the page's CSS variables. -->
+<h2 class="ideas-title">Next step: a general contact feeling</h2>
+<p class="muted">Working notes of 28 December 2026. Nothing on this tab has been run yet.</p>
+
+<h2>The goal</h2>
+<p>A blind craftsman knows that a nut is tight because it stops turning while the force climbs. A camera sees the nut
+  stop, but not why. We want one learned contact feeling that many tasks can use: knowing when an assembly is finished,
+  finding an object, inserting a part, turning a page.</p>
+
+<figure class="panel">
+  <div class="scroll-x">
+    <svg class="ideas-fig" viewBox="0 0 1160 560" role="img" aria-label="Two panels, almost tight and tight. The drawings of the nut on its bolt are the same. The turning force stays low for the nut that is almost tight and climbs steeply at the end for the tight nut.">
+      <defs>
+        <marker id="ideas-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto">
+          <path class="ideas-head" d="M0 0 L10 5 L0 10 Z"/>
+        </marker>
+        <!-- origin: bolt axis, top face of the plate -->
+        <g id="ideas-nut">
+          <path class="ideas-metal" d="M-66 28 H66 V62 L58 70 H-58 L-66 62 Z"/>
+          <path class="ideas-edge" d="M-33 28 V70 M33 28 V70"/>
+          <rect class="ideas-plate" x="-170" y="0" width="340" height="28"/>
+          <path class="ideas-metal" d="M-32 -56 V-130 L-24 -138 H24 L32 -130 V-56 Z"/>
+          <path class="ideas-edge" d="M-32 -118 L32 -126 M-32 -106 L32 -114 M-32 -94 L32 -102 M-32 -82 L32 -90 M-32 -70 L32 -78 M-32 -58 L32 -66"/>
+          <path class="ideas-metal" d="M-68 0 V-48 Q-51 -60 -34 -48 Q0 -64 34 -48 Q51 -60 68 -48 V0 Z"/>
+          <path class="ideas-edge" d="M-34 -48 V0 M34 -48 V0"/>
+          <path class="ideas-turn" d="M-62 -108 C-62 -84 58 -84 64 -102"/>
+          <path class="ideas-tip" d="M68 -119 L74 -99 L55 -103 Z"/>
+          <text class="ideas-label" x="86" y="-108">one more</text>
+          <text class="ideas-label" x="86" y="-88">small push</text>
+        </g>
+      </defs>
+
+      <text class="ideas-h" x="260" y="28" text-anchor="middle">Almost tight</text>
+      <text class="ideas-h" x="900" y="28" text-anchor="middle">Tight</text>
+      <rect class="ideas-back" x="20" y="44" width="480" height="256" rx="8"/>
+      <rect class="ideas-back" x="660" y="44" width="480" height="256" rx="8"/>
+      <use href="#ideas-nut" x="260" y="206"/>
+      <use href="#ideas-nut" x="900" y="206"/>
+      <path class="ideas-sign" d="M556 154 H604 M556 172 H604"/>
+      <text x="580" y="212" text-anchor="middle">looks the same</text>
+
+      <path class="ideas-line" d="M60 520 V336" marker-end="url(#ideas-arrow)"/>
+      <path class="ideas-line" d="M60 520 H500" marker-end="url(#ideas-arrow)"/>
+      <text transform="translate(42 430) rotate(-90)" text-anchor="middle">turning force</text>
+      <text x="280" y="546" text-anchor="middle">turn angle</text>
+      <path class="ideas-curve" d="M62 492 H470"/>
+
+      <path class="ideas-line" d="M700 520 V336" marker-end="url(#ideas-arrow)"/>
+      <path class="ideas-line" d="M700 520 H1140" marker-end="url(#ideas-arrow)"/>
+      <text transform="translate(682 430) rotate(-90)" text-anchor="middle">turning force</text>
+      <text x="920" y="546" text-anchor="middle">turn angle</text>
+      <path class="ideas-curve" d="M702 492 H1050"/>
+      <path class="ideas-curve ideas-climb" d="M1050 492 C1072 492 1078 470 1084 440 L1102 350"/>
+      <path class="ideas-sign" d="M556 404 H604 M556 422 H604 M592 386 L568 440"/>
+      <text x="580" y="474" text-anchor="middle">feels different</text>
+    </svg>
+  </div>
+  <figcaption>Sketch, not measured data. The two nuts look the same. One more small push tells them apart: the left nut
+    turns on at a low force, the right one hardly moves and the force climbs.</figcaption>
+</figure>
+
+<h2>What we mean by contact feeling</h2>
+<p class="note"><strong>Contact feeling is how the world answers when the hand pushes.</strong></p>
+<p>The learned vector is good if it tells what any small push would do next: what moves, what resists, what gives way.
+  People do not have to be able to read it.</p>
+<p>"Stuck" alone is not enough. It can mean a tight nut, a crossed thread or slipping fingers. Motion, force and what
+  happened before tell them apart:</p>
+<figure>
+  <div class="scroll-x">
+    <table class="ideas-wide">
+      <thead><tr><th>Situation</th><th>What moves</th><th>What the force does</th><th>What happened before</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Nut running down</th><td>The nut turns with the fingers</td><td>Low and steady</td><td>The thread has caught</td></tr>
+        <tr><th scope="row">Nut tight</th><td>Almost nothing</td><td>Climbs fast</td><td>Several easy turns</td></tr>
+        <tr><th scope="row">Thread crossed</th><td>Almost nothing, the nut sits tilted</td><td>Climbs early</td><td>Less than about one turn</td></tr>
+        <tr><th scope="row">Fingers slipping</th><td>The fingers turn, the nut does not</td><td>Stops rising</td><td>Any of the above</td></tr>
+        <tr><th scope="row">Peg finds its hole</th><td>The peg suddenly moves down</td><td>Drops</td><td>Sliding over a surface</td></tr>
+        <tr><th scope="row">Lid snaps shut</th><td>A small jump, then nothing</td><td>Climbs, drops, climbs again</td><td>Pressing down</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <figcaption>Expected from mechanics; to be checked in simulation.</figcaption>
+</figure>
+
+<h2>How to teach it</h2>
+<div class="scroll-x">
+  <table class="ideas-wide">
+    <thead><tr><th>Way to train</th><th>What it learns</th><th>Strong point</th><th>Weak point</th><th>Role</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Rebuild the point cloud</th><td>The shape of what is touched</td><td>Simple and easy to check</td>
+        <td>Cannot tell tight from loose, or slipping from holding</td><td>Helper</td></tr>
+      <tr><th scope="row">Name the contact state</th><td>Which finger slides, what blocks the part</td>
+        <td>The simulator gives exact labels; made blind assembly learn <a href="https://arxiv.org/abs/2610.23849" target="_blank" rel="noopener">2.7 to 5.1 times faster</a></td>
+        <td>Only covers the states we list</td><td>Helper</td></tr>
+      <tr class="ideas-key"><th scope="row">Predict the answer to a push</th><td>What would move and what would be felt after each possible small push</td>
+        <td>One goal covers tight, stuck, slipping and snapping</td><td>Only as good as the simulated forces</td><td><strong>Main goal</strong></td></tr>
+      <tr><th scope="row">Task reward only</th><td>Whatever that one task needs</td><td>Nothing extra to build</td>
+        <td>Learned again for every task</td><td>Comparison</td></tr>
+    </tbody>
+  </table>
+</div>
+<p>The idea that is special to simulation: copy one moment into many worlds and give each copy a different small push
+  (turn on, turn back, press, pull, slide). The answers train the vector. A real robot cannot try every push from the
+  same moment.</p>
+
+<figure class="panel">
+  <div class="scroll-x">
+    <svg class="ideas-fig" viewBox="0 0 1160 474" role="img" aria-label="Fingertip forces, joint positions and commands, wrist force and later an optional camera go into a contact encoder with memory. It gives one vector, the contact feeling. Three heads are used in training only: answer to a push, contact state and point cloud. Every task reuses the vector: is it finished, is this the target, is it slipping, task policies.">
+      <!-- inputs -->
+      <rect class="ideas-box" x="6" y="66" width="220" height="64" rx="6"/>
+      <text x="116" y="104" text-anchor="middle">Fingertip forces</text>
+      <rect class="ideas-box" x="6" y="150" width="220" height="64" rx="6"/>
+      <text x="116" y="178" text-anchor="middle">Joint positions</text>
+      <text x="116" y="198" text-anchor="middle">and commands</text>
+      <rect class="ideas-box" x="6" y="234" width="220" height="64" rx="6"/>
+      <text x="116" y="272" text-anchor="middle">Wrist force</text>
+      <rect class="ideas-box ideas-dash" x="6" y="318" width="220" height="64" rx="6"/>
+      <text x="116" y="346" text-anchor="middle">Camera</text>
+      <text x="116" y="366" text-anchor="middle">(optional, later)</text>
+      <path class="ideas-line" d="M226 98 H244 V266 H226 M226 182 H244"/>
+      <path class="ideas-line ideas-dash" d="M226 350 H244 V266"/>
+      <path class="ideas-line" d="M244 224 H382" marker-end="url(#ideas-arrow)"/>
+      <text class="ideas-s" x="314" y="212" text-anchor="middle">last few seconds</text>
+
+      <!-- encoder and the vector -->
+      <rect class="ideas-box" x="384" y="174" width="150" height="100" rx="6"/>
+      <text x="459" y="219" text-anchor="middle">Contact encoder</text>
+      <text x="459" y="241" text-anchor="middle">with memory</text>
+      <path class="ideas-line" d="M534 224 H564" marker-end="url(#ideas-arrow)"/>
+      <rect class="ideas-box ideas-vector" x="566" y="164" width="186" height="120" rx="10"/>
+      <text class="ideas-h" x="659" y="220" text-anchor="middle">Contact feeling</text>
+      <text x="659" y="244" text-anchor="middle">(one vector)</text>
+      <path class="ideas-line ideas-dash" d="M862 106 H770 V212 H754" marker-end="url(#ideas-arrow)"/>
+      <text class="ideas-s" x="816" y="94" text-anchor="middle">trains</text>
+      <path class="ideas-line" d="M752 236 H770 V343 H860" marker-end="url(#ideas-arrow)"/>
+      <text class="ideas-s" x="816" y="331" text-anchor="middle">is read by</text>
+
+      <!-- heads -->
+      <rect class="ideas-back ideas-dash" x="862" y="12" width="292" height="188" rx="8"/>
+      <text class="ideas-b" x="876" y="37">Used in training only</text>
+      <rect class="ideas-box" x="876" y="48" width="264" height="40" rx="6"/>
+      <text x="888" y="74">Answer to a push</text>
+      <rect class="ideas-box" x="876" y="98" width="264" height="40" rx="6"/>
+      <text x="888" y="124">Contact state</text>
+      <rect class="ideas-box" x="876" y="148" width="264" height="40" rx="6"/>
+      <text x="888" y="174">Point cloud</text>
+      <rect class="ideas-back" x="862" y="224" width="292" height="238" rx="8"/>
+      <text class="ideas-b" x="876" y="249">Reused by every task</text>
+      <rect class="ideas-box" x="876" y="260" width="264" height="40" rx="6"/>
+      <text x="888" y="286">Is it finished?</text>
+      <rect class="ideas-box" x="876" y="310" width="264" height="40" rx="6"/>
+      <text x="888" y="336">Is this the target?</text>
+      <rect class="ideas-tag" x="1042" y="318" width="92" height="24" rx="12"/>
+      <text class="ideas-t" x="1088" y="335" text-anchor="middle">exists today</text>
+      <rect class="ideas-box" x="876" y="360" width="264" height="40" rx="6"/>
+      <text x="888" y="386">Is it slipping?</text>
+      <rect class="ideas-box" x="876" y="410" width="264" height="40" rx="6"/>
+      <text x="888" y="436">Task policies</text>
+    </svg>
+  </div>
+  <figcaption>After training, only the vector and the heads of the task stay. Today's target finding is one of these
+    heads.</figcaption>
+</figure>
+
+<h2>What to practise on</h2>
+<p>Today the hand practises on a library of objects. For contact feeling we would add a library of mechanisms, each with
+  random friction, play, stiffness and end point:</p>
+<ul class="ideas-cards">
+  <li class="panel"><b>Loose object</b> moves freely</li>
+  <li class="panel"><b>Hinge</b> turns with friction</li>
+  <li class="panel"><b>Slide</b> stops at the end, like a drawer</li>
+  <li class="panel"><b>Screw</b> moves down as it turns, then stops, like a nut</li>
+  <li class="panel"><b>Button</b> pushes back like a spring</li>
+  <li class="panel"><b>Snap lid</b> gives way, then holds</li>
+  <li class="panel"><b>Jammed part</b> blocked in the wrong place</li>
+  <li class="panel"><b>Hole edge</b> one side blocked, one side free</li>
+</ul>
+<p>A warning from related work: <a href="https://arxiv.org/abs/2512.02011" target="_blank" rel="noopener">DexScrew</a> replaced the nut by a plain hinge
+  in simulation. The finger motion carried over to a real hand, but the simulated policy alone could not finish the task.
+  So our screw must at least move down as it turns and have a real end stop, and we may still need some real touch data.</p>
+
+<h2>First test: does the hand know that the nut is tight?</h2>
+<p>The hand holds a nut on a bolt and makes a few small moves. Then it must say: turning freely, tight, crossed thread or
+  slipping. The test contains pairs that look the same. All versions get the same data and the same training budget.</p>
+<div class="scroll-x">
+  <table class="ideas-two">
+    <thead><tr><th>Version</th><th>What it tells us</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Camera only</th><td>Check of the test itself: should be close to guessing on the pairs that look the same</td></tr>
+      <tr><th scope="row">Joint sensors only</th><td>How much of the feeling needs the fingertips?</td></tr>
+      <tr><th scope="row">Touch, no pretraining</th><td>Does pretraining help?</td></tr>
+      <tr><th scope="row">Today's representation (v30)</th><td>Is what we have already general?</td></tr>
+      <tr><th scope="row">Point cloud only</th><td>Is shape enough?</td></tr>
+      <tr class="ideas-key"><th scope="row">Answer to a push, with both helpers</th><td>The proposal</td></tr>
+      <tr><th scope="row">The proposal plus camera (later)</th><td>Does touch add to vision?</td></tr>
+    </tbody>
+  </table>
+</div>
+
+<h3>When does it pass? (proposed limits)</h3>
+<ol>
+  <li>On nut sizes it has never seen, it names the state correctly in at least 90&nbsp;% of the pairs that look the same,
+    and the proposal is at least 10 points better than point cloud only.</li>
+  <li>Frozen, with only a small new head, it learns a second task (is the peg fully in? did the lid snap?) from at most
+    half the data that a network trained only for that task needs.</li>
+  <li>Then a policy uses it to tighten a nut and stops by itself.</li>
+</ol>
+<p>Why the nut and not the peg: blind peg insertion already works with joint sensors alone
+  (<a href="https://arxiv.org/abs/2610.23849" target="_blank" rel="noopener">73&nbsp;% of 237 real trials</a>), so it cannot show what the fingertips
+  add. Joint sensors may also feel part of a tight nut, because the motors strain. That is fine: the feeling may use
+  every sensor of the hand.</p>
+
+<h2>What our setup is missing today</h2>
+<ul>
+  <li><strong>Speed:</strong> the network reads touch 20 times a second. A snap can be shorter than one such step. Idea:
+    also give it the highest, lowest and last force of the 25 physics steps in between.</li>
+  <li><strong>Detail:</strong> each simulated Sharpa fingertip gives one force and one contact point. That is enough for a
+    nut or a peg, but too coarse for the edge of a sheet of paper.</li>
+  <li><strong>Mechanisms:</strong> the simulator has loose objects only, no screws, springs or snaps.</li>
+  <li><strong>Realism:</strong> real threads and friction differ from the simulated ones. We would train with wide random
+    ranges first.</li>
+</ul>
+
+<h2>Where we stand</h2>
+<div class="scroll-x">
+  <table class="ideas-two ideas-status">
+    <thead><tr><th>Point</th><th>Status</th></tr></thead>
+    <tbody>
+      <tr><td>One contact feeling, reused by many task heads</td><td><span class="pill st-done">Agreed</span></td></tr>
+      <tr><td>People do not have to be able to read it</td><td><span class="pill st-done">Agreed</span></td></tr>
+      <tr><td>Point cloud reconstruction helps, but is not enough</td><td><span class="pill st-done">Agreed</span></td></tr>
+      <tr><td>It must also help a policy that has a camera</td><td><span class="pill st-done">Agreed</span></td></tr>
+      <tr><td>Main training goal: predict the answer to a push</td><td><span class="pill ideas-proposed">Proposed</span></td></tr>
+      <tr><td>A library of mechanisms next to the library of objects</td><td><span class="pill ideas-proposed">Proposed</span></td></tr>
+      <tr><td>First test: know when the nut is tight</td><td><span class="pill ideas-proposed">Proposed</span></td></tr>
+      <tr><td>Which hand goes first: Sharpa (one force per fingertip) or Revo 2 (pressure points)</td><td><span class="pill st-running">Open</span></td></tr>
+      <tr><td>Should the hand make small test moves by itself when it is unsure?</td><td><span class="pill st-running">Open</span></td></tr>
+      <tr><td>Paper and other thin, soft things</td><td><span class="pill st-unknown">Later</span></td></tr>
+      <tr><td>Final demo: find the right nut by touch, put it on, tighten it, stop</td><td><span class="pill st-unknown">Later</span></td></tr>
+    </tbody>
+  </table>
+</div>
+
+<h2>Related work</h2>
+<ul>
+  <li><a href="https://arxiv.org/abs/2610.23849" target="_blank" rel="noopener">Blind Precise Assembly</a>: pegs, gears and nuts with joint sensors only.
+    Pegs also on a real robot.</li>
+  <li><a href="https://arxiv.org/abs/2512.02011" target="_blank" rel="noopener">DexScrew</a>: on a real hand, touch raised progress on triangular nuts from
+    about 30&nbsp;% to 65&nbsp;%, on cross-shaped nuts from about 60&nbsp;% to 80&nbsp;%.</li>
+  <li><a href="https://arxiv.org/abs/2511.18153" target="_blank" rel="noopener">SnapNet</a>: feels a snap-fit close from joint speeds, finding over
+    96&nbsp;% of them.</li>
+  <li><a href="https://arxiv.org/abs/2607.07287" target="_blank" rel="noopener">TouchWorld</a> and
+    <a href="https://arxiv.org/abs/2602.06001" target="_blank" rel="noopener">Visuo-Tactile World Models</a>: predict future touch, together with a camera.</li>
+  <li><a href="https://arxiv.org/abs/2606.13877" target="_blank" rel="noopener">ContactWorld</a>: over 12 tasks, better prediction did not always give
+    better task success. So we judge by tasks, not by prediction error.</li>
+  <li><a href="https://arxiv.org/abs/2611.00957" target="_blank" rel="noopener">Tactile foundation models compared</a>: average success on four real tasks
+    was 39&nbsp;% from scratch, 65&nbsp;% with a frozen pretrained encoder and 82&nbsp;% when the encoder was trained on.</li>
+  <li><a href="https://arxiv.org/abs/2309.16652" target="_blank" rel="noopener">Neural Contact Fields v2</a>: touch tells where a held object meets its
+    surroundings; this made insertion more successful.</li>
+  <li><a href="https://proceedings.neurips.cc/paper/2001/hash/1e4d36177d71bbb3558e43af9577d70e-Abstract.html" target="_blank" rel="noopener">Predictive Representations of State</a>:
+    the theory behind "a state is what would happen if I did this".</li>
+</ul>
+<p class="muted">Not found so far: one blind contact representation reused over several tasks on a hand with many fingers.
+  The search was not exhaustive.</p>

@@ -1,0 +1,51 @@
+/* Ideas tab (docs/report/ideas.html): hand-written notes in reading size, two inline SVG figures, wide tables that
+   scroll inside their own box. One accent per figure marks the element that carries the meaning. */
+#view-ideas { font-size: 1rem; line-height: 1.55; }
+#view-ideas h2 { margin-block: 2.2rem 0.6rem; font-size: 1.3rem; }
+#view-ideas .ideas-title { margin-top: 1.4rem; font-size: 1.7rem; }
+#view-ideas h3 { margin-block: 1.4rem 0.4rem; font-size: 1.1rem; }
+#view-ideas p { margin-block: 0.5rem; }
+#view-ideas p.note { width: fit-content; box-sizing: border-box; font-size: 1.15rem; }
+#view-ideas ol, #view-ideas ul:not(.ideas-cards) { max-width: 72ch; margin: 0.5rem 0; padding-left: 1.4rem; }
+#view-ideas ol li, #view-ideas ul:not(.ideas-cards) li { margin-block: 0.4rem; }
+#view-ideas figure { margin-block: 1rem; }
+#view-ideas figure.panel { border-radius: 10px; }
+#view-ideas figcaption { max-width: 90ch; margin-top: 0.5rem; font-size: 0.9rem; }
+
+/* tables */
+#view-ideas td, #view-ideas th { padding: 0.55rem 0.7rem; }
+#view-ideas th[scope="row"] { color: var(--fg); font-size: inherit; text-transform: none; letter-spacing: 0; }
+#view-ideas .scroll-x + p, #view-ideas .ideas-cards + p { margin-top: 1rem; }
+#view-ideas .ideas-wide { min-width: 52rem; }
+#view-ideas .ideas-two { max-width: 56rem; }
+#view-ideas .ideas-status td:last-child { width: 6.5rem; }
+#view-ideas .ideas-key { background: var(--accent-soft); }
+#view-ideas .pill { font-size: 0.85rem; }
+#view-ideas .ideas-proposed { color: var(--accent); }
+#view-ideas .ideas-cards { list-style: none; margin: 0.8rem 0; padding: 0; display: grid; gap: 0.8rem;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr)); }
+#view-ideas .ideas-cards li { color: var(--muted); }
+#view-ideas .ideas-cards b { display: block; color: var(--fg); }
+@media (max-width: 560px) { #view-ideas .ideas-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* figures; the ideas- prefix is the scope here: rules under #view-ideas do not reach the copies made by <use> */
+.ideas-fig { display: block; width: 100%; min-width: 960px; max-width: 100%; height: auto; }
+.ideas-fig text, .ideas-label { fill: var(--fg); font-size: 17px; }
+.ideas-fig .ideas-h { font-size: 20px; font-weight: 700; }
+.ideas-fig .ideas-b { font-weight: 700; }
+.ideas-fig .ideas-s { font-size: 16px; fill: var(--muted); }
+.ideas-fig .ideas-t { font-size: 14px; fill: var(--muted); }
+.ideas-sign { fill: none; stroke: var(--fg); stroke-width: 7; }
+.ideas-line, .ideas-edge { fill: none; stroke: var(--ink); stroke-width: 1.6; }
+.ideas-head { fill: var(--ink); }
+.ideas-back { fill: var(--bg); stroke: var(--line); stroke-width: 1.4; }
+.ideas-box { fill: var(--panel); stroke: var(--ink); stroke-width: 1.4; }
+.ideas-tag { fill: none; stroke: var(--muted); }
+.ideas-dash { stroke: var(--ink); stroke-dasharray: 6 5; }
+.ideas-metal { fill: var(--fill-ctrl); stroke: var(--ink); stroke-width: 2; stroke-linejoin: round; }
+.ideas-plate { fill: var(--line); stroke: var(--ink); stroke-width: 2; }
+.ideas-turn { fill: none; stroke: var(--fg); stroke-width: 3; }
+.ideas-tip { fill: var(--fg); }
+.ideas-curve { fill: none; stroke: var(--ink); stroke-width: 4; stroke-linecap: round; }
+.ideas-climb { stroke: var(--accent); stroke-width: 6; }
+.ideas-vector { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 3; }

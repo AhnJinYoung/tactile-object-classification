@@ -1,6 +1,6 @@
 """Build the report page: docs/report/build/index.html (+ side files), from runs/, configs/ and the hand-typed
-files of docs/report/ (notes.yaml, queue.yaml, runs.yaml; the versions' run files are fetched into runs/reports/ by
-scripts/milestone.py); also refreshes the README "Runs" table.
+files of docs/report/ (notes.yaml, queue.yaml, runs.yaml, ideas.html; the versions' run files are fetched into
+runs/reports/ by scripts/milestone.py); also refreshes the README "Runs" table.
 
     python scripts/report.py                 # then publish docs/report/build/index.html with its side files
     python scripts/report.py --objects       # first render the object gallery into runs/dev/objects/ (CPU, minutes;

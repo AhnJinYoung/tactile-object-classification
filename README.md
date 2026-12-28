@@ -117,6 +117,7 @@ Other items, not queued:
 
 | Step | What | Waits for |
 |---|---|---|
+| General contact feeling | One learned vector for many task heads, trained to predict how the world answers a small push; first test: does the hand know that a nut is tight? Written up in the page's Ideas tab (`docs/report/ideas.html`) | the user's choice of the first test |
 | Weighed masses | Weigh the marbles, toy airplane parts and Duplo bricks (and spot-check others) to replace the estimated `ycb.MASS_FIX` | access to the objects |
 | Contact stiffness | Add pad and object stiffness to the stress test (not tested so far) | a decision |
 | Recurrent actor | A GRU actor over z_touch / confidence so evidence accumulates across short touches without a hand-built map; a fallback if v22's dwell does not lift B | a decision |

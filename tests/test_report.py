@@ -18,7 +18,7 @@ from tacfind.networks.model import TacFind
 from tacfind.networks.scene_set import Candidates
 from tacfind.networks.target_encoder import TargetCode
 from tacfind.report.configs import CONFIGS, compose_preset, config_sources
-from tacfind.report.page import build, object_gallery
+from tacfind.report.page import build, object_gallery, render_html
 from tacfind.report.runs import downsample, parse_overrides
 from tacfind.report.specs import active_modules, expand_steps, load_specs, shape_numbers, symbol_values
 from tacfind.report.sprites import sheet
@@ -158,6 +158,17 @@ def test_build_with_fake_runs(tmp_path):
     html = page.read_text()
     assert html.startswith("<title>Tactile Object Classification</title>") and "{{" not in html.split("<script")[0]
     assert "/home/someone" not in html and str(tmp_path) not in html and "data:" not in html  # no inlined files
+
+
+def test_ideas_tab_is_inlined_and_cannot_break_the_page(tmp_path):
+    html = render_html({"note": "{{IDEAS}}"})
+    body, script = html.split("<script", 1)
+    section = body.split('<section id="view-ideas" aria-labelledby="tab-ideas" hidden>')[1].split("</section>")[0]
+    assert 'href="#ideas" id="tab-ideas"' in body and "{{" not in body and ".ideas-fig" in body
+    assert section.count("<svg") == section.count("<figcaption>") - 1 == 2 and "data:" not in section
+    (tmp_path / "ideas.html").write_text("<p>{{DATA}} {{SCRIPTS}}</p>")
+    other = render_html({"note": "{{IDEAS}}"}, ideas=tmp_path / "ideas.html")
+    assert "<p>{{DATA}} {{SCRIPTS}}</p>" in other and other.split("<script", 1)[1] == script
 
 
 def test_empty_state_has_no_numbers(tmp_path):
