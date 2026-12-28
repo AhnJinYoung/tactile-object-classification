@@ -60,7 +60,7 @@ class Node {
 // A window-like root: document, Option, IntersectionObserver-less lazy loading, localStorage (Map-backed).
 function makeRoot() {
   const store = new Map();
-  const document = { createElement: (t) => new Node(t), addEventListener() {}, body: new Node('body') };
+  const document = { createElement: (t) => new Node(t), createElementNS: (ns, t) => new Node(t), addEventListener() {}, body: new Node('body') };
   return {
     document, Node,
     Option: function Option(text, value) { const o = new Node('option'); o.textContent = text; o.value = value; return o; },

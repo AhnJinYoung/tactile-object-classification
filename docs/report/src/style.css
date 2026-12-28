@@ -66,15 +66,10 @@ main { padding-block: 0.5rem 2rem; }
 table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
 th, td { text-align: left; padding: 0.45rem 0.6rem; border-bottom: 1px solid var(--line); vertical-align: top; }
 th { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); font-weight: 600; }
-tr.run { cursor: pointer; }
-tr.run:hover, tr.run.sel { background: var(--accent-soft); }
 .pill { display: inline-block; padding: 0 0.5rem; border-radius: 999px; font-size: 0.75rem; font-weight: 600;
   border: 1px solid currentColor; white-space: nowrap; }
 .st-done { color: var(--good); } .st-running { color: var(--warn); } .st-failed { color: var(--bad); }
-.st-planned, .st-unknown { color: var(--plan); }
-.chip { display: inline-block; font-family: var(--mono); font-size: 0.75rem; background: var(--accent-soft);
-  border-radius: 3px; padding: 0 0.35rem; margin: 0 0.25rem 0.25rem 0; }
-.km { font-size: 0.8rem; white-space: nowrap; }
+.st-unknown { color: var(--plan); }
 .charts { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 330px), 1fr)); gap: 0.8rem; }
 .chart { min-width: 0; }
 .chart h4 { margin: 0 0 0.2rem; font-size: 0.8rem; font-family: var(--mono); font-weight: 600; }

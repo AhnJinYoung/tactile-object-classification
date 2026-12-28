@@ -127,7 +127,7 @@ def rebuild() -> None:
     """Rebuild the report page and the README runs table; print the build files that changed."""
     out = REPO / "docs" / "report" / "build"
     before = digests(out)
-    page, data, _ = build(REPO / "runs", out, REPO / "docs" / "report" / "notes.yaml")
+    page, data, _ = build(REPO / "runs", out)
     readme = "updated" if update_readme(data["reports"]) else "unchanged"
     print(f"page: {page.relative_to(REPO)}; README runs table {readme}")
     after = digests(out)

@@ -124,15 +124,13 @@ def test_export_round_trip_through_hydra(tmp_path):
 
 def write_run(root: Path, name: str, stages: list[tuple[str, int]], status: str, partial: bool = False) -> Path:
     run = root / f"20261201-1000{len(list(root.glob('*'))):02d}_{name}"
-    (run / "videos").mkdir(parents=True)
+    run.mkdir(parents=True)
     rows, step = [], 0
     for stage, iters in stages:
         for it in range(iters):
             step += 1024
             rows.append({"step": step, "iter": it, "stage": stage, "time": it * 0.5,
                          f"loss/{stage}": 1.0 / (it + 1), "perf/env_steps_per_s": 5e4 + it})
-        (run / "videos" / f"{stage}_{0:05d}.mp4").write_bytes(b"old")
-        (run / "videos" / f"{stage}_{iters - 1:05d}.mp4").write_bytes(b"new")
     text = "\n".join(json.dumps(r) for r in rows) + ("\n{\"step\": 99" if partial else "\n")
     (run / "metrics.jsonl").write_text(text)
     (run / "summary.json").write_text(json.dumps({
@@ -144,26 +142,18 @@ def write_run(root: Path, name: str, stages: list[tuple[str, int]], status: str,
 
 def test_build_with_fake_runs(tmp_path):
     runs = tmp_path / "runs"
-    done = write_run(runs, "E003_matcher_latent", [("contrastive", 400), ("confidence", 50), ("policy_ppo", 20)], "done")
+    write_run(runs, "E003_matcher_latent", [("contrastive", 400), ("confidence", 50), ("policy_ppo", 20)], "done")
     write_run(runs, "live", [("contrastive", 7)], "running", partial=True)
     (runs / "dev").mkdir()
     (runs / "dev" / "table_sanity.mp4").write_bytes(b"video")
-    notes = tmp_path / "notes.yaml"
-    notes.write_text("E003_matcher_latent: Learns slower than the baseline.\n")
-    page, data, copied = build(runs, tmp_path / "build", notes)
+    page, data, copied = build(runs, tmp_path / "build")
     first, live = data["runs"]
     assert [r["status"] for r in data["runs"]] == ["done", "running"]
-    assert first["note"] == "Learns slower than the baseline." and first["gpu"] == "TEST GPU"
     assert len(first["curves"]["step"]) <= 260 and first["curves"]["step"][-1] == 470 * 1024
     assert {"loss/contrastive", "loss/confidence", "perf/env_steps_per_s"} <= set(first["curves"]["metrics"])
-    assert sorted(v["file"] for v in first["videos"]) == ["confidence_00049.mp4", "contrastive_00399.mp4",
-                                                          "policy_ppo_00019.mp4"]
-    assert first["chips"] == ["matcher=latent", "history=10", "init_from=.../x"]
     assert first["arch"] == {"choices": {"matcher": "latent", "train": "staged"},
                              "values": {"history": 10}}
     assert len(live["curves"]["step"]) == 7  # the partly written line is skipped
-    assert "E003_matcher_latent" not in {p["id"] for p in data["planned"]}
-    assert (tmp_path / "build" / f"videos/{done.name}/contrastive_00399.mp4").read_bytes() == b"new"
     assert "videos/dev/table_sanity.mp4" in copied
     html = page.read_text()
     assert html.startswith("<title>Tactile Object Classification</title>") and "{{" not in html.split("<script")[0]
@@ -174,13 +164,14 @@ def test_empty_state_has_no_numbers(tmp_path):
     """No runs: nothing measured on the page; the only side files are the versions' architecture figures, which are
     drawings committed under docs/figures (runs.yaml `architecture`), not run outputs."""
     (tmp_path / "runs").mkdir()
-    page, data, copied = build(tmp_path / "runs", tmp_path / "build", tmp_path / "missing.yaml")
+    page, data, copied = build(tmp_path / "runs", tmp_path / "build")
     figures = {f"reports/arch/{Path(e['architecture']['src']).name}" for e in load_versions() if "architecture" in e}
     assert data["runs"] == [] and data["envCheck"] is None and data["gallery"] is None and set(copied) == figures
-    _, _, copied = build(tmp_path / "runs", tmp_path / "bare", tmp_path / "missing.yaml", versions=tmp_path / "no.yaml")
+    _, _, copied = build(tmp_path / "runs", tmp_path / "bare", versions=tmp_path / "no.yaml")
     assert copied == {}
-    assert len(data["planned"]) == len(PRESETS) and data["planned"][0]["status"] == "planned"
-    assert "No training runs yet." in page.read_text()
+    running = data["queue"]["running"]  # listed by name; nothing fetched, so nothing measured
+    assert running and all("measured_at" not in q and "health" not in q for q in running) and data["queue"]["next"]
+    assert "root.TF.queue = " in page.read_text()
 
 
 def test_downsample_keeps_stage_edges():
@@ -307,7 +298,7 @@ def test_reports_tab_lists_versions_newest_first(tmp_path):
         {"version": "v2", "stage": "actor", "size": "8M", "remark": "second", "star": True, "date": "2026-11-02",
          "run": "x_v2", "status": "stopped"},
         {"version": "v3", "stage": "representation", "remark": "not fetched", "date": "2026-11-01", "run": "x_v3"}]))
-    page, data, copied = build(runs, tmp_path / "build", tmp_path / "notes.yaml", versions=versions)
+    page, data, copied = build(runs, tmp_path / "build", versions=versions)
     tab = data["reports"]
     assert [v["version"] for v in tab["versions"]] == ["v3", "v2", "v1"]  # by version number, not by date
     v3, v2, v1 = tab["versions"]
@@ -418,7 +409,7 @@ def test_build_refuses_too_many_files(tmp_path):
     (tmp_path / "runs" / "dev").mkdir(parents=True)
     (tmp_path / "runs" / "dev" / "table_sanity.mp4").write_bytes(b"video")
     with pytest.raises(SystemExit, match="more than 1"):
-        build(tmp_path / "runs", tmp_path / "build", tmp_path / "notes.yaml", max_files=1)
+        build(tmp_path / "runs", tmp_path / "build", max_files=1)
     assert not (tmp_path / "build").exists()
 
 
@@ -465,7 +456,7 @@ def test_perception_versions_stay_out_of_the_ranking(tmp_path):
     versions.write_text(yaml.safe_dump([{"version": "v1", "stage": "matcher", "date": "2026-11-01", "run": "a"},
                                         {"version": "v2", "stage": "representation", "date": "2026-11-02",
                                          "run": "b"}]))
-    _, data, copied = build(runs, tmp_path / "build", tmp_path / "notes.yaml", versions=versions)
+    _, data, copied = build(runs, tmp_path / "build", versions=versions)
     tab = data["reports"]
     v2, v1 = tab["versions"]
     assert v2["rank"] is None and not v2["plotted"] and v1["rank"] == 1

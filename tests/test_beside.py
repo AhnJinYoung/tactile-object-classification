@@ -151,7 +151,8 @@ def test_v39_is_v37_but_for_the_named_changes():
     assert new.version == "v39" and new.env.obs_groups == [*old.env.obs_groups, "tip_table"]
     changed = {"env.obs_groups": 0, "env.start.beside.enabled": True, "env.start.beside.p_start": 0.6,
                "env.collect.cell_speed": [0.15, 0.30],
-               "env.collect.w_new_cell": 0.3, "ppo.target_kl": 0.03, "ppo.lr_adapt": 1.5}
+               "env.collect.w_new_cell": 0.3, "env.collect.overforce_max": 250.0, "ppo.target_kl": 0.03,
+               "ppo.lr_adapt": 1.5, "ppo.critic_lr": 3e-4}
     for key, value in changed.items():
         assert value == 0 or OmegaConf.select(new, key) == value
         OmegaConf.update(old, key, OmegaConf.select(new, key))
