@@ -1,6 +1,7 @@
 """Speed, smoothness and the skill schedule of the collect task (tacfind/envs/tempo.py), the sweep pay while carrying, and
 the shake's range."""
 
+import os
 from types import SimpleNamespace
 
 import pytest
@@ -144,9 +145,12 @@ def test_v37_run_pauses_resumes_and_evaluates(cfg, tmp_path):
     assert (log.dir / "hand_code.pt").is_file() and len(list((log.dir / "ckpt").glob("collector_*M.pt"))) >= 1
     assert {"skill/value", "reward/fast", "reward/smooth", "reward/new_cell", "rollout/hand_corr",
             "rollout/hand_z_limit"} <= set(log.records[-1])
-    again, _ = run("train.stages.collector.iters=3", f"resume={log.dir}")
+    old = log.dir / "ckpt" / "collector_9M.pt"
+    old.touch(), os.utime(old, (0, 0))  # an earlier numbered copy: ckpt_steps_keep removes it
+    again, _ = run("train.stages.collector.iters=3", f"resume={log.dir}", "ckpt_steps_keep=1")
     assert again.skill.value == pytest.approx(0.008) and str(again.env.latent.path).startswith(str(log.dir.resolve()))
     again.run(), again.close()
+    assert [p.name for p in (log.dir / "ckpt").glob("collector_*M.pt")] == ["collector_0M.pt"]
     assert again.env.task.skill == pytest.approx(0.008) and again.skill.value == pytest.approx(0.012)
     ev, _ = run(training=False)
     assert ev.skill is None and ev.env.task.skill == 0.0

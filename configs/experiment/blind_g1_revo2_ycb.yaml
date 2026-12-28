@@ -35,3 +35,4 @@ env:
     grip: {force_cap: 13.5}
     posture: null
 ppo: {lr_adapt: 1.5, critic_lr: 3.0e-4}
+ckpt_steps_keep: 1                       # the cluster home holds about 400 MB; older ones are fetched as they appear

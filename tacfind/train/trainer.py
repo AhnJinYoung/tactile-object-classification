@@ -237,6 +237,9 @@ class Trainer:
             every = cfg.get("ckpt_steps")
             if self.log and every and self.env_steps // every > (self.env_steps - self.N * self.T * self.world) // every:
                 self.save(f"{stage.name}_{self.env_steps // every * every / 1e6:.0f}M", stage, it)
+                copies = sorted((self.log.dir / "ckpt").glob(f"{stage.name}_*M.pt"), key=lambda p: p.stat().st_mtime)
+                for old in copies[:-cfg.ckpt_steps_keep] if cfg.get("ckpt_steps_keep") else []:
+                    old.unlink()
             if self.log and ((it + 1) % cfg.ckpt_latest_every == 0 or it == stage.iters - 1):
                 self.save_latest(stage, it, opt)
             if self.log and it % cfg.viz_every == 0 and it < stage.iters - 1:  # the last iteration plots below
