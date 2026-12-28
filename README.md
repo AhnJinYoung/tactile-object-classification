@@ -98,7 +98,7 @@ _Updated after every change or finished experiment. Last update: 2026-12-28._
   At the first touch the hand slows from 25 to 13 cm/s within 0.3 s and starts to close, which v39 does not do yet.
   It lifts objects up to its own head: a height limit is needed before the real robot.
 - **Measured for v38 at 200 M env steps:** 128 of 300 near, 42 of 300 from search starts, 22 of 64 searches in scenes with
-  several objects. Success in training is flat since 125 M (56 % near, 20 % search). Since 269 M env steps it has the critic apart and the
+  several objects. Success in training is flat since 125 M (56 % near, 20 % search). Since 267 M env steps it has the critic apart and the
   bounded force penalty as well.
 - **Prediction for v38 (not a result):** it learns to lift from near starts as v37 did, but searches worse than v39 at the
   same step, because it cannot tell the table from an object as well.
