@@ -72,8 +72,9 @@ _Updated after every change or finished experiment. Last update: 2026-12-28._
 - **Why the critic is apart since 205 M:** the shared learning rate had fallen to 1.5e-5 in v39 and 1.2e-5 in v38, and v38's
   success had been flat since 125 M. Measured on a copy of v39's state with fresh, warmed-up Adam averages: at equal rate an
   update changes the policy by a KL of 0.024 with the shared critic and 0.009 with the critic apart; without gain in the
-  first case (the gain itself is within the noise in both). **Prediction (not a result):** the actor's rate rises to 3e-5 to 5e-5
-  and search success grows faster than before within 50 M env steps.
+  first case (the gain itself is within the noise in both). Measured in v39 after 8 M env steps: the actor's rate has
+  risen to 5e-5 with no update cut short, success is unchanged. **Prediction (not a result):** search success grows faster
+  than before within 50 M env steps.
 - **Prediction for v39 (not a result):** the hand slows to about 12 cm/s within 0.5 s of the first touch, as v36b does,
   and the search success passes v37's at the same step from about 200 M steps on.
 - **What: v38 (`blind_g1_revo2_ycb`, branch `exp/g1-revo2`)** trains on 2 A100s of the cluster since 28 December 03:24
@@ -97,8 +98,8 @@ _Updated after every change or finished experiment. Last update: 2026-12-28._
   At the first touch the hand slows from 25 to 13 cm/s within 0.3 s and starts to close, which v39 does not do yet.
   It lifts objects up to its own head: a height limit is needed before the real robot.
 - **Measured for v38 at 200 M env steps:** 128 of 300 near, 42 of 300 from search starts, 22 of 64 searches in scenes with
-  several objects. Success in training is flat since 125 M (56 % near, 20 % search); it gets the critic apart and the bounded
-  force penalty next.
+  several objects. Success in training is flat since 125 M (56 % near, 20 % search). Since 273 M env steps it has the critic apart and the
+  bounded force penalty as well.
 - **Prediction for v38 (not a result):** it learns to lift from near starts as v37 did, but searches worse than v39 at the
   same step, because it cannot tell the table from an object as well.
 
