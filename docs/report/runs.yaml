@@ -575,9 +575,9 @@
     table height, lean and position of the robot, delays, joint offsets, motor stiffness and strength, friction, sensor gain
     and dead points.
   outcome: >-
-    Running on 2 A100s of the cluster since 28 December 03:24 (600 M env steps planned). At 400 M steps it lifts the object in 139 of 300
-    attempts when it starts near it and in 62 of 300 from search starts (300 M: 136 and 54). In scenes with several objects 34 of
-    64 searches succeed (26). Its main loss: it pushes the object off the table in 85 of 300 search attempts (v39: 24).
+    Running on 2 A100s of the cluster since 28 December 03:24 (600 M env steps planned). At 500 M steps it lifts the object in 143 of 300
+    attempts when it starts near it and in 82 of 300 from search starts (400 M: 139 and 62). In scenes with several objects 33 of
+    64 searches succeed (34). One main loss: it pushes the object off the table in 66 of 300 search attempts.
 
 - version: v39
   stage: matcher
@@ -594,7 +594,7 @@
     human-hand model, the random table height and the network are those of v37; it learns from random weights in one stage.
     Its learning rate goes down when the training steps get too large, which stopped v37.
   outcome: >-
-    Running on the RTX PRO 5000 since 28 December 01:41 (600 M env steps planned). At 302 M steps it lifts the object in 203 of 300
-    attempts when it starts near it (v37: 181) and in 38 of 300 from search starts (v37: 9). In scenes with several objects 29 of 64
-    searches succeed, up from 1 at 201 M steps. It now grips what it finds, but not at once after the touch, and it still misses
-    flat and tiny objects.
+    Running on the RTX PRO 5000 since 28 December 01:41 (600 M env steps planned). At 403 M steps it lifts the object in 217 of 300
+    attempts when it starts near it (v37: 180) and in 66 of 300 from search starts (v37: 20). In scenes with several objects 33 of
+    64 searches succeed (v37: 7). The hand now closes at a touch but does not slow down, and it still misses flat and tiny
+    objects.

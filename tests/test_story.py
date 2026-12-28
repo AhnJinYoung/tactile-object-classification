@@ -158,5 +158,5 @@ def test_v37_diagnosis_reads_the_touch_measurements(tmp_path: Path) -> None:
                     ["v37, 403 M", "2.0", "0.0", "25 to 10 cm/s", "- to - cm/s", "0.78"]]
     assert story_search.checkpoint_step(403, 262144) == 1536 * 262144
     assert story_search.checkpoint_step(100, 262144) == 100_000_000
-    assert (near(100, [101, 201]), near(150, [101, 201])) == (101, None)
+    assert (near(100, [101, 201]), near(400, [302, 403]), near(150, [101, 201])) == (101, 403, None)
     assert story_search.collapse_step([{"step": 1e6, "loss/value": 9.0}, {"step": 2e6}]) == 1.0

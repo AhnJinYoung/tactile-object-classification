@@ -68,8 +68,8 @@ def responses(store: Path) -> dict[tuple[str, int], dict]:
 
 
 def near(m: int, steps: Iterable[int]) -> int | None:
-    """The step within 2 M of `m` (million env steps), None without one: runs save at 100 M or at 101 M."""
-    return next((s for s in steps if abs(s - m) <= 2), None)
+    """The step within 5 M of `m` (million env steps), None without one: runs save at 400 M or at 403 M."""
+    return next((s for s in steps if abs(s - m) <= 5), None)
 
 
 def touch_figure(data: dict[tuple[str, int], dict], names: tuple[str, str], path: Path) -> None:
