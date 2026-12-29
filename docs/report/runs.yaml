@@ -577,7 +577,7 @@
   outcome: >-
     Finished 600 M env steps on 28 December 21:32 (2 A100). It lifts the object in 155 of 300 attempts when it starts near it and
     in 90 of 300 from search starts. In scenes with several objects 30 of 64 searches succeed. Success from search starts in
-    training levelled off at about 45 % at the end. Main losses: it touches an object without gripping it, grips it without
+    training ended at 46 %, rising only half as fast as before. Main losses: it touches an object without gripping it, grips it without
     lifting it, and pushes it off the table (57 of 300 search attempts).
 
 - version: v39
@@ -596,6 +596,6 @@
     Its learning rate goes down when the training steps get too large, which stopped v37.
   outcome: >-
     Finished 600 M env steps on 29 December 03:28 (25.8 h on the RTX PRO 5000). Success from search starts in training ended at 41 %
-    and was still rising slowly; near an object it is at 68 %. At 403 M steps it lifted the object in 217 of 300 attempts when it
-    starts near it (v37: 180) and in 66 of 300 from search starts (v37: 20); the tests of the last two checkpoints are running. It
-    knows when it touches an object but does not stop there, and it grips loosely.
+    and was still rising slowly; near an object it is at 68 %. In the tests it lifts the object in 216 of 300 attempts when it
+    starts near it and in 94 of 300 from search starts. In scenes with several objects 38 of 64 searches succeed. Main losses: it
+    touches an object without gripping it, or grips it without lifting it. The plate and the wrench are never lifted.
