@@ -1,6 +1,8 @@
 /* Ideas tab (docs/report/ideas.html): one card per idea; its pill and references sit at the bottom of the card. */
 #view-ideas { font-size: 1rem; line-height: 1.55; }
 #view-ideas > h2 { margin-top: 1.6rem; font-size: 1.7rem; }
+#view-ideas .ideas-task { margin: 1.6rem 0; padding: 1.4rem 1.6rem; border-radius: 10px; }
+#view-ideas .ideas-task img { display: block; width: 100%; height: auto; margin: 0.8rem 0; border-radius: 6px; }
 #view-ideas .ideas-cards { list-style: none; margin: 1.6rem 0; padding: 0; display: grid; gap: 1.2rem; }
 #view-ideas .ideas-cards > li { display: flex; flex-direction: column; padding: 1.4rem 1.6rem; border-radius: 10px; }
 #view-ideas h3 { margin: 0 0 0.4rem; font-size: 1.35rem; }

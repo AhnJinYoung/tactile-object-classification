@@ -20,6 +20,7 @@ from tacfind.report.versions import VERSIONS, collect_versions
 
 SRC = REPO / "docs" / "report" / "src"
 IDEAS = REPO / "docs" / "report" / "ideas.html"  # the Ideas tab: an HTML fragment written by hand
+IDEA_FIGURES = REPO / "docs" / "figures" / "ideas"  # its figures, published as images/ideas/<file>
 # In load order.
 SCRIPTS = ("symbols.js", "compose.js", "charts.js", "diagram.js", "scene.js", "queue.js", "results.js", "arch.js",
            "selection.js", "gallery.js", "gso.js", "gso_edits.js", "gso_edit_ui.js", "gso_groups.js", "gso_set.js",
@@ -102,7 +103,7 @@ def object_gallery(cache: Path) -> dict | None:
 def side_files(data: dict, runs_dir: Path) -> dict[str, Path]:
     """{published path: source file} of every video, image and sprite the page references."""
     dev = runs_dir / "dev"
-    out = {}
+    out = {f"images/ideas/{f.name}": f for f in sorted(IDEA_FIGURES.glob("*.webp"))}
     if data["envCheck"]:
         out[data["envCheck"]["video"]] = dev / ENV_VIDEO
     if data["robotImage"]:

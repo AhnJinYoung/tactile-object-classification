@@ -567,7 +567,7 @@
   date: 2026-12-27
   run: "*_v38_blind_g1_revo2_ycb"
   compare_with: v39
-  status: running
+  status: done
   model: "8 M network; YCB with the new split as v29"
   changes: >-
     The matcher of v39 for a second robot, a Unitree G1 on a chair with the BrainCo Revo 2 Touch hand (6 motors, 91 pressure
@@ -575,9 +575,10 @@
     table height, lean and position of the robot, delays, joint offsets, motor stiffness and strength, friction, sensor gain
     and dead points.
   outcome: >-
-    Running on 2 A100s of the cluster since 28 December 03:24 (600 M env steps planned). At 500 M steps it lifts the object in 143 of 300
-    attempts when it starts near it and in 82 of 300 from search starts (400 M: 139 and 62). In scenes with several objects 33 of
-    64 searches succeed (34). One main loss: it pushes the object off the table in 66 of 300 search attempts.
+    Finished 600 M env steps on 28 December 21:32 (2 A100). It lifts the object in 155 of 300 attempts when it starts near it and
+    in 90 of 300 from search starts. In scenes with several objects 30 of 64 searches succeed. Success from search starts in
+    training levelled off at about 45 % at the end. Main losses: it touches an object without gripping it, grips it without
+    lifting it, and pushes it off the table (57 of 300 search attempts).
 
 - version: v39
   stage: matcher
