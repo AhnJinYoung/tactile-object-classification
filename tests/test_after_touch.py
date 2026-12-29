@@ -124,10 +124,10 @@ def test_potentials_follow_the_touched_object():
     assert phi["wrap"].tolist() == pytest.approx([1, 0, 0], abs=1e-5)
 
 
-def quick(a: AfterTouch, t: int, touch: bool, clamp: bool) -> list[float]:
+def quick(a: AfterTouch, t: int, touch: bool, clamp: bool, slot: int = 0) -> list[float]:
     a.env.t[:] = t
-    return a._quick(torch.full((a.env.n, 2), touch) & torch.tensor([True, False]),
-                    torch.full((a.env.n, 2), clamp) & torch.tensor([True, False])).sum(1).tolist()
+    one = torch.arange(2) == slot
+    return a._quick(torch.full((a.env.n, 2), touch) & one, torch.full((a.env.n, 2), clamp) & one).tolist()
 
 
 def test_quick_grip_once_and_in_time():
@@ -136,6 +136,7 @@ def test_quick_grip_once_and_in_time():
     assert quick(a, 10, True, False) == [0, 0]
     assert quick(a, 40, True, True) == pytest.approx([1 - 30 * DT / 3, 0])
     assert quick(a, 41, True, False) == [0, 0] and quick(a, 42, True, True) == [0, 0]  # once
+    assert quick(a, 43, True, True, slot=1) == [0, 0]  # nor for the next object: no clamping one after the other
     a.reset(torch.tensor([True, False]))
     assert quick(a, 5, True, False) == [0, 0] and quick(a, 5 + 61, True, True) == [0, 0]  # later than 3 s
     a.reset(torch.tensor([True, True]))

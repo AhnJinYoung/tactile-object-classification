@@ -6,7 +6,7 @@
 # Against v39:
 #  eager to grasp what it touches
 #   follow       a potential for staying at the object touched last: moving away costs what coming near it paid
-#   quick        up to 10 once per object for clamping it within 3 s of its first touch
+#   quick        up to 10 for the first grip of the episode, if within 3 s of that object's first touch
 #   first touch  5 instead of 20; feeling the object's surface pays 0.15 per point, until 30 % of it was felt
 #   observation  last_touch: where and how long ago a pad last felt an object
 #  a hand that adapts to it
