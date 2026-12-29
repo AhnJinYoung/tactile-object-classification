@@ -587,7 +587,7 @@
   date: 2026-12-28
   run: "*_v39_blind_touch_stop_ycb"
   compare_with: v37
-  status: running
+  status: done
   model: "8 M network; YCB with the new split as v29"
   changes: >-
     v37 finds objects but sweeps on after touching them. v39 pays for new places on the table only while the hand moves slowly, tells the
@@ -595,7 +595,7 @@
     human-hand model, the random table height and the network are those of v37; it learns from random weights in one stage.
     Its learning rate goes down when the training steps get too large, which stopped v37.
   outcome: >-
-    Running on the RTX PRO 5000 since 28 December 01:41 (600 M env steps planned). At 403 M steps it lifts the object in 217 of 300
-    attempts when it starts near it (v37: 180) and in 66 of 300 from search starts (v37: 20). In scenes with several objects 33 of
-    64 searches succeed (v37: 7). The hand now closes at a touch but does not slow down, and it still misses flat and tiny
-    objects.
+    Finished 600 M env steps on 29 December 03:28 (25.8 h on the RTX PRO 5000). Success from search starts in training ended at 41 %
+    and was still rising slowly; near an object it is at 68 %. At 403 M steps it lifted the object in 217 of 300 attempts when it
+    starts near it (v37: 180) and in 66 of 300 from search starts (v37: 20); the tests of the last two checkpoints are running. It
+    knows when it touches an object but does not stop there, and it grips loosely.
