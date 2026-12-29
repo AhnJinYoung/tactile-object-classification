@@ -113,6 +113,12 @@ def test_compare_check_with_a_reference_behind_or_missing():
     assert check_compare(ours, [], None)["level"] is None
 
 
+def test_compare_check_of_a_continued_run_uses_the_end_of_the_reference():
+    ref = rows(120, near=0.1) + [r | {"step": r["step"] + rows(120)[-1]["step"]} for r in rows(120, near=0.5)]
+    out = check_compare(rows(120, near=0.5), ref, "v5", continued=True)
+    assert out["level"] == 0.5 and out["text"].endswith("v5 at its end")
+
+
 @pytest.mark.parametrize("points, level", [(9.0, 1), (6.0, 0.5), (4.0, 0.5), (3.0, 0), (-9.0, 0)])
 def test_goal_check_follows_the_present_pace(points, level):
     """Search success 0.2 -> 0.2 + points in 50 M steps, 400 M steps to go: it ends at 0.2 + 9 x points (at most 1)."""

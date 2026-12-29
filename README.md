@@ -69,6 +69,8 @@ _Updated after every change or finished experiment. Last update: 2026-12-29._
 - **Predictions (not results):** a fingertip still on the object 2 s after the first touch in more than 60 % of the searches (v39: 33 %);
   more than 130 of 300 search attempts succeed (v39: 94). Main risk: v39's habits are hard to unlearn in 150 M steps.
 - Both ideas are in one run, so a gain cannot be credited to one of them.
+- Measured so far (30 M of 150 M steps, training success): 41 % from search starts, as v39 at its end (41 %). The Results tab holds
+  a continued run against the end of the run it started from, not against its first steps.
 
 ### Future works
 

@@ -84,18 +84,20 @@ def check_learning(rows: list[dict]) -> dict:
     return out | {"level": 0.5, "text": f"almost flat {span} ({d:+.1f} points)"}
 
 
-def check_compare(rows: list[dict], ref: list[dict], name: str | None) -> dict:
-    """Success against the reference version at the same env step (its last one when it has not come as far)."""
+def check_compare(rows: list[dict], ref: list[dict], name: str | None, continued: bool = False) -> dict:
+    """Success against the reference version at the same env step (its last one when it has not come as far). A run
+    `continued` from trained weights did not start at zero, so it is held against the end of the reference."""
     out = {"key": "compare", "level": None, "text": "no earlier run to compare with"}
     if not ref:
         return out
-    step = min(rows[-1]["step"], ref[-1]["step"])
-    ours, theirs = success(rows, step), success(ref, step)
+    step = rows[-1]["step"] if continued else min(rows[-1]["step"], ref[-1]["step"])
+    ours, theirs = success(rows, step), success(ref, ref[-1]["step"] if continued else step)
     if ours is None or theirs is None:
         return out
     d = round(ours - theirs, 1)
     size = f"{abs(d):.1f} points {'better' if d > 0 else 'worse'} than" if d else "equal to"
     where = "at the same step" if step == rows[-1]["step"] else f"at {step / 1e6:.0f} M steps, where {name} is now"
+    where = "at its end" if continued else where
     return out | {"level": 1 if d >= COMPARE_GOOD else 0 if d <= COMPARE_BAD else 0.5, "text": f"{size} {name} {where}"}
 
 
@@ -111,9 +113,10 @@ def check_goal(rows: list[dict], planned: float) -> dict:
                                           f"the goal is {100 * GOAL:.0f} %"}
 
 
-def health(rows: list[dict], ref: list[dict], name: str | None, planned: float) -> dict:
+def health(rows: list[dict], ref: list[dict], name: str | None, planned: float, continued: bool = False) -> dict:
     """The four checks, their mean as `score` (0 to 1) and its `word`."""
-    checks = [check_running(rows), check_learning(rows), check_compare(rows, ref, name), check_goal(rows, planned)]
+    checks = [check_running(rows), check_learning(rows), check_compare(rows, ref, name, continued),
+              check_goal(rows, planned)]
     score = float(np.mean([c["level"] for c in checks if c["level"] is not None]))
     if checks[0]["level"] == 0:
         score = min(score, BAD_CAP)
@@ -150,7 +153,7 @@ def measure(run: Path, ref: list[dict], ref_name: str | None) -> dict | None:
             "steps": steps, "planned": planned, "percent": round(100 * steps / planned, 2), "iter_s": round(iter_s, 2),
             "steps_per_iter": per_iter, "eta": round(measured + (planned - steps) / per_iter * iter_s),
             "near": mean(rows[-SUCCESS_ROWS:], NEAR), "search": mean(rows[-SUCCESS_ROWS:], SEARCH), "goal": GOAL,
-            "series": series(rows), "health": health(rows, ref, ref_name, planned)}
+            "series": series(rows), "health": health(rows, ref, ref_name, planned, bool(cfg.get("init_from")))}
 
 
 def recent(entries: list[dict], running: set[str], store: Path) -> list[dict]:
