@@ -1,0 +1,29 @@
+# @package _global_
+# v41: v40's changes for the seated G1 with the Revo 2 Touch hand, continued from v38's 600 M weights (given on the command
+# line as init_from). v38 moves on after a touch: 2 s later a finger is still on the object in 39 % of the searches (v12, UR10e: 89 %).
+#   eager      leaving the object touched last costs, coming back pays (w_follow); a grip within 3 s of the first touch
+#              pays (w_quick); points move from the first touch to feeling more of the object; the policy is told where it
+#              last felt an object (last_touch, from the pressure sensors only)
+#   adaptive   thumb and fingers on opposite sides of the object pay (w_wrap): a big object makes the hand open
+# Not here, unlike v40: wider corrections and the odd-pose penalty belong to the human hand code, which this hand does not use.
+defaults:
+  - blind_g1_revo2_ycb
+  - _self_
+name: blind_g1_after_touch_ycb
+version: v41
+description: v41 G1 - v38 continued for 150 M steps; stays on an object it touched, opens around it and grips it quickly; told where it last felt an object.
+init_widen: true                         # v38 had the same observations without last_touch
+env:
+  obs_groups: [arm_q, arm_qd, hand_q, hand_qd, q_target, tcp_pose, arm_tau, hand_tau, touch, touch_sum, tip_contact,
+               touch_point, prev_action, low_point, tip_table, last_touch]
+  start:                                 # near v38's final mix of starts: the policy already knows how to grip
+    pregrasp: {p_start: 0.15, p_end: 0.05, anneal: 0.8}
+    beside: {p_start: 0.4, p_end: 0.1, anneal: 0.8, gap: [0.15, 0.15]}
+  collect:
+    w_first_touch: 5.0
+    w_new_point: 0.15
+    novel_cap: 0.3
+    after: {w_follow: 10.0, w_wrap: 10.0, w_quick: 10.0}
+ppo: {critic_warmup: 10}                 # the new reward terms change the values: the critic learns them first
+train: {stages: {collector: {iters: 573, lr: 1.0e-4}}}   # x 262,144 = 150 M env steps
+ckpt_steps: 50_000_000
