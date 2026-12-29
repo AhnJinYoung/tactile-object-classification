@@ -1,5 +1,5 @@
 <title>Tactile Object Classification</title>
-<meta name="claude:search" content="Project page of TacSeek, a blind robot arm with a tactile hand that finds a target object by touch. Tabs show training results, run reports, the network architecture and the object sets: YCB objects as cards and every Google Scanned Objects model in a sortable table with pictures, sizes and whether it fits the hand.">
+<meta name="claude:search" content="Project page of TacSeek, a blind robot arm with a tactile hand that finds a target object by touch. Tabs show training results, run reports, ideas for the next step (a general contact feeling), the network architecture and the object sets: YCB objects as cards and every Google Scanned Objects model in a sortable table with pictures, sizes and whether it fits the hand.">
 <meta charset="utf-8">
 <meta name="claude:viewport-fit-sides" content="cover">
 <style>
@@ -10,12 +10,13 @@
     <div>
       <h1>Tactile Object Classification</h1>
       <p class="lede">A blind UR10e arm with a Sharpa Wave hand searches among objects on a table, finds by touch alone the
-        one that matches a target point cloud, and lifts it. This page collects the training runs, the reports of every run version, and shows the networks and the
-        objects.</p>
+        one that matches a target point cloud, and lifts it. This page collects the training runs, the reports of every run version and our ideas for the next step,
+        and shows the networks and the objects.</p>
     </div>
     <nav class="tabs" aria-label="Views">
       <a href="#results" id="tab-results">Results</a>
       <a href="#reports" id="tab-reports">Reports</a>
+      <a href="#ideas" id="tab-ideas">Ideas</a>
       <a href="#architecture" id="tab-architecture">Architecture</a>
       <a href="#objects" id="tab-objects">Objects</a>
     </nav>
@@ -24,6 +25,9 @@
 <main class="wrap">
   <section id="view-results" aria-labelledby="tab-results"></section>
   <section id="view-reports" aria-labelledby="tab-reports" hidden></section>
+  <section id="view-ideas" aria-labelledby="tab-ideas" hidden>
+{{IDEAS}}
+  </section>
   <section id="view-architecture" aria-labelledby="tab-architecture" hidden></section>
   <section id="view-objects" aria-labelledby="tab-objects" hidden></section>
 </main>

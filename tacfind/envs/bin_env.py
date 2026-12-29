@@ -26,6 +26,7 @@ from tacfind.envs.beside_arm import BesideArm
 from tacfind.envs.collect import CollectTask
 from tacfind.envs.focus import Focus, weighted_pick
 from tacfind.envs.ik import height_range, lattice_q, solve_lattice
+from tacfind.envs.last_touch import LastTouch
 from tacfind.envs.memory import MEM_DIM, TouchMemory
 from tacfind.envs.object_sets import draw_sets, object_rows, paint, world_fields
 from tacfind.envs.objects import build_library, split_indices
@@ -51,13 +52,15 @@ def group_sizes(a: int, h: int) -> dict[str, int]:
     """Width of every observation group for a arm joints and h hand motors."""
     return {"arm_q": a, "arm_qd": a, "hand_q": h, "hand_qd": h, "q_target": a + h, "tcp_pose": 9, "tcp_wrench": 6,
             "tip_wrench": 30, "tip_force": 5, "tip_contact": 5, "tip_point": 15, "tip_normal": 15, "prev_action": a + h,
-            "hand_tau": h, "hand_err": h, "low_point": 1, "tip_table": 10}
+            "hand_tau": h, "hand_err": h, "low_point": 1, "tip_table": 10,
+            "last_touch": 5}
 
 
 N_ARM, N_HAND = 6, 22  # UR10e + Sharpa Wave; the env itself reads `env.n_arm`, `env.n_hand`
 GROUP_SIZES = group_sizes(N_ARM, N_HAND)
 # options: hand_tau joint torque / vendor effort (proprio.py), hand_err target - angle, low_point height of the lowest
-# pad above its lowest so far (table_height.py), tip_table pad contacts that are probably the table (table_touch.py)
+# pad above its lowest so far (table_height.py), tip_table pad contacts that are probably the table (table_touch.py),
+# last_touch where a pad last felt an object (last_touch.py)
 GRID = (3, 4)  # cells of the object zone (x, y): one object per cell, so up to 12 objects never overlap
 PRIV_PER_SLOT = 10  # object position relative to the tcp (3), 6-D rotation (6), is-target flag (1)
 # priv is padded to cfg.n_slots slots: empty slots are all zeros (their is-target flag included)
@@ -138,6 +141,8 @@ class BinEnv:
         hand_cfg = getattr(cfg, "hand", None)
         self.latent = LatentHand(hand_cfg.code, n_envs, self.q_lo[self.n_arm:], self.q_hi[self.n_arm:], cfg.hand_step, dev) if (
             getattr(hand_cfg, "mode", "joints") == "code") else None  # fingers steered through the hand code
+        self.felt = LastTouch(self) if "last_touch" in cfg.obs_groups or (
+            self.latent and self.latent.wide is not None) else None  # last contact with an object, from the sensors
         assert self.latent is None or hand_cfg.coupling == "none", "hand.mode code moves every finger: coupling none"
         act_dim = self.n_arm + (self.latent.n_act if self.latent else self.n_hand)
         self.group_sizes = group_sizes(self.n_arm, self.n_hand) | {"arm_tau": self.n_arm}
@@ -330,7 +335,8 @@ class BinEnv:
         step = (couple(joints) if claw else joints) * self.step_size
         target = self.q_target + step
         if self.latent:
-            hand = self.latent(action[:, self.n_arm:], self.q_target[:, self.n_arm:])
+            free = None if self.latent.wide is None else self.felt.recent(self.latent.cfg.corr_window)
+            hand = self.latent(action[:, self.n_arm:], self.q_target[:, self.n_arm:], free)
             target = torch.cat([target[:, :self.n_arm], torch.where(by_joints[:, None], target[:, self.n_arm:], hand)], 1)
         target = torch.clamp(target, self.q_lo, self.q_hi)
         self.q_target = torch.clamp(target, q - self.lead, q + self.lead)
@@ -957,6 +963,15 @@ class BinEnv:
                "pads": sim.geom_xpos[:, self.tactile.pad_geom], "pad_rot": sim.xmat[:, self.pad_body]}
         return self.real.measure(out, first) if self.real else out
 
+    def _feel(self, groups: dict, points: torch.Tensor, on: torch.Tensor, first: torch.Tensor) -> None:
+        """Give `felt` this step's contacts: points (N, 5, 3), base frame, m, of the pads `on` (N, 5) bool, without
+        those that are probably the table. The marks are made once per step (they keep the lowest height), so `groups`
+        gets them too."""
+        if self.tactile.table >= 0:  # pads that cannot feel the table need no marks
+            marks = groups["tip_table"]()
+            groups["tip_table"], on = lambda: marks, on & (marks[:, :N_TIPS] == 0)
+        self.felt.update(points, on, first)
+
     def _obs(self, r: dict, first: torch.Tensor) -> dict:
         """Observation: the configured groups of o_t plus the contact points (and, with `actor_priv`, the teacher's
         privileged object input "priv_actor" (N, actor_priv_dim), `privileged.py`)."""
@@ -985,6 +1000,7 @@ class BinEnv:
             "low_point": lambda: self.low_point(first, own["pads"]),
             "arm_tau": lambda: own["tau"][:, :n_a] / self.arm_limit,
             "tip_table": lambda: self.table_touch(r, first),
+            "last_touch": lambda: self.felt.obs(self.to_base(own["tcp"]), tcp_rot),
         }
         if self.pressure:  # what a hand with pressure points reports replaces the true contacts
             groups |= self.pressure.read(own)
@@ -995,6 +1011,9 @@ class BinEnv:
         felt = r["valid"]
         if self.pressure:
             pts, felt = self.pressure.points()
+        if self.felt:  # pressure points: at least the usual contact force, or sensor noise would count as a touch
+            on = felt & (pts[..., 6] >= self.cfg.force_threshold) if self.pressure else felt
+            self._feel(groups, pts[..., :3], on, first)
         out = {"priv_actor": self.geometry.actor_obs(r, self.cfg.n_slots)} if self.spec.actor_priv_dim else {}
         if self.softness:
             out["target_rig"] = self.softness.target_rig()  # (N, P) rigidity of each target cloud point

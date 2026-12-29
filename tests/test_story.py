@@ -127,20 +127,23 @@ def test_v37_tables_find_every_milestone(tmp_path: Path) -> None:
                 folder = tmp_path / f"tests_{m}M" / f"{start}_{part}"
                 folder.mkdir(parents=True)
                 (folder / "results_train.json").write_text(json.dumps(
-                    {"objects": [{"object": f"o{part}", "successes": wins, "attempts": 10}]}))
+                    {"objects": [{"object": f"o{part}", "successes": wins, "attempts": 10,
+                                  "pushed_off_attempts": part}]}))
             folder = tmp_path / f"tests_{m}M" / f"fail_{start}"
             folder.mkdir()
             (folder / "clutter_failures_train.json").write_text(json.dumps(
                 [{"episodes": 64, "failures": 60, "types": {"never touched": 60}}, {"clip": "x"}]))
     tests = story_search.milestone_tests(tmp_path)
-    assert story_search.checkpoint_table(tests)["rows"] == [["101 M", "4 of 20", "4 of 20"],
-                                                            ["201 M", "12 of 20", "12 of 20"]]
+    assert story_search.checkpoint_table(tests)["rows"] == [["101 M", "4 of 20", "4 of 20", "3", "3"],
+                                                            ["201 M", "12 of 20", "12 of 20", "3", "3"]]
     rows = story_search.scene_table(tests)["rows"]
     assert [r[0] for r in rows] == [f"{m} M, {s}" for s in ("search start", "start near an object") for m in (101, 201)]
     pair = story_search.versus(story_search.checkpoint_table, {101: tests[101]}, tests, ("a", "b"))["rows"]
-    assert pair == [["a, 101 M", "4 of 20", "4 of 20"], ["b, 101 M", "4 of 20", "4 of 20"]]
+    assert pair == [[f"{v}, 101 M", "4 of 20", "4 of 20", "3", "3"] for v in "ab"]
     table = story_search.result_table([{"step": 1e6, "rollout/left_end_rate": 0.06}], [{"step": 1e6}], ("a", "b"), 1e6)
     assert [r[-1] for r in table["rows"]] == ["6.0 %", "not logged"]
+    behind = story_search.result_table([{"step": 3e6}], [{"step": 1e6}, {"step": 2e6}], ("a", "b"), 3e6)["rows"]
+    assert [r[0] for r in behind] == ["a, 3 M", "b, 2 M"]  # the reference is not there yet: its own step is shown
 
 
 def test_v37_diagnosis_reads_the_touch_measurements(tmp_path: Path) -> None:
@@ -155,5 +158,5 @@ def test_v37_diagnosis_reads_the_touch_measurements(tmp_path: Path) -> None:
                     ["v37, 403 M", "2.0", "0.0", "25 to 10 cm/s", "- to - cm/s", "0.78"]]
     assert story_search.checkpoint_step(403, 262144) == 1536 * 262144
     assert story_search.checkpoint_step(100, 262144) == 100_000_000
-    assert (near(100, [101, 201]), near(150, [101, 201])) == (101, None)
+    assert (near(100, [101, 201]), near(400, [302, 403]), near(150, [101, 201])) == (101, 403, None)
     assert story_search.collapse_step([{"step": 1e6, "loss/value": 9.0}, {"step": 2e6}]) == 1.0

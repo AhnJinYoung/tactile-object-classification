@@ -1,17 +1,11 @@
 # The run queue at the top of the report's Results tab (tacfind/report/queue.py). Words only: every number is read from
 # the run files. `running` and `next` are in order; names and stars come from runs.yaml.
-running:
-  - version: v39
-    what: The robot arm learns to slow down and close its hand as soon as it touches something.
-    machine: RTX PRO 5000 workstation
-  - version: v38
-    what: "The same task on a second robot: a seated Unitree G1 with the Revo 2 Touch hand."
-    machine: 2 x A100, cluster
+running: []
 
 next:
   - version: v24d
     what: The arm learns from zero to find, grasp and lift a new set of objects by touch, Google's scanned household objects.
-    waits_for: a free machine
+    waits_for: a decision
   - version: v25
     what: Learns to recognise by touch whether the object under the fingers is the one it is looking for.
     waits_for: v24d
@@ -33,4 +27,4 @@ next:
   - version: v23
     what: "Both changes together: resting on an object and the more realistic physics."
     waits_for: v28
-next_note: "Still open: whether these runs use the larger network."
+next_note: "Both machines are free. To decide: whether v39 trains on to 1,000 M steps, what the next grasp policy changes, and whether the runs in this list use the larger network."

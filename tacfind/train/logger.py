@@ -191,6 +191,8 @@ def rates(s: dict) -> dict:
                 "rollout/grip_firm_frac": s["c/grip_firm"] / s["c/lift_steps"],
                 "rollout/grip_digits": s["c/grip_digits"] / s["c/lift_steps"],
                 "rollout/grip_slip": s["c/grip_slip"] / s["c/lift_steps"]}
+    if "c/quick_grip" in s:  # objects clamped soon after their first touch, per episode (envs/after_touch.py)
+        out["rollout/quick_grips"] = s["c/quick_grip"] / n
     if "c/ep_loose" in s:  # episodes that began in a loose grasp (pregrasp.loose)
         out["rollout/success_loose"] = s["c/succ_loose"] / s["c/ep_loose"]
     if "c/wedge_end" in s:

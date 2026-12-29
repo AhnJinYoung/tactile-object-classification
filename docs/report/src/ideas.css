@@ -1,0 +1,14 @@
+/* Ideas tab (docs/report/ideas.html): one card per idea; its pill and references sit at the bottom of the card. */
+#view-ideas { font-size: 1rem; line-height: 1.55; }
+#view-ideas > h2 { margin-top: 1.6rem; font-size: 1.7rem; }
+#view-ideas .ideas-task { margin: 1.6rem 0; padding: 1.4rem 1.6rem; border-radius: 10px; }
+#view-ideas .ideas-task img { display: block; width: 100%; height: auto; margin: 0.8rem 0; border-radius: 6px; }
+#view-ideas .ideas-cards { list-style: none; margin: 1.6rem 0; padding: 0; display: grid; gap: 1.2rem; }
+#view-ideas .ideas-cards > li { display: flex; flex-direction: column; padding: 1.4rem 1.6rem; border-radius: 10px; }
+#view-ideas h3 { margin: 0 0 0.4rem; font-size: 1.35rem; }
+#view-ideas h3 span { margin-right: 0.3rem; color: var(--muted); font-weight: 400; }
+#view-ideas ul { margin: 0.5rem 0 1.2rem; padding-left: 1.2rem; color: var(--muted); }
+#view-ideas ul li { margin-block: 0.2rem; }
+#view-ideas .ideas-foot { margin: auto 0 0; max-width: none; font-size: 0.9rem; }
+#view-ideas .pill { margin-right: 0.6rem; font-size: 0.85rem; }
+@media (min-width: 760px) { #view-ideas .ideas-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

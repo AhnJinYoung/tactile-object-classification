@@ -18,7 +18,7 @@ from tacfind.networks.model import TacFind
 from tacfind.networks.scene_set import Candidates
 from tacfind.networks.target_encoder import TargetCode
 from tacfind.report.configs import CONFIGS, compose_preset, config_sources
-from tacfind.report.page import build, object_gallery
+from tacfind.report.page import IDEA_FIGURES, build, object_gallery, render_html
 from tacfind.report.runs import downsample, parse_overrides
 from tacfind.report.specs import active_modules, expand_steps, load_specs, shape_numbers, symbol_values
 from tacfind.report.sprites import sheet
@@ -160,15 +160,28 @@ def test_build_with_fake_runs(tmp_path):
     assert "/home/someone" not in html and str(tmp_path) not in html and "data:" not in html  # no inlined files
 
 
+def test_ideas_tab_is_inlined_and_cannot_break_the_page(tmp_path):
+    html = render_html({"note": "{{IDEAS}}"})
+    body, script = html.split("<script", 1)
+    section = body.split('<section id="view-ideas" aria-labelledby="tab-ideas" hidden>')[1].split("</section>")[0]
+    assert 'href="#ideas" id="tab-ideas"' in body and "{{" not in body and "#view-ideas .ideas-cards" in body
+    assert section.count('<li class="panel">') == section.count("Tight nut: ") == 8 and "data:" not in section
+    (tmp_path / "ideas.html").write_text("<p>{{DATA}} {{SCRIPTS}}</p>")
+    other = render_html({"note": "{{IDEAS}}"}, ideas=tmp_path / "ideas.html")
+    assert "<p>{{DATA}} {{SCRIPTS}}</p>" in other and other.split("<script", 1)[1] == script
+
+
 def test_empty_state_has_no_numbers(tmp_path):
-    """No runs: nothing measured on the page; the only side files are the versions' architecture figures, which are
-    drawings committed under docs/figures (runs.yaml `architecture`), not run outputs."""
+    """No runs: nothing measured on the page; the only side files are the versions' architecture figures and the Ideas
+    tab's figures, which are drawings committed under docs/figures, not run outputs."""
     (tmp_path / "runs").mkdir()
-    page, data, copied = build(tmp_path / "runs", tmp_path / "build")
+    (tmp_path / "queue.yaml").write_text("running: [{version: v39, what: w, machine: m}]\nnext: [{version: v24d}]\n")
+    page, data, copied = build(tmp_path / "runs", tmp_path / "build", queue=tmp_path / "queue.yaml")
+    ideas = {f"images/ideas/{f.name}" for f in IDEA_FIGURES.glob("*")}
     figures = {f"reports/arch/{Path(e['architecture']['src']).name}" for e in load_versions() if "architecture" in e}
-    assert data["runs"] == [] and data["envCheck"] is None and data["gallery"] is None and set(copied) == figures
+    assert data["runs"] == [] and data["envCheck"] is None and data["gallery"] is None and set(copied) == figures | ideas
     _, _, copied = build(tmp_path / "runs", tmp_path / "bare", versions=tmp_path / "no.yaml")
-    assert copied == {}
+    assert set(copied) == ideas and all(path in page.read_text() for path in ideas)
     running = data["queue"]["running"]  # listed by name; nothing fetched, so nothing measured
     assert running and all("measured_at" not in q and "health" not in q for q in running) and data["queue"]["next"]
     assert "root.TF.queue = " in page.read_text()

@@ -1,0 +1,119 @@
+<!-- Tab "Ideas" of the report page: written by hand, edited here, inlined by tacfind/report/page.py.
+     Styles: src/ideas.css. -->
+<h2>Ideas: a general contact feeling</h2>
+<p>One learned vector that many tasks can read. Test case: knowing by touch alone that a nut is fully tight.</p>
+
+<div class="panel ideas-task">
+  <h3>First task: find the bare copper on a wire</h3>
+  <img src="images/ideas/wire_clip.webp" width="1800" height="918"
+       alt="A robot hand slides along a braided wire, reaches the bare copper and clips an alligator clip onto it. Below each step is the point cloud rebuilt from touch: orange where touched, grey where guessed.">
+  <ul>
+    <li>The hand does not know where the copper is: it feels, rebuilds and moves at the same time</li>
+    <li>Only the touched spot is rebuilt, very finely; the rest stays a guess</li>
+    <li>Proposed first step: one hand searches a wire held at both ends; the clip comes later</li>
+  </ul>
+  <p class="muted">Orange: touched. Grey: guessed. A drawing, not a result: the point clouds are made up.</p>
+</div>
+
+<ol class="ideas-cards">
+  <li class="panel">
+    <h3><span>1</span> Answer to a push</h3>
+    <p>Predict what moves and what is felt after any small push.</p>
+    <ul>
+      <li>One goal covers tight, stuck, slipping and snapping</li>
+      <li>Simulation can try many pushes from the same moment</li>
+      <li>Only as good as the simulated forces</li>
+    </ul>
+    <p class="ideas-foot"><span class="pill st-done">Tight nut: yes</span>
+      <a href="https://proceedings.neurips.cc/paper/2001/hash/1e4d36177d71bbb3558e43af9577d70e-Abstract.html" target="_blank" rel="noopener">Predictive Representations of State</a> ·
+      <a href="https://arxiv.org/abs/2609.21753" target="_blank" rel="noopener">Predictive Sensorimotor Representation</a> ·
+      <a href="https://arxiv.org/abs/2602.06001" target="_blank" rel="noopener">Visuo-Tactile World Models</a></p>
+  </li>
+  <li class="panel">
+    <h3><span>2</span> Surprise</h3>
+    <p>The feeling is the difference between what was expected and what was felt.</p>
+    <ul>
+      <li>Marks events: a stop, a snap, a slip</li>
+      <li>Comes almost free with idea 1</li>
+      <li>With a camera, touch adds only what vision missed</li>
+    </ul>
+    <p class="ideas-foot"><span class="pill st-done">Tight nut: yes</span>
+      <a href="https://arxiv.org/abs/2607.03387" target="_blank" rel="noopener">ResTacVLA</a></p>
+  </li>
+  <li class="panel">
+    <h3><span>3</span> Contact state</h3>
+    <p>Learn what sticks, slides or is blocked, from the simulator's exact labels.</p>
+    <ul>
+      <li>Labels cost nothing</li>
+      <li>Made blind assembly learn 2.7 to 5.1 times faster</li>
+      <li>Knows only the states we list</li>
+    </ul>
+    <p class="ideas-foot"><span class="pill st-done">Tight nut: yes</span>
+      <a href="https://arxiv.org/abs/2610.23849" target="_blank" rel="noopener">Blind Precise Assembly</a> ·
+      <a href="https://arxiv.org/abs/2309.16652" target="_blank" rel="noopener">Neural Contact Fields v2</a></p>
+  </li>
+  <li class="panel">
+    <h3><span>4</span> Shape map that feels</h3>
+    <p>A point cloud whose points also carry softness, friction and how sure we are.</p>
+    <ul>
+      <li>Builds on what we have</li>
+      <li>Remembers places over a long time</li>
+      <li>Cannot tell tight from loose by itself</li>
+    </ul>
+    <p class="ideas-foot"><span class="pill st-unknown">Tight nut: no</span>
+      <a href="https://arxiv.org/abs/2312.13469" target="_blank" rel="noopener">NeuralFeels</a> ·
+      <a href="https://arxiv.org/abs/2506.12239" target="_blank" rel="noopener">ViTaSCOPE</a></p>
+  </li>
+  <li class="panel">
+    <h3><span>5</span> Fill in the missing touch</h3>
+    <p>Hide some sensors or moments and predict them from the rest.</p>
+    <ul>
+      <li>Needs no labels, so real robot data works too</li>
+      <li>Learns how the fingers feel together</li>
+      <li>Does not learn what an action causes</li>
+    </ul>
+    <p class="ideas-foot"><span class="pill st-running">Tight nut: partly</span>
+      <a href="https://arxiv.org/abs/2505.11420" target="_blank" rel="noopener">Sparsh-skin</a> ·
+      <a href="https://arxiv.org/abs/2609.24385" target="_blank" rel="noopener">Tactile-JEPA</a></p>
+  </li>
+  <li class="panel">
+    <h3><span>6</span> Same feeling, different hands</h3>
+    <p>Pull the same contact together across objects, hands and sensors, and push different contacts apart.</p>
+    <ul>
+      <li>Extends the matching we train today</li>
+      <li>Could carry over between Sharpa and Revo 2</li>
+      <li>Someone must say which contacts are the same; simulation can</li>
+    </ul>
+    <p class="ideas-foot"><span class="pill st-running">Tight nut: partly</span>
+      <a href="https://arxiv.org/abs/2502.12191" target="_blank" rel="noopener">AnyTouch</a> ·
+      <a href="https://arxiv.org/abs/2602.13579" target="_blank" rel="noopener">TactAlign</a> ·
+      <a href="https://arxiv.org/abs/2606.13102" target="_blank" rel="noopener">FTP-1</a></p>
+  </li>
+  <li class="panel">
+    <h3><span>7</span> Many tasks at once</h3>
+    <p>One shared encoder, trained by many tasks together: nut, peg, lid, drawer.</p>
+    <ul>
+      <li>Learns exactly what tasks need</li>
+      <li>Tests reuse directly</li>
+      <li>Costs the most training time</li>
+    </ul>
+    <p class="ideas-foot"><span class="pill st-done">Tight nut: yes</span>
+      <a href="https://arxiv.org/abs/2607.23783" target="_blank" rel="noopener">N0-TWAM</a> ·
+      <a href="https://arxiv.org/abs/2606.17055" target="_blank" rel="noopener">T-Rex</a></p>
+  </li>
+  <li class="panel">
+    <h3><span>8</span> Ask by touching</h3>
+    <p>When unsure, the hand makes a small test move.</p>
+    <ul>
+      <li>A small wiggle can tell tight from crossed</li>
+      <li>Works on top of every other idea</li>
+      <li>Slower, and needs a measure of doubt</li>
+    </ul>
+    <p class="ideas-foot"><span class="pill st-done">Tight nut: yes</span>
+      <a href="https://arxiv.org/abs/2310.08745" target="_blank" rel="noopener">AcTExplore</a> ·
+      <a href="https://arxiv.org/abs/2512.10481" target="_blank" rel="noopener">Contact SLAM</a></p>
+  </li>
+</ol>
+
+<p><strong>Proposed first try:</strong> idea 1 as the main goal, with 3 and 4 as helpers.</p>
+<p class="muted">"Tight nut" is our own estimate. Nothing here has been run yet.</p>

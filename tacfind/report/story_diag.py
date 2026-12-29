@@ -68,21 +68,23 @@ def responses(store: Path) -> dict[tuple[str, int], dict]:
 
 
 def near(m: int, steps: Iterable[int]) -> int | None:
-    """The step within 2 M of `m` (million env steps), None without one: runs save at 100 M or at 101 M."""
-    return next((s for s in steps if abs(s - m) <= 2), None)
+    """The step within 5 M of `m` (million env steps), None without one: runs save at 400 M or at 403 M."""
+    return next((s for s in steps if abs(s - m) <= 5), None)
 
 
 def touch_figure(data: dict[tuple[str, int], dict], names: tuple[str, str], path: Path) -> None:
-    """`AROUND` from 1 s before to 4 s after the first touch of a search: the newest checkpoint both versions have
-    (solid) and the oldest one (dashed, if there are two); run orange, reference blue."""
+    """`AROUND` from 1 s before to 4 s after the first touch of a search: the run's newest checkpoint and the
+    reference's newest one up to there (solid), and the oldest one both have (dashed, if it is another); run orange,
+    reference blue."""
     own, other = (sorted(m for v, m in data if v == n) for n in names)
     both = [m for m in own if near(m, other)]
+    solid = {names[0]: own[-1], names[1]: max((m for m in other if m <= own[-1] + 2), default=other[0])}
+    dashed = {names[0]: both[0], names[1]: near(both[0], other)} if both else solid
     with plt.rc_context(BIG):
         fig, axes = plt.subplots(1, 3, figsize=(16, 4.8))
         for ax, (key, title, scale, unit) in zip(axes, AROUND):
             for v, color in ((names[1], REF), (names[0], RUN)):
-                for m, ls in {both[0]: "--", both[-1]: "-"}.items():
-                    m = m if v == names[0] else near(m, other)
+                for m, ls in {dashed[v]: "--", solid[v]: "-"}.items():
                     d = data[v, m]["first_touch"]
                     y = [np.nan if q is None else q * scale for q in d[key]]
                     ax.plot(d["seconds"], y, color=color, ls=ls, lw=2.6 if ls == "-" else 1.8, label=f"{v}, {m} M")

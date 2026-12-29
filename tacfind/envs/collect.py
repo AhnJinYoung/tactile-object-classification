@@ -26,7 +26,8 @@ above are then unchanged):
                   hovering next to an object never pays more than holding it (privileged shaping, teacher runs);
                   logs "m/reach_dist" (that d, capped at 1 m)
     sense_mode    "novel": no per-step sense; instead w_new_point per object surface point felt for the first time in
-                  the episode and w_new_object per object touched for the first time (`novelty.py`)
+                  the episode and w_new_object per object touched for the first time (`novelty.py`);
+                  `novel_cap`: points pay only until this share of the object's points was felt
     new_cell      w_new_cell per table cell a fingertip visits for the first time in the episode; `new_cell_free`: not
                   while an object is carried; `new_cell_search`: only until a pad first feels an object, else sweeping
                   on pays more than staying with what was found; `cell_speed` [lo, hi] m/s: x (hi - v) / (hi - lo)
@@ -48,7 +49,9 @@ above are then unchanged):
     grip          (`grip.py`) the lift reward of a clamped object also scales with how firm the grip is, and a
                   potential-based term pays firming up and charges loosening or dropping the same
     posture       (`posture.py`) a small penalty for clearly odd hands: scissored fingers, a finger bent backwards,
-                  pushing with the sides or backs of the fingers
+                  pushing with the sides or backs of the fingers; `carry_only`: paid only while an object is carried
+    after         (`after_touch.py`) terms about the object touched last: potentials for staying with it and for closing
+                  thumb and fingers around it, and a bonus for clamping it soon after its first touch
 Every mode also logs physical validity per step ("m/..."): the share of pad readings above 30 N and 50 N and of
 hand-object contacts deeper than 5 mm and 10 mm; and per finished episode ("ep/...") the coverage (mean fraction of
 surface points felt per touched object) and the number of objects touched. Success: a held object with
@@ -60,6 +63,7 @@ holding a distractor = a wrong pick (terminal), a per-step penalty while a distr
 
 import torch
 
+from tacfind.envs.after_touch import AfterTouch
 from tacfind.envs.clamp import Shake, held_tight, pad_clamp, part_contacts, relaxed_clamp, tip_contacts
 from tacfind.envs.grab import Grab
 from tacfind.envs.grip import Grip
@@ -102,6 +106,8 @@ class CollectTask:
         self.grip = Grip(env, gr) if gr is not None and gr.enabled else None  # firm grip (grip.py); needs the clamp
         assert not self.grip or self.clamp, "collect.grip needs collect.clamp"
         self.stable = Stable(env, cl) if self.clamp and getattr(cl, "level", "strict") == "stable" else None
+        af = getattr(c, "after", None)
+        self.after = AfterTouch(env, af) if af is not None and (af.w_follow or af.w_wrap or af.w_quick) else None
         po = getattr(c, "posture", None)
         self.posture = Posture(env, po) if po is not None and hasattr(env, "mjm") else None
         self.palmar = Palmar(env) if self.stable or self.posture else None  # palmar force on every object
@@ -149,6 +155,8 @@ class CollectTask:
         self.fresh |= mask
         if self.grip:
             self.grip.reset(mask)
+        if self.after:
+            self.after.reset(mask)
         if self.stable:
             self.stable.reset(mask)
         if self.press:
@@ -267,7 +275,7 @@ class CollectTask:
             penalty, odd = self.posture(palmar)
             metrics |= odd
             if self.posture.cfg.w:
-                terms["r/posture"] = penalty
+                terms["r/posture"] = penalty * up.any(1) if getattr(self.posture.cfg, "carry_only", False) else penalty
         done = success | info["timeout"]
         terminal = (raw > c.pad_force_max).any(1) if getattr(c, "pad_force_max", None) else torch.zeros_like(done)
         wedge_end = self._wedge(up, clamp)
@@ -275,6 +283,10 @@ class CollectTask:
         done = done | terminal
         if self.grip:
             terms["r/grip"] = self.grip.improve(terminal)
+        after = {}
+        if self.after:
+            more, after = self.after(touch, clamp, terminal)
+            terms |= more
         find = {}
         if self.gate:
             more, find = self.gate(touch, up, success, wrong, done, info["timeout"] & done & ~success & ~terminal)
@@ -303,7 +315,7 @@ class CollectTask:
         if self.grip:
             counts |= self.grip.counts(up, firm)
         show = {"q": (q * up).amax(1), "clamp": clamp.any(1), "hold_s": self.hold.amax(1) * self.dt, "shake_n": shake}
-        return reward, done, terms | episode | metrics | reach | flags | counts | show | find
+        return reward, done, terms | episode | metrics | reach | flags | counts | show | find | after
 
     def _ladder(self, touch: torch.Tensor, up: torch.Tensor, clamp: torch.Tensor,
                 elig: torch.Tensor | None = None) -> dict:

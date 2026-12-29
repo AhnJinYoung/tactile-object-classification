@@ -1,0 +1,45 @@
+# @package _global_
+# v40: what the hand does after a touch. v39 (blind_touch_stop_ycb) touches an object and moves on: 2 s after the first
+# touch a fingertip is still on it in 33 % of the searches (v12: 89 %). Per episode the first touch pays 18, feeling
+# more of the object 1; and the hand stays 8 to 10 cm open whatever it meets, although its hand code can open to 19 cm.
+# The run continues from v39's weights at 600 M steps, given on the command line: init_from=<v39 run>/ckpt/last.pt.
+# Against v39:
+#  eager to grasp what it touches
+#   follow       a potential for staying at the object touched last: moving away costs what coming near it paid
+#   quick        up to 10 once per object for clamping it within 3 s of its first touch
+#   first touch  5 instead of 20; feeling the object's surface pays 0.15 per point, until 30 % of it was felt
+#   observation  last_touch: where and how long ago a pad last felt an object
+#  a hand that adapts to it
+#   wrap         a potential for closing thumb and fingers to opposite sides of the object: a large one needs a
+#                wide hand
+#   corrections  joint corrections up to 0.6 rad instead of 0.3 for 2 s after a contact with an object
+#   posture      odd hands cost only while an object is carried: free to explore, human-like in the grip
+#  the short continued run
+#   weights      the new observation is appended with zero weights (init_widen); the critic learns the changed rewards
+#                for 10 iterations before the actor moves (critic_warmup); a third of the learning rate
+#   starts       fewer near-object starts, their grasps are learned already; 40 -> 10 % of the search starts beside an
+#                object, up to 15 cm from it from the start
+defaults:
+  - blind_touch_stop_ycb
+  - _self_
+name: blind_after_touch_ycb
+version: v40
+description: v40 after the touch - v39 continued for 150 M steps, paid for staying at the touched object, wrapping it and gripping it soon.
+init_from: null  # v39's 600 M weights, on the command line
+init_widen: true
+env:
+  hand: {code: {corr_touch: 0.6}}
+  obs_groups: [arm_q, arm_qd, hand_q, hand_qd, q_target, tcp_pose, tcp_wrench, tip_wrench, tip_contact, tip_point,
+               tip_normal, prev_action, hand_code, low_point, tip_table, last_touch]
+  start:
+    pregrasp: {p_start: 0.15, p_end: 0.05, anneal: 0.8}
+    beside: {p_start: 0.4, p_end: 0.1, anneal: 0.8, gap: [0.15, 0.15]}
+  collect:
+    after: {w_follow: 10.0, w_wrap: 10.0, w_quick: 10.0}
+    posture: {carry_only: true}
+    w_first_touch: 5.0
+    w_new_point: 0.15
+    novel_cap: 0.3
+ppo: {critic_warmup: 10}
+train: {stages: {collector: {iters: 573, lr: 1.0e-4}}}   # x 8192 worlds x 32 steps = 150 M env steps on one GPU
+ckpt_steps: 50_000_000

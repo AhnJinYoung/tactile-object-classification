@@ -119,6 +119,10 @@ hand:
                                # where the fingers would touch each other
     corr_step: 0.03            # rad: largest change of a correction per control step
     corr_leak: 0.02            # share of the correction that fades per control step
+    corr_touch: null           # rad: largest correction (if above corr) while a pad has felt an object within the last
+                               # corr_window s: the fingers can open around something larger than the human poses
+                               # expect. Afterwards the limit falls back by corr_step per step; null: always corr
+    corr_window: 2.0           # s
     lead: 0.4                  # rad: decode(z) + correction runs at most this far ahead of the hand target (any joint):
                                # lower slows a whole-hand close (0.25: 30 steps, 0.35: 28, no limit: 24);
                                # `max_lead` below bounds the target against the measured joint on top of it
@@ -307,6 +311,9 @@ stagger_start: false           # true: the first reset gives every world a rando
 #                    point of the episode, normal within 30 deg of up), then 5 x that
 #                    height / 0.02 m, clamped to [0, 3] (0 if none; envs/table_touch.py)
 #                    G1 + Revo 2 Touch: no contact normal, the flag is the height alone    pressures + G1 kinematics
+# last_touch      5  where a pad last felt an object, not the table (its mark): felt      tactile + UR + Sharpa kinematics
+#                    one yet, vector tcp -> point (tcp frame) / 0.1 m within [-3, 3],
+#                    its age / 3 s up to 1 (all 0 before the first; envs/last_touch.py)
 hand_tau_noise: [0.0, 0.0]     # std of the hand_tau noise: [N m, fraction of the reading] (sensor spec 0.003, 0.05)
 obs_groups: [arm_q, arm_qd, hand_q, hand_qd, q_target, tcp_pose, tcp_wrench, tip_wrench, tip_contact, tip_point,
              tip_normal, prev_action]
@@ -406,6 +413,14 @@ collect:                       # task collect: per-step weights, sense < lift < 
     min_mcp: -0.05             # rad: a finger's MCP flexion below this is bent backwards
     force: 10.0                # N of non-palmar force on objects that count as a full violation
     odd_force: 5.0             # N of it above which a step is counted in rollout/pose_odd_frac
+    carry_only: false          # true: paid only while an object is carried: the hand may look odd while it explores
+  after:                       # terms about the object touched last (envs/after_touch.py); all weights 0: off
+    w_follow: 0.0              # potential 1 - tanh(d / follow_scale), d = grasp distance to the object touched last
+    follow_scale: 0.10         # m
+    w_wrap: 0.0                # potential: thumb and fingers close to opposite sides of that object
+    wrap_scale: 0.03           # m: a pad this far from its surface counts 1/e
+    w_quick: 0.0               # once per object and episode, x (1 - time from first touch to first clamp / quick_time)
+    quick_time: 3.0            # s
   thumb:                       # lead the thumb into opposition (collect.py `_ladder`; all 0: off)
     w_touch: 0.0               # per step while the thumb pad touches an object not carried (lowest rung) ...
     touch_budget: 1.0          # ... at most this many s per episode
@@ -440,6 +455,7 @@ collect:                       # task collect: per-step weights, sense < lift < 
   w_new_point: 0.03            # novel: per object surface point felt for the first time in the episode (25 % of
                                # novel_points = 32 points ~ 1.0, about 1 s of per-step sense)
   w_new_object: 0.2            # novel: per object touched for the first time in the episode
+  novel_cap: null              # novel: an object's new points pay until this share of them was felt; null: always
   novel_points: 128            # surface points per object tracked (a random subset of the cloud)
   w_new_cell: 0.0              # per table cell a fingertip visits for the first time (pad centre below cell_height)
   new_cell_free: false         # true: no pay for new cells while an object is carried

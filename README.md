@@ -15,87 +15,68 @@ page from opening outside the organization).
 
 ## Current state
 
-_Updated after every change or finished experiment. Last update: 2026-12-28._
+_Updated after every change or finished experiment. Last update: 2026-12-29._
 
 ### Previous work done
 
-- **What:** v37 (`blind_human_hand_ycb`; matcher, 8 M network, random weights, one stage) was stopped at 468 M of 600 M env
-  steps on 28 December 01:40, resumable. Its fingers are steered by 10 numbers of a hand model learned from human grasps
-  (DexYCB) plus a small correction per joint, its fingers are solid, and the table height is random by up to 0.5 m and never
-  told to the policy.
-- **Why:** no more episodes that never touch the target, no idle finger motion with a hand that looks human, and more than
-  95 % success with a tight hold.
-- **Results** (measured; rollouts are the mean of the last 10 logs, tests have no action noise):
+- **What:** two matchers (8 M network, random weights, one stage) finished 600 M env steps each. **v39** (`blind_touch_stop_ycb`:
+  UR10e, Sharpa hand, RTX PRO 5000) on 29 December 03:28, **v38** (`blind_g1_revo2_ycb`, branch `exp/g1-revo2`: Unitree G1
+  on a chair, BrainCo Revo 2 Touch hand, 2 A100s) on 28 December 21:32.
+- **Why:** v39 because v37 found objects but did not stop at them; v38 because it is the robot we may use in the lab. The goal for
+  both is more than 95 % success with a tight hold, no search that never touches the object, and a hand that looks human.
+- **What v39 changed against v37:** pay for new places on the table only while the hand is slow, table contacts marked for the policy
+  (`envs/table_touch.py`), part of the search starts beside an object (`envs/beside.py`), a learning rate that follows the size
+  of the updates (`ppo.lr_adapt`), and since 205 M env steps a critic with its own learning rate (`ppo.critic_lr`) and a bounded
+  force penalty. v38 has the same design without the human-hand model.
+- **Results** (measured; rollouts are the mean of the last 10 logs, tests have no action noise and use every object equally often):
 
-  | | v37, 403 M | v37, 453 M (best) | v36b at 403 M / 453 M |
-  |---|---|---|---|
-  | Rollouts: success from search starts | 7.0 % | 11.2 % | 25.9 % / 31.9 % |
-  | Rollouts: success near an object | 54.2 % | 51.7 % | 68.5 % / 67.4 % |
-  | Rollouts: search, first touch within 5 s | 55.4 % | 58.0 % | 61.0 % / 63.1 % |
-  | 30 objects x 10, near starts / search starts | 180 / 20 of 300 | 167 / 31 of 300 | no test at these steps |
-  | Search scenes with several objects: success / touches but never grips / never touches | 7 / 40 / 11 of 64 | 19 / 29 / 6 of 64 | no test at these steps |
-  | Hand speed about 0.5 s after the first touch | 25 cm/s | not measured | 12 cm/s / not measured |
+  | | v39, 403 M | v39, 600 M | v38, 400 M | v38, 600 M |
+  |---|---|---|---|---|
+  | Rollouts: success from search starts | 28.1 % | 41.1 % | 36.5 % | 45.9 % |
+  | Rollouts: success near an object | 65.9 % | 68.0 % | 62.1 % | 67.4 % |
+  | Rollouts: search, first touch within 5 s | 67.5 % | 71.4 % | 94.1 % | 94.1 % |
+  | 30 objects x 10, near starts / search starts | 217 / 66 of 300 | 216 / 94 of 300 | 139 / 62 of 300 | 155 / 90 of 300 |
+  | Search scenes with several objects: success | 33 of 64 | 38 of 64 | 34 of 64 | 30 of 64 |
+  | Object pushed off the table, 300 search attempts | 51 | 46 | 85 | 57 |
+  | Fingertip on the object 2 s after the first touch | 33 % (n 73) | 33 % (n 71) | 39 % (n 31) | 39 % (n 32) |
 
-  - v37 finds objects as fast as v36b but does not slow down when it feels one, and loses it
-    (`diagnostics/touch_response.py`). In one search it feels only the table 21 times and an object 2 times.
-  - It collapsed twice. At 425 M one bad policy step was kept; such a step is now undone (`train/undo.py`). From 461 M every
-    update was undone and success fell, until the automatic guard paused the run. Measured on the saved state: at the fixed
-    learning rate 3e-4 one step changes the policy by a KL of 0.10 to 0.15 (limit 0.2), at 1e-4 by 0.01 to 0.016.
-  - Settings changed at 62, 81, 155, 215, 238 and 403 M env steps; each change with its reason is in the v37 report.
+  - v38 and v39 cannot be compared by these numbers: the G1 searches a smaller area (0.20 x 0.50 m).
+  - Neither reaches the goal. v38's search still improves but slows down: 6 points per 100 M steps until 500 M, then 3 (the
+    prediction of 48 % was too high). v39's rose by 6 points between 500 and 600 M steps; v36b rose by 10 there, from
+    35 to 45 %, and ended at 63 % at 1,000 M.
+  - Of v39's 206 failed searches (one object on the table), 90 touch it without gripping it, 52 grip it without lifting it and 47 never
+    touch it. The plate and the wrench are never lifted.
+  - v39 tells an object from the table almost always (0.96, where 0.5 is guessing) but does not act on it: after a touch it neither
+    slows down (24 cm/s) nor stays.
+  - v38 pushes the object off the table often: its objects start as close as 5 cm to the edge next to the robot (v39: 10 cm) and nothing in the
+    reward counts against it. It still lifts objects above its head.
+- **The human-hand model of v37 and v39 is sound** (28 December; `diagnostics/prior_distance.py`, `prior_grasps.py`): 398 human grasps put on
+  the robot hand hold in 71 % of the cases directly and in 70 % after passing through the model; a random pose of it is
+  8.2 mm from the nearest human pose. v39 leaves it through its per-joint corrections, which it holds almost constantly in one direction.
 
 ### Ongoing
 
-- **What: v39 (`blind_touch_stop_ycb`)** trains on the RTX PRO 5000 since 28 December 01:41: 8 M network, random weights,
-  one stage, 600 M env steps, the same frozen human-hand model as v37. **Why:** v37 finds objects but does not stop at
-  them. It is v37 with five changes:
-
-  | | v37 | v39 |
-  |---|---|---|
-  | Pay for new places on the table | 0.5 each, at any speed | 0.3 each up to 0.15 m/s, falling to nothing at 0.30 m/s |
-  | Table contacts | not marked | each pad contact comes with a mark "probably the table" and its height above the lowest point felt (`envs/table_touch.py`) |
-  | Search starts | anywhere over the zone | 60 % -> 10 % of them low beside an object, 1 to 2 cm away at first, up to 15 cm later (`envs/beside.py`); counted apart |
-  | KL at which an update ends | 0.02 (0.04 since 403 M) | 0.03 |
-  | Learning rate | fixed, 3e-4 | follows the KL of the updates, 1e-5 to 3e-4 (`ppo.lr_adapt`, on since 5 M env steps) |
-
-  Measured before the start: on v37's own contacts the mark is right for 99.6 % of the table contacts and wrong for 6 %
-  of the object contacts, mostly low flat ones. The hand starts 1.3 cm (first) and 7 cm (last) from the object in the
-  median; in 1,728 such starts the hand touched nothing and an arm link touched an object once. An iteration takes about
-  41 s, so the run ends around 04:00 on 29 December (estimate).
-- **Measured at 101 M env steps (v37 at the same step):** 192 of 300 lifts from starts near the object (170), 7 of 300 from
-  search starts (7), a touch within 5 s in 38 % of the searches (26 %). The hand searches at about 11 cm/s and open, but it
-  does not slow down or close after a touch yet.
-- **Prediction for v39 (not a result):** the hand slows to about 12 cm/s within 0.5 s of the first touch, as v36b does,
-  and the search success passes v37's at the same step from about 200 M steps on.
-- **What: v38 (`blind_g1_revo2_ycb`, branch `exp/g1-revo2`)** trains on 2 A100s of the cluster since 28 December 03:24
-  (600 M env steps, about 27 s per iteration, so it ends around 21:00, an estimate): a Unitree G1 on a chair with the
-  BrainCo Revo 2 Touch hand (pressure version: 9 points per finger and 46 on the palm, no shear) at a table 0.50 to 0.65 m high; 3 to 5 objects in a 0.20 x 0.50 m zone. **Why:** the second robot
-  setting, chosen with the real robot in mind. Task, rewards and network size are v39's, with the changes above except
-  its KL limit, which stays 0.02.
-  The policy gets only what the real robot can measure (no wrist force sensor, 91 pressures), and what differs on the real
-  robot is random: table height, lean and position of the robot, delays, joint offsets, motor stiffness and strength,
-  friction, gain and dead points of the pressure sensor.
-  - Measured in the scene: 96 to 100 % of the zone is reachable with a fixed waist; arm motors at most 40 % of their limit
-    with 0.5 kg. A GPU trial of 8 iterations on 28 December ran without a bad world; in 2,666 starts beside an object the
-    hand was never inside one. Such a start is found for 73 % (2 cm) and 58 % (15 cm) of the scenes, the others start as usual.
-  - Known limits: this hand feels no contact direction, so the table mark is right for only 82 % of the table contacts; the arm
-    pushes with about 40 N in most directions but up to 160 N in some (to be limited before the real robot); few starts next
-    to an object exist for the chain, the wrench, the plate, the dice and the pitcher.
-  - Two attempts on the cluster ended before training: its start takes about 15 minutes there, as long as the watchdog
-    allows. Every step of the pregrasp bank now counts as progress (`train/dist.py: beat`).
-- **Measured for v38 at 100 M env steps:** 121 of 300 lifts from starts near the object, 24 of 300 from search starts; in
-  scenes with several objects 12 of 64 searches succeed (v39: 0). So far the prediction below is wrong about the search.
-  At the first touch the hand slows from 25 to 13 cm/s within 0.3 s and starts to close, which v39 does not do yet.
-  It lifts objects up to its own head: a height limit is needed before the real robot.
-- **Prediction for v38 (not a result):** it learns to lift from near starts as v37 did, but searches worse than v39 at the
-  same step, because it cannot tell the table from an object as well.
+- **What:** nothing trains; the cluster slot and the workstation are free. **Why:** the results of v38 and v39 are being discussed
+  with the user before the next matcher is designed.
+- **Prediction (not a result):** continued to 1,000 M env steps, v39 reaches 50 to 60 % from
+  search starts in training (v36b: 63 %) and v38 about 50 to 55 %, not 95 %.
 
 ### Future works
 
-In this order, at most 2 A100s at a time. All use the small networks; whether they move to the 8 M network is open:
+Proposed, each waits for the user's decision:
+
+| What | Why |
+|---|---|
+| Next Sharpa matcher: pay for staying on the object and closing within about 1 s after the first touch; a lasting per-joint correction and pushing an object off the table cost something | v39 knows that it touches an object but moves on |
+| Next G1 matcher: the same, objects at least 10 cm from the edge, a limit on lift height and arm push | v38 slows down far below the goal; needed before the real robot |
+| Continue v39 to 1,000 M env steps (about 16 h, estimate) | still rising, but the goal is out of reach for this design |
+| First contact-feeling task: one hand searches a wire held at both ends for the bare copper | the user's scenario, Ideas tab; needs finer fingertip sensing in simulation |
+
+Queued, in this order, at most 2 A100s at a time. All use the small networks; whether they move to the 8 M network is open:
 
 | Step | What | Waits for |
 |---|---|---|
-| 1. v24d -> v25 -> v26 | Blind pinch from scratch on GSO (actor with the observation, noise capped), perception, find | v39 |
+| 1. v24d -> v25 -> v26 | Blind pinch from scratch on GSO (actor with the observation, noise capped), perception, find | a decision |
 | 2. v27, v28 | Softness per point (`exp/softness-points`): `+experiment=perception_soft_gso`, then `find_soft_gso` | v26 |
 | 3. v21-v23 | `+experiment=find_physics` / `find_dwell` / `find_dwell_physics`; evaluate as v15 and re-run the stress test | v28 |
 
@@ -103,6 +84,7 @@ Other items, not queued:
 
 | Step | What | Waits for |
 |---|---|---|
+| General contact feeling | One learned vector for many task heads; first test: does the hand know that a nut is tight? Eight ideas with key features and references in the page's Ideas tab (`docs/report/ideas.html`); proposed first: predict how the world answers a small push | the user's choice of the ideas and the first test |
 | Weighed masses | Weigh the marbles, toy airplane parts and Duplo bricks (and spot-check others) to replace the estimated `ycb.MASS_FIX` | access to the objects |
 | Contact stiffness | Add pad and object stiffness to the stress test (not tested so far) | a decision |
 | Recurrent actor | A GRU actor over z_touch / confidence so evidence accumulates across short touches without a hand-built map; a fallback if v22's dwell does not lift B | a decision |
@@ -132,8 +114,8 @@ page's Reports tab.
 <!-- runs:begin (generated from docs/report/runs.yaml) -->
 | Version | Name | Date | Reward | Physics | Env steps | Status | Outcome |
 |---|---|---|---|---|---|---|---|
-| v39 | matcher - slows down at a touch ★ | 2026-12-28 | new_point, new_object, lift, reach, new_cell, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 108.5 M | running | Running on the RTX PRO 5000 since 28 December 01:41 (600 M env steps planned). At 101 M steps it lifts the object in 192 of 300 attempts when it starts near it (v37: 170) and in 7 of 300 from search starts (v37: 7). It finds objects more often and searches calmly with an open hand, but does not react to a touch yet. |
-| v38 | matcher - Unitree G1, Revo 2 Touch hand ★ | 2026-12-27 | new_point, new_object, lift, reach, new_cell, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 113.0 M | running | Running on 2 A100s of the cluster since 28 December 03:24 (600 M env steps planned). At 100 M steps it lifts the object in 121 of 300 attempts when it starts near it and in 24 of 300 from search starts. In scenes with several objects 12 of 64 searches succeed. |
+| v39 | matcher - slows down at a touch ★ | 2026-12-28 | new_point, new_object, lift, reach, new_cell, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 600.0 M | done | Finished 600 M env steps on 29 December 03:28 (25.8 h on the RTX PRO 5000). Success from search starts in training ended at 41 % and was still rising slowly; near an object it is at 68 %. In the tests it lifts the object in 216 of 300 attempts when it starts near it and in 94 of 300 from search starts. In scenes with several objects 38 of 64 searches succeed. Main losses: it touches an object without gripping it, or grips it without lifting it. The plate and the wrench are never lifted. |
+| v38 | matcher - Unitree G1, Revo 2 Touch hand ★ | 2026-12-27 | new_point, new_object, lift, reach, new_cell, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 600.0 M | done | Finished 600 M env steps on 28 December 21:32 (2 A100). It lifts the object in 155 of 300 attempts when it starts near it and in 90 of 300 from search starts. In scenes with several objects 30 of 64 searches succeed. Success from search starts in training ended at 46 %, rising only half as fast as before. Main losses: it touches an object without gripping it, grips it without lifting it, and pushes it off the table (57 of 300 search attempts). |
 | v37 | matcher - human-like hand, random table height ★ | 2026-12-27 | new_point, new_object, lift, reach, new_cell, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 468.2 M | stopped | Stopped at 468 M of 600 M env steps on 28 December 01:40 by the automatic guard, because the policy began to collapse a second time; v39 took over the RTX PRO 5000. The first collapse was at 425 M, after which the run continued from its 403 M checkpoint. Cause of the second: with the fixed learning rate a single training step changed the policy so much that every update had to be taken back. At 453 M, its best checkpoint, it lifts the object in 167 of 300 attempts when it starts near it, but in only 31 of 300 from search starts: the hand finds objects as fast as v36b's but does not slow down when it touches one, and loses it. Settings changed on the way at 62, 81, 155, 215 and 238 M steps (see the README). Two short tries before it were stopped at 33 M and 15 M steps: the empty hand rose from the table while searching. |
 | v36c | matcher - free grip, solid fingers, from scratch ★ | 2026-12-26 |  |  | n/a | stopped | Paused by the user at 27.8 M of 1000 M env steps on 26 December (50 minutes) to make room for v37; its checkpoint is kept and can be continued. |
 | v36b | matcher - free grip, from scratch ★ | 2026-12-24 | new_point, new_object, lift, reach, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 1000.3 M | done | Finished 1000 M env steps on 25 December (25.5 h on one RTX PRO 5000). Holds more firmly than v29 (firm grip 50 % of the carrying time against 31 %, same rule), but lifts fewer of the 30 objects: 247 against 268 of 300 attempts from near starts, 168 against 198 of 300 from search starts, mostly because of the pitcher, the wrench and the bleach bottle. More odd hand poses (44 % against 28 %) and more pad force (median 21 N against 18 N). |
