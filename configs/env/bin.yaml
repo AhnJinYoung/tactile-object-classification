@@ -419,7 +419,7 @@ collect:                       # task collect: per-step weights, sense < lift < 
     follow_scale: 0.10         # m
     w_wrap: 0.0                # potential: thumb and fingers close to opposite sides of that object
     wrap_scale: 0.03           # m: a pad this far from its surface counts 1/e
-    w_quick: 0.0               # once per object and episode, x (1 - time from first touch to first clamp / quick_time)
+    w_quick: 0.0               # at the episode's first clamp, x (1 - time since that object's first touch / quick_time)
     quick_time: 3.0            # s
   thumb:                       # lead the thumb into opposition (collect.py `_ladder`; all 0: off)
     w_touch: 0.0               # per step while the thumb pad touches an object not carried (lowest rung) ...
