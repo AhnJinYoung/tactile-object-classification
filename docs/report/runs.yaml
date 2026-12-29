@@ -599,3 +599,33 @@
     and was still rising slowly; near an object it is at 68 %. In the tests it lifts the object in 216 of 300 attempts when it
     starts near it and in 94 of 300 from search starts. In scenes with several objects 38 of 64 searches succeed. Main losses: it
     touches an object without gripping it, or grips it without lifting it. The plate and the wrench are never lifted.
+
+- version: v40
+  stage: matcher
+  remark: "goes for what it touches"
+  star: true
+  date: 2026-12-29
+  run: "*_v40_blind_after_touch_ycb"
+  compare_with: v39
+  status: running
+  model: "8 M network; YCB with the new split as v29"
+  changes: >-
+    v39 touches an object and moves on. v40 continues from v39's weights for 150 M more env steps with two ideas. Eager: moving away
+    from the object it touched costs points, a grip within 3 s of the first touch pays extra, the first touch alone pays less, and the
+    policy is told where it last felt an object. Adaptive: thumb and fingers on opposite sides of the object pay, the fingers
+    may move further from the human poses for 2 s after a touch, and odd poses cost only while it carries an object.
+  outcome: ""
+
+- version: v41
+  stage: matcher
+  remark: "Unitree G1, goes for what it touches"
+  star: true
+  date: 2026-12-29
+  run: "*_v41_blind_g1_after_touch_ycb"
+  compare_with: v38
+  status: planned
+  model: "8 M network; YCB with the new split as v29"
+  changes: >-
+    The changes of v40 for the Unitree G1, continued from v38's weights for 150 M more env steps. This hand has no human-hand model, so
+    the wider corrections and the posture rule do not apply; the rest is the same.
+  outcome: ""

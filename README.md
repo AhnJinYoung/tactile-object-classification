@@ -56,10 +56,19 @@ _Updated after every change or finished experiment. Last update: 2026-12-29._
 
 ### Ongoing
 
-- **What:** nothing trains; the cluster slot and the workstation are free. **Why:** the results of v38 and v39 are being discussed
-  with the user before the next matcher is designed.
-- **Prediction (not a result):** continued to 1,000 M env steps, v39 reaches 50 to 60 % from
-  search starts in training (v36b: 63 %) and v38 about 50 to 55 %, not 95 %.
+- **What:** two ideas of the user in one policy, continued for 150 M env steps from the 600 M weights of v39 and v38. **v40**
+  (`blind_after_touch_ycb`, UR10e, RTX PRO 5000) trains since 29 December 14:42. **v41** (`blind_g1_after_touch_ycb`, branch
+  `exp/g1-revo2`, G1) is tested and waits for an A100.
+  - *Eager:* a potential for staying at the object touched last, up to 10 points for the first grip of an episode within 3 s of the
+    touch, 5 instead of 20 for the first touch, more for feeling the object, and the place of the last touch as an
+    observation (`envs/after_touch.py`, `envs/last_touch.py`).
+  - *Adaptive:* a potential for thumb and fingers on opposite sides of the object; on the Sharpa hand also joint corrections up to
+    0.6 instead of 0.3 rad for 2 s after a touch, and a posture cost only while carrying.
+  - The critic learns the new rewards alone for 10 iterations before the policy moves (`ppo.critic_warmup`).
+- **Why:** v39 touches an object and moves on; the matcher collects the data, so it should grip whatever it touches.
+- **Predictions (not results):** a fingertip still on the object 2 s after the first touch in more than 60 % of the searches (v39: 33 %);
+  more than 130 of 300 search attempts succeed (v39: 94). Main risk: v39's habits are hard to unlearn in 150 M steps.
+- Both ideas are in one run, so a gain cannot be credited to one of them.
 
 ### Future works
 
@@ -67,9 +76,8 @@ Proposed, each waits for the user's decision:
 
 | What | Why |
 |---|---|
-| Next Sharpa matcher: pay for staying on the object and closing within about 1 s after the first touch; a lasting per-joint correction and pushing an object off the table cost something | v39 knows that it touches an object but moves on |
-| Next G1 matcher: the same, objects at least 10 cm from the edge, a limit on lift height and arm push | v38 slows down far below the goal; needed before the real robot |
-| Continue v39 to 1,000 M env steps (about 16 h, estimate) | still rising, but the goal is out of reach for this design |
+| The design of v40 from random weights in one stage, with the human-hand model | if v40 clearly beats v39; the user prefers single-stage training |
+| G1: objects at least 10 cm from the edge, a limit on lift height and arm push | v38 pushes objects off and lifts too high; needed before the real robot |
 | First contact-feeling task: one hand searches a wire held at both ends for the bare copper | the user's scenario, Ideas tab; needs finer fingertip sensing in simulation |
 
 Queued, in this order, at most 2 A100s at a time. All use the small networks; whether they move to the 8 M network is open:
