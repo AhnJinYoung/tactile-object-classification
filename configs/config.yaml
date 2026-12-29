@@ -53,6 +53,9 @@ ppo:
   critic_lr: null      # the critic's own fixed learning rate: the value loss then trains the critic alone and no longer
                        # moves the touch encoder it shares with the actor, and each part has its own gradient clip
                        # (null: one rate, one clip, the value loss also trains the encoder)
+  critic_warmup: 0     # so many first iterations of a stage train only the critic (needs critic_lr): with new reward
+                       # terms the values of a loaded critic are wrong and would push a good actor away. The iteration
+                       # number decides: a resume inside them continues them
 loss:
   temperature: 0.1     # InfoNCE temperature of the contrastive loss
   uniform_t: 2.0       # kernel sharpness of the uniformity loss
@@ -60,6 +63,8 @@ loss:
 
 # --- stages, checkpoints, visualisation --------------------------------------------------------------------------
 init_from: null        # checkpoint file or run directory (-> ckpt/last.pt) whose weights start this run
+init_widen: false      # true: that policy was trained without the LAST observation groups of this run: it gets zero
+                       # weights for them and acts as before (networks/widen.py). The same size: a plain load
 init_only: null        # load only these sub-modules from init_from, e.g. [touch_encoder, policy] (null = all)
 run_stages: null       # run only these stages of the scheme, e.g. [encoder_ppo,policy_ppo] (null = all)
 max_iters: null        # cap on every stage's iterations (smoke tests)

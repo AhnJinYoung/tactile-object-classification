@@ -6,6 +6,9 @@ correction c (N, 22) rad. Per control step, for a in [-1, 1]^(D + 22):
     z      += z_step a_z, clamped to +-z_max
     c       = (1 - corr_leak) c + corr_step a_c, clamped per joint to +-max(corr, |c| at the episode start)
     target -> decode(z) + c, at most `hand_step` rad per control step (the env then applies its limit and lead clamps)
+`corr_touch` (null: off): in worlds that felt an object during the last `corr_window` s the limit of c is at least
+`corr_touch`, so the fingers can open beyond the human poses around what they met; afterwards it falls back to the usual
+one by at most `corr_step` per control step.
 The wanted pose decode(z) + c stays within `lead` rad of the hand target in every joint, or a release would come late: a
 step that would take it further ahead (than `lead`, or than it already is) is shortened, z and c by one factor per world.
 `sync` re-reads z and c from joint targets, so a start pose or a hand moved by joint increments (scripted explorer, viewer
@@ -39,6 +42,9 @@ class LatentHand:
         self.z = torch.zeros(n, self.dim, device=device)
         self.want = torch.zeros(n, len(lo), device=device)  # decode(z) + c, rad
         self.c, self.cap = torch.zeros(n, len(lo), device=device), torch.full((n, len(lo)), cfg.corr, device=device)
+        self.wide = getattr(cfg, "corr_touch", None)  # rad
+        self.usual = self.cap.clone()  # the limit without a recent contact, rad
+        self.free = torch.zeros(n, dtype=torch.bool, device=device)  # worlds with the wide limit
 
     @torch.no_grad()
     def sync(self, mask: torch.Tensor, target: torch.Tensor) -> None:
@@ -48,12 +54,16 @@ class LatentHand:
         c, m = target - self.code.decode(z), mask[:, None]
         self.z, self.c = torch.where(m, z, self.z), torch.where(m, c, self.c)
         self.want = torch.where(m, target, self.want)
-        self.cap = torch.where(m, c.abs().clamp(min=self.cfg.corr), self.cap)
+        usual = c.abs().clamp(min=self.cfg.corr)
+        self.cap, self.usual = torch.where(m, usual, self.cap), torch.where(m, usual, self.usual)
 
     @torch.no_grad()
-    def __call__(self, action: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
-        """Apply `action` (N, D + 22) in [-1, 1]; `target` (N, 22) the previous hand targets, rad. Returns the new ones."""
+    def __call__(self, action: torch.Tensor, target: torch.Tensor, free: torch.Tensor | None = None) -> torch.Tensor:
+        """Apply `action` (N, D + 22) in [-1, 1]; `target` (N, 22) the previous hand targets, rad. Returns the new ones.
+        free: (N,) bool, worlds with a recent object contact (needed with `corr_touch`)."""
         k, action = self.cfg, action.float()
+        if self.wide is not None:
+            self._move_cap(free)
         z = (self.z + k.z_step * action[:, :self.dim]).clamp(-k.z_max, k.z_max)
         c = (1 - k.corr_leak) * self.c + k.corr_step * action[:, self.dim:]
         c = torch.minimum(torch.maximum(c, -self.cap), self.cap)
@@ -61,6 +71,13 @@ class LatentHand:
         self.z, self.c = self.z + f * (z - self.z), self.c + f * (c - self.c)
         self.want = self.code.decode(self.z) + self.c
         return target + (self.want - target).clamp(-self.step, self.step)
+
+    def _move_cap(self, free: torch.Tensor) -> None:
+        """Limit of c for this step: wide in the worlds `free` (N,), else back towards the usual one. It falls from |c|
+        where that is larger (a shortened step left c behind): it never pulls c by more than `corr_step` at once."""
+        self.free = free
+        back = torch.maximum(torch.maximum(self.cap, self.c.abs()) - self.cfg.corr_step, self.usual)
+        self.cap = torch.where(free[:, None], self.usual.clamp(min=self.wide), back)
 
     def _share(self, ahead: torch.Tensor, move: torch.Tensor) -> torch.Tensor:
         """(N, 1) share in [0, 1] of the step to take: the wanted pose, `ahead` (N, 22) rad of the target, moves by `move`;
@@ -74,9 +91,11 @@ class LatentHand:
         return self.z / self.cfg.z_max
 
     def metrics(self) -> dict[str, torch.Tensor]:
-        """Per world (N,): mean |c| (rad), and whether any code dimension is at its limit."""
-        return {"m/hand_corr": self.c.abs().mean(1),
-                "m/hand_z_limit": (self.z.abs() >= self.cfg.z_max - 1e-6).any(1).float()}
+        """Per world (N,): mean |c| (rad), whether any code dimension is at its limit, and with `corr_touch` whether the
+        limit of c is the wide one."""
+        wide = {} if self.wide is None else {"m/hand_free_frac": self.free.float()}
+        return wide | {"m/hand_corr": self.c.abs().mean(1),
+                       "m/hand_z_limit": (self.z.abs() >= self.cfg.z_max - 1e-6).any(1).float()}
 
     def save(self, run_dir: Path) -> None:
         """Copy the hand code file into a run directory (once), so the run can be used without `data/`."""

@@ -24,6 +24,7 @@ class Novelty:
         c, n, dev = env.cfg.collect, env.n, env.device
         self.env, self.radius = env, env.cfg.coverage.radius
         self.p = min(getattr(c, "novel_points", 128), env.clouds.shape[1])
+        self.cap = getattr(c, "novel_cap", None)  # share of an object's points: beyond it no pay
         self.thumb_scale = getattr(c, "thumb_point_scale", 1.0)  # a point first felt by the thumb pad counts this much
         self.cell, self.cell_h = getattr(c, "cell_size", 0.05), getattr(c, "cell_height", 0.02)
         size = torch.tensor(env.cfg.zone.size, device=dev) + 0.1  # the zone plus 5 cm around it
@@ -44,9 +45,9 @@ class Novelty:
 
         Returns:
             (N,) tensors: "new_points" surface points felt for the first time (x `thumb_point_scale` when the thumb pad
-            is among the pads that felt it), "new_objects" objects touched for the
-            first time, "new_cells" table cells visited for the first time, "coverage" mean fraction of points felt
-            per touched object, "objects" objects touched so far.
+            is among the pads that felt it; an object with a share of `novel_cap` felt adds none), "new_objects" objects
+            touched for the first time, "new_cells" table cells visited for the first time, "coverage" mean fraction of
+            points felt per touched object, "objects" objects touched so far.
         """
         env, sim, n = self.env, self.env.sim, self.env.n
         touch = (r["slot_force"] > 0).transpose(1, 2) & env.slot_valid[..., None]  # (N, K, 5)
@@ -57,7 +58,10 @@ class Novelty:
         near = torch.cdist(p_obj.flatten(0, 1), cloud.flatten(0, 1)) < self.radius  # (N*K, 5, P)
         near = (near & touch.flatten(0, 1)[..., None]).view(n, env.k, 5, self.p)
         thumb, near = near[:, :, 0], near.any(2)
-        new_points = (near & ~self.seen).sum((1, 2)) + (self.thumb_scale - 1) * (thumb & ~self.seen).sum((1, 2))
+        new = ~self.seen
+        if self.cap is not None:
+            new = new & (self.seen.float().mean(2, keepdim=True) < self.cap)
+        new_points = (near & new).sum((1, 2)) + (self.thumb_scale - 1) * (thumb & new).sum((1, 2))
         self.seen |= near
         first = touch.any(2) & ~self.touched
         self.touched |= first

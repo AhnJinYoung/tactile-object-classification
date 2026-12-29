@@ -22,6 +22,7 @@ from tacfind.envs.spatial_memory import SpatialMemory
 from tacfind.envs.tempo import Skill
 from tacfind.networks.model import Percept, TacFind
 from tacfind.networks.scene_set import scene_top1
+from tacfind.networks.widen import widen_obs
 from tacfind.train import dist
 from tacfind.train.adapt_lr import adapt_lr
 from tacfind.train.checkpoint import load_resume, run_dir, save_state
@@ -144,7 +145,10 @@ class Trainer:
     def _init_weights(self, state: dict, only: list[str] | None) -> None:
         """Load `init_from` weights: all of them (strict), or only the sub-modules named in `only` (dotted names; e.g.
         a frozen pretrained actor, while the other modules start fresh). `policy.from_blind`: the checkpoint's blind
-        policy is widened into this sighted one first (`ActorCritic.widen_blind`)."""
+        policy is widened into this sighted one first (`ActorCritic.widen_blind`). `init_widen`: it was trained without
+        the last observation groups (`widen_obs`)."""
+        if self.cfg.get("init_widen"):
+            state = widen_obs(state, self.env.spec.obs_dim, not self.model.policy.skip)
         if self.cfg.policy.get("from_blind"):  # a blind policy's weights: zero columns for z_diff and the confidence
             state = self.model.policy.widen_blind(state)
         if only:
@@ -187,6 +191,8 @@ class Trainer:
         params = model.set_trainable(stage.train)
         opt = make_optimizer(model, params, stage.lr, cfg.ppo.get("critic_lr"), optim_state,
                              bool(cfg.ppo.get("lr_adapt")))
+        assert "ppo" not in stage.loss or not cfg.ppo.get("critic_warmup") or model.policy.critic_apart, \
+            "ppo.critic_warmup needs ppo.critic_lr"
         try:
             self._iterations(stage, start, opt, params)
         except KeyboardInterrupt:
@@ -221,7 +227,7 @@ class Trainer:
                 self.env.task.skill = self.skill.value
             roll = self.collect(stage, it)
             t1 = time.time()
-            upd = self.update(stage, opt, params)
+            upd = self.update(stage, opt, params, warmup=it < (cfg.ppo.get("critic_warmup") or 0))
             if self.skill:  # every worker: reduced sums
                 upd |= self._update_skill(roll)
             if self.probe and (self.perceives(stage) or self.find) and (it % self.probe.every == 0
@@ -506,12 +512,14 @@ class Trainer:
         self.clip = None
 
     # ----------------------------------------------------------------------------------------------- update --
-    def update(self, stage: Stage, opt: torch.optim.Optimizer, params: list) -> dict:
+    def update(self, stage: Stage, opt: torch.optim.Optimizer, params: list, warmup: bool = False) -> dict:
         """Epochs of minibatch steps on the rollout; PPO stops early when the epoch's mean KL exceeds target_kl, and
         at once when one minibatch's KL exceeds `ppo.max_kl`: the step that led there is undone (`undo.py`; v35 and
         v37 collapsed by such steps).
-        `ppo.lr_adapt`: the update's KL sets the next learning rate (`adapt_lr.py`)."""
+        `ppo.lr_adapt`: the update's KL sets the next learning rate (`adapt_lr.py`).
+        warmup: (`ppo.critic_warmup`) only the critic learns; everything else, its Adam state and its rate stay."""
         cfg, N, policy = self.cfg, self.N, "ppo" in stage.loss  # a frozen policy may act without being trained
+        warmup = warmup and policy
         adv = ret = None
         if policy:
             st = self.buf.step
@@ -532,7 +540,7 @@ class Trainer:
         size = dist.all_max(len(pool), self.world) if stage.contact_only else self.T * N
         n_mb = math.ceil(size / stage.batch_size)
         terms_all, max_kl, halt = defaultdict(list), cfg.ppo.get("max_kl") if policy else None, False
-        undo = Undo(params, opt) if max_kl is not None else None
+        undo = Undo(params, opt) if max_kl is not None and not warmup else None
         lr = opt.param_groups[0]["lr"]
 
         def jumped(terms: dict) -> bool:  # the global mean: every worker stops together (NaN stops too)
@@ -556,6 +564,9 @@ class Trainer:
                         total.backward()
                     if self.world > 1:
                         dist.mean_grads(params, self.world)
+                    if warmup:  # Adam skips parameters without a gradient (after the all-reduce, which fills them in)
+                        for p in opt.param_groups[0]["params"]:
+                            p.grad = None
                     norms = [torch.nn.utils.clip_grad_norm_(g["params"], cfg.optim.max_grad_norm)
                              for g in opt.param_groups]
                     if not torch.isfinite(sum(norms)):  # the same averaged gradient everywhere: all workers skip
@@ -567,7 +578,7 @@ class Trainer:
                     terms_all[k].append(v.detach())
             if halt:
                 break
-            if policy:
+            if policy and not warmup:
                 kl = torch.stack(terms_all["ppo/kl"][-len(mbs):]).mean()
                 kl = dist.reduce_dict({"kl": kl}, self.world, True)["kl"]
                 if kl > cfg.ppo.target_kl:
@@ -578,7 +589,7 @@ class Trainer:
                 halt = jumped(self.losses(stage, t, n, adv[t, n], ret[t, n])[1] if len(t) else {})
         if halt:
             undo.restore()
-        if policy and cfg.ppo.get("lr_adapt"):  # from global means: every worker sets the same rate
+        if policy and not warmup and cfg.ppo.get("lr_adapt"):  # from global means: every worker sets the same rate
             cut = halt or epoch + 1 < stage.epochs
             opt.param_groups[0]["lr"] = adapt_lr(lr, cfg.ppo.lr_adapt, stage.lr, cut, math.nan if cut else float(kl),
                                                  cfg.ppo.target_kl)
