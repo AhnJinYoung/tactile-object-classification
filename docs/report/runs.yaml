@@ -615,9 +615,9 @@
     policy is told where it last felt an object. Adaptive: thumb and fingers on opposite sides of the object pay, the fingers
     may move further from the human poses for 2 s after a touch, and odd poses cost only while it carries an object.
   outcome: >-
-    Finished its 150 M env steps on 29 December 21:14 (6.5 h on the RTX PRO 5000). In training it finds and lifts the object on its own
-    in 47 % of the tries (v39 at its end: 41 %) and was still rising slowly; near an object it stays at 69 %. A fingertip is still on
-    the object 2 s after the first touch in 54 % of 68 searches (v39: 33 %). The tests and the video are being made.
+    Test success rate from search starts 40 % (119 of 300; v39: 31 %), from near starts 71 % (v39: 72 %). In training 47 % from
+    search starts after 150 M env steps (v39 at its end: 41 %). A fingertip is still on the object 2 s after the first touch in 54 %
+    of the searches (v39: 33 %). It gains on v39 but stays far below v29 (91 % in training). Finished on 29 December 21:14.
 
 - version: v41
   stage: matcher

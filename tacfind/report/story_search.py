@@ -35,13 +35,15 @@ def milestone_tests(store: Path) -> dict[int, Path]:
     return dict(sorted((int(p.name[len("tests_"):-1]), p) for p in store.glob("tests_*M") if p.is_dir()))
 
 
-def result_table(run: list[dict], ref: list[dict], names: tuple[str, str], step: float) -> dict:
+def result_table(run: list[dict], ref: list[dict], names: tuple[str, str], step: float,
+                 continued: bool = False) -> dict:
     """`COLUMNS` of run and reference at the same env step, or at the newest one of a version that is not there yet
-    (mean of the last 10 logs)."""
+    (mean of the last 10 logs). A run `continued` from trained weights is held against the end of the reference."""
     show = lambda v: "not logged" if v != v else pct(v)  # noqa: E731
     return {"head": ["Version, env steps", *[label for _, label in COLUMNS]],
-            "rows": [[f"{n}, {min(step, rows[-1]['step']) / 1e6:.0f} M",
-                      *[show(last_mean(rows, k, step)) for k, _ in COLUMNS]] for n, rows in zip(names, (run, ref))]}
+            "rows": [[f"{n}, {min(at, rows[-1]['step']) / 1e6:.0f} M",
+                      *[show(last_mean(rows, k, at)) for k, _ in COLUMNS]]
+                     for n, rows, at in zip(names, (run, ref), (step, ref[-1]["step"] if continued else step))]}
 
 
 def checkpoint_step(m: int, per_iter: int, every: int = 96) -> int:
@@ -73,9 +75,10 @@ def scene_table(tests: dict[int, Path]) -> dict:
 
 
 def versus(table: Callable[[dict[int, Path]], dict], tests: dict[int, Path], ref: dict[int, Path],
-           names: tuple[str, str]) -> dict:
-    """`table` of the run's milestones and, where the reference has the same ones, its rows below, named by version."""
-    out, same = table(tests), {m: t for m, t in ref.items() if near(m, tests)}
+           names: tuple[str, str], continued: bool = False) -> dict:
+    """`table` of the run's milestones and, where the reference has the same ones, its rows below, named by version.
+    A run `continued` from trained weights gets the reference's last milestone instead."""
+    out, same = table(tests), {m: t for m, t in ref.items() if (m == max(ref) if continued else near(m, tests))}
     if same:
         out["rows"] = [[f"{n}, {label}", *cells] for n, t in zip(names, (tests, same))
                        for label, *cells in table(t)["rows"]]
@@ -92,11 +95,15 @@ def stuck_step(rows: list[dict]) -> float:
     return max(r["step"] for r in rows if not r.get("ppo/halted")) / 1e6
 
 
-def diagnosis_sections(store: Path, out: Path, rows: list[dict], ref: list[dict], names: tuple[str, str]) -> list[dict]:
+def diagnosis_sections(store: Path, out: Path, rows: list[dict], ref: list[dict], names: tuple[str, str],
+                       continued: bool = False) -> list[dict]:
     """Why the search fails, as far as the measurements are fetched (`story_diag.py`); the reference's own ones serve
-    unless `store` has them."""
+    unless `store` has them. A `continued` run is shown against the newest measurement of the reference."""
     sections, lost = [], store / "collapsed" / "metrics.jsonl"
     data = {k: d for k, d in (responses(store.parent / names[1]) | responses(store)).items() if k[0] in names}
+    if continued:
+        newest = max((m for v, m in data if v == names[1]), default=None)
+        data = {k: d for k, d in data.items() if k[0] == names[0] or k[1] == newest}
     if {v for v, _ in data} == set(names):
         touch_figure(data, names, out / "touch.webp")
         sections += [{"id": "touch", "heading": "Diagnosis: what the hand does when it finds an object",
@@ -118,6 +125,7 @@ def build(store: Path, ref_store: Path) -> None:
     rows, out = run["rows"], store / "story"
     tests, ref_tests = milestone_tests(store), milestone_tests(ref_store)
     planned, last = run["cfg"]["train"]["stages"]["collector"]["iters"] * rows[0]["step"] / 1e6, rows[-1]["step"] / 1e6
+    continued = bool(run["cfg"].get("init_from"))
     newest, training = max(tests), run["summary"].get("status") == "running"
     state = f"still training, {planned:.0f} M planned" if training else f"stopped at {last:.0f} M of {planned:.0f} M"
     logs = {k: [n for n, log in zip(names, (rows, ref)) if any(k in r for r in log)] for k, *_ in PANELS}
@@ -128,12 +136,12 @@ def build(store: Path, ref_store: Path) -> None:
     sections = [
         *video_sections(store, out),  # newest first; the page opens with them
         {"id": "result", "heading": f"Result at {newest} M env steps ({state})",
-         "table": result_table(rows, ref, names, checkpoint_step(newest, rows[0]["step"]))},
-        *diagnosis_sections(store, out, rows, ref, names),
+         "table": result_table(rows, ref, names, checkpoint_step(newest, rows[0]["step"]), continued)},
+        *diagnosis_sections(store, out, rows, ref, names, continued),
         {"id": "curves", "heading": f"{names[0]} against {names[1]} over training", "figure": "curves.webp"},
         {"id": "objects", "heading": "Checkpoints: 30 training objects, 10 attempts each",
-         "table": versus(checkpoint_table, tests, ref_tests, names), "figure": "objects.webp"},
+         "table": versus(checkpoint_table, tests, ref_tests, names, continued), "figure": "objects.webp"},
         {"id": "scenes", "heading": "Checkpoints: scenes with several objects",
-         "table": versus(scene_table, tests, ref_tests, names)},
+         "table": versus(scene_table, tests, ref_tests, names, continued)},
         {"id": "next", "heading": "What we expect next (prediction)"}]
     (out / "story.json").write_text(json.dumps({"sections": sections}, indent=1))
