@@ -81,7 +81,7 @@ def write_episode(tr: Trainer, steps: list[dict], log, code: TargetCode, ep: dic
                   label: str) -> dict:
     """<split>_<kind>.mp4 and <split>_<kind>.json of one episode; returns the JSON's header (without per-step data).
 
-    Per step k (the state after control step k, its 1.5 s window): b_hat, b, touched / best-guess names (among the
+    Per step k (the state after control step k, its history window): b_hat, b, touched / best-guess names (among the
     scene and among the library), cosines to the scene objects, pad contact flags, forces (N) and positions (mm, base
     frame), and the quantised arrays of `LARGE` (sim_lib: (S, n_lib), columns in the order of `library`); once: the
     split's library names and the target cloud with its token centres.

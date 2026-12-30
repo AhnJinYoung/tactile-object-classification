@@ -2,7 +2,7 @@
 features of the find policy's own touches, and how separable the objects are from them.
 
 The run's frozen actor drives standard scenes with mean actions (as in the evaluation of its errors). Every
-`stride`-th step whose 1.5 s window touched exactly one object (`probe_features.single_object`) is kept with z_touch,
+`stride`-th step whose history window touched exactly one object (`probe_features.single_object`) is kept with z_touch,
 e_touch, and the confidence logit of the window against every object of the split as the target (the matcher reads
 only the touch window and the target code, so these counterfactual targets are exact). Scored per split, trained on
 80 % of the worlds and tested on the other 20 %: a linear and a cosine 20-NN head on z_touch and on e_touch (the

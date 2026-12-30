@@ -1,0 +1,58 @@
+# @package _global_
+# v42: feel first, then grip. v40 pushes objects off the table (50 of 300 searches), does not slow down after a touch
+# (24 to 27 cm/s) and is paid for lifting with a loose grip. From random weights, not continued from v39 as v40 was; the
+# human-hand action space of v37 to v40. Against v39 (blind_touch_stop_ycb):
+#  length: 1000 M env steps instead of 600 M
+#   starts        near-object starts fade over 600 M steps, as in v29 (v39: 510 M), starts beside an object over 400 M
+#                 (v39: 360 M): the shares of the run are set so that the longer run does not stretch them
+#  memory: 3 s instead of 1.5 s
+#   history       60 steps instead of 30
+#   dilations     the touch encoder's 8 conv layers, same number of weights: each step, the newest too, sees the 60 steps
+#                 before and after it, i.e. the whole window (before: 16 each way)
+#  as in v40 (blind_after_touch_ycb)
+#   follow, wrap  potentials for staying at the object touched last and closing thumb and fingers around it. Not v40's
+#                 `quick`: a bonus for gripping soon after the touch works against feeling first
+#   observation   last_touch: where and how long ago a pad last felt an object
+#   corrections   joint corrections up to 0.6 rad instead of 0.3 for 2 s after a contact with an object
+#   feeling       0.15 per new surface point
+#  new: feel carefully
+#   falling       an object that leaves the table costs 30; moving it on the table costs nothing
+#   speed         new surface points pay in full up to 0.10 m/s and nothing from 0.25 m/s on
+#   points        until 50 % of an object was felt (v40: 30 %); the thumb's points no longer count three times
+#   first touch   10 instead of 20 (v40: 5)
+#  new: only a tight grip is paid for lifting
+#   tight         no lift reward below grip quality 0.2, all of it from 0.6 on; the early-finish bonus likewise. The 0.2
+#                 is measured (runs/ops/v42/tight.py on saved grip_check steps): below it a carried object is lost
+#                 within 1 s in 7 % (v29) to 13 % (v36b) of the steps, above it in 1.0 to 1.6 %
+#   best          only a firmer grip than before in the episode pays: opening the hand to grip again costs nothing
+#  less strict about the hand
+#   clamp         any two of thumb, fingers and palm that squeeze from opposing sides (level grab), not v36b's rule of
+#                 palmar surfaces without slip; an object not held so earns no lift reward (0.15 of it before)
+#   posture       no penalty for odd hands (still logged)
+#   friction      the hand's friction is not randomised (0.6 to 1.0 before)
+defaults:
+  - blind_touch_stop_ycb
+  - _self_
+name: blind_feel_then_grip_ycb
+version: v42
+description: v42 feel, then grip - falling off the table costs, only a tight grip is paid for lifting, 3 s of memory.
+history: 60
+touch_encoder: {dilations: [1, 1, 2, 2, 4, 4, 8, 8]}
+env:
+  hand: {code: {corr_touch: 0.6}}
+  randomize: {hand_friction: null}
+  obs_groups: [arm_q, arm_qd, hand_q, hand_qd, q_target, tcp_pose, tcp_wrench, tip_wrench, tip_contact, tip_point,
+               tip_normal, prev_action, hand_code, low_point, tip_table, last_touch]
+  start: {pregrasp: {anneal: 0.6}, beside: {anneal: 0.4}}
+  collect:
+    after: {w_follow: 10.0, w_wrap: 10.0, w_quick: 0.0}
+    w_first_touch: 10.0
+    w_new_point: 0.15
+    novel_cap: 0.5
+    thumb_point_scale: 1.0
+    point_speed: [0.10, 0.25]
+    w_off: -30.0
+    clamp: {level: grab, q_low: 0.0}
+    grip: {tight: 0.2, best: true}
+    posture: {w: 0.0}
+train: {stages: {collector: {iters: 3815}}}   # x 8192 worlds x 32 steps = 1000 M env steps on one GPU

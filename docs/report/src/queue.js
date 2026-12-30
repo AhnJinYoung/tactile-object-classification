@@ -166,8 +166,8 @@
     const p = progress(run), { steps, near, search } = run.series;
     return { paint: p.paint, node: h('article', { class: 'q-card' }, head, p.box, h('div', { class: 'q-body' }, gauge(run.health),
       h('ul', { class: 'q-checks' }, run.health.checks.map(light)),
-      h('div', { class: 'q-rates' }, sparkline('Lifts it when the hand starts near', run.near, steps, near, run.goal),
-        sparkline('Finds and lifts it on its own', run.search, steps, search, run.goal)))) };
+      h('div', { class: 'q-rates' }, sparkline('Success rate, near start', run.near, steps, near, run.goal),
+        sparkline('Success rate, search start', run.search, steps, search, run.goal)))) };
   }
 
   const upNext = (q, i) => h('li', {}, h('span', { class: 'q-num', 'aria-hidden': 'true' }, String(i + 1)),

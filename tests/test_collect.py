@@ -307,3 +307,12 @@ def test_an_empty_hand_pays_for_leaving_the_search_space():
     assert step([inside, above]) == (pytest.approx([0.0, -0.05]), [False, False])
     assert step([above, far]) == (pytest.approx([-0.05, -0.10]), [False, True])
     assert step([far, far], reading({(0, 1): [2]})) == (pytest.approx([0.0, -0.10]), [False, True])  # touching: free
+
+
+def test_an_object_that_leaves_the_table_costs_once():
+    a, info = torch.zeros(N, 28), {"height": torch.zeros(N, K), "timeout": torch.zeros(N, dtype=torch.bool)}
+    info["dropped"] = torch.tensor([True, False])  # the env sets it only in the step the object newly leaves
+    reward, _, out = make(options(w_off=-30.0))(reading({}), info, a, a)
+    assert out["r/off"].tolist() == [-30.0, 0.0] and torch.equal(reward, out["r/off"])
+    reward, _, out = make(fake_env())(reading({}), info, a, a)  # off: counted, not paid
+    assert "r/off" not in out and not reward.any() and out["c/off_table"].tolist() == [1.0, 0.0]

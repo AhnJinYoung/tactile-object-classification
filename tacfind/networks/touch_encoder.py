@@ -27,11 +27,17 @@ class MLPEncoder(nn.Module):
 class CNN1dEncoder(nn.Module):
     """Per-step linear embedding -> residual 1-D convolutions over time -> masked mean pooling -> MLP."""
 
-    def __init__(self, obs_dim: int, history: int, dim: int, depth: int, kernel: int = 5):
-        """Args: obs_dim: D_o. history: H (unused: any H works). dim: width. depth: conv layers. kernel: odd size."""
+    def __init__(self, obs_dim: int, history: int, dim: int, depth: int, kernel: int = 5,
+                 dilations: list[int] | None = None):
+        """Args: obs_dim: D_o. history: H (unused: any H works). dim: width. depth: conv layers. kernel: odd size.
+        dilations: steps between the kernel's taps, one per conv layer (None: all 1); the weights keep their shapes."""
         super().__init__()
+        dilations = [1] * depth if dilations is None else list(dilations)
+        if len(dilations) != depth:
+            raise ValueError(f"touch_encoder.dilations {dilations}: one per conv layer needed, depth is {depth}")
         self.embed = nn.Linear(obs_dim, dim)
-        self.convs = nn.ModuleList(nn.Conv1d(dim, dim, kernel, padding=kernel // 2) for _ in range(depth))
+        self.convs = nn.ModuleList(nn.Conv1d(dim, dim, kernel, padding=d * (kernel // 2), dilation=d)
+                                   for d in dilations)
         self.head = mlp(dim, dim, dim, norm=True)
 
     def forward(self, obs_hist: Tensor, hist_mask: Tensor) -> Tensor:

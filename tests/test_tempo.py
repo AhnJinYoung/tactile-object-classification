@@ -110,6 +110,29 @@ def test_new_cells_pay_less_when_swept_fast():
     assert torch.allclose(out["m/sweep_speed"], torch.full((2,), 0.4), atol=1e-4)
 
 
+def test_new_points_pay_less_when_felt_fast():
+    """0.05 s per step: 5 mm = 0.1 m/s, 8.75 mm = 0.175 m/s, 12.5 mm = 0.25 m/s."""
+    env, task = clamp_env()
+    env.table_z, env.tcp_site, env.sim = 0.0, 0, SimpleNamespace(site_xpos=torch.zeros(2, 1, 3))
+    env.cfg.collect.w_new_point, env.cfg.collect.w_new_object, env.cfg.collect.w_new_cell = 0.15, 0.0, 0.03
+    task.novel = True
+    task.novelty = lambda r: {k: torch.full((2,), 2) for k in ("new_points", "new_objects", "new_cells", "objects",
+                                                              "coverage")}
+    info = {"height": torch.zeros(2, 3), "timeout": torch.zeros(2, dtype=torch.bool)}
+
+    def pay(dx: float) -> list[float]:
+        env.sim.site_xpos[:, 0, 0] += dx
+        out = task(reading({}), info, torch.zeros(2, 28), torch.zeros(2, 28))[2]
+        return [out[k][0].item() for k in ("r/new_point", "r/new_cell")]
+
+    assert pay(0.02) == pytest.approx([0.3, 0.06])  # off
+    task.point_speed, task.cell_speed = [0.10, 0.25], [0.15, 0.30]
+    assert pay(0.5) == pytest.approx([0.3, 0.06])  # the first step: no speed yet
+    assert pay(0.005) == pytest.approx([0.3, 0.06], abs=1e-5)
+    assert pay(0.00875) == pytest.approx([0.15, 0.05], abs=1e-5)  # both options read the one speed of the step
+    assert pay(0.0125) == pytest.approx([0.0, 0.02], abs=1e-5)
+
+
 @pytest.mark.parametrize("skill, lo, hi", [(0.0, 0.5, 1.5), (0.5, 0.75, 2.0), (1.0, 1.0, 2.5)])
 def test_shake_range_follows_the_skill(skill, lo, hi):
     n, k = 500, 2

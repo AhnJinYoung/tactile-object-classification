@@ -137,7 +137,7 @@ def test_v37_tables_find_every_milestone(tmp_path: Path) -> None:
     assert story_search.checkpoint_table(tests)["rows"] == [["101 M", "4 of 20", "4 of 20", "3", "3"],
                                                             ["201 M", "12 of 20", "12 of 20", "3", "3"]]
     rows = story_search.scene_table(tests)["rows"]
-    assert [r[0] for r in rows] == [f"{m} M, {s}" for s in ("search start", "start near an object") for m in (101, 201)]
+    assert [r[0] for r in rows] == [f"{m} M, {s}" for s in ("search start", "near start") for m in (101, 201)]
     pair = story_search.versus(story_search.checkpoint_table, {101: tests[101]}, tests, ("a", "b"))["rows"]
     assert pair == [[f"{v}, 101 M", "4 of 20", "4 of 20", "3", "3"] for v in "ab"]
     table = story_search.result_table([{"step": 1e6, "rollout/left_end_rate": 0.06}], [{"step": 1e6}], ("a", "b"), 1e6)

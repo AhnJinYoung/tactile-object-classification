@@ -36,43 +36,50 @@
       caption ? h('figcaption', {}, caption) : null);
   }
 
-  /** From v29 on a report opens with its videos; older reports keep their order. */
-  const videosFirst = (version) => Number((/^v(\d+)/.exec(version) || [])[1]) >= 29;
-
   function latestVideo(v) {
     return v.video ? [h('h4', {}, 'Latest training video'), h('figure', { class: 'plot-video' },
       h('video', { src: v.video, controls: '', loop: '', muted: '', playsinline: '', preload: 'metadata' }),
       h('figcaption', {}, 'World 0 of the newest rollout video in three views: overview, side, hand close-up.'))] : [];
   }
 
-  /** The videos that open a report: the story's, the evaluation clips, the latest training video, the showcase. */
-  function leadVideos(v) {
-    return [...(v.story ? root.TF.story.render({ sections: v.story.sections.filter((s) => s.video) }, h, plot) : []),
-      ...(v.evaluation ? root.TF.evaluation.episodes(v.evaluation, h, 'metadata') : []), ...latestVideo(v),
-      ...(v.showcase ? [root.TF.showcase.render(v.showcase)] : [])];
+  /** The videos of a report, one list of nodes each, the final policy's first: the story's milestones (newest first),
+      the evaluation clips, the showcase clips, the latest training video, other story videos. */
+  function videos(v) {
+    const story = (v.story ? v.story.sections : []).filter((s) => s.video);
+    const milestone = (s) => /^video\/\d/.test(s.id);
+    const show = (sections) => sections.map((s) => root.TF.story.render({ sections: [s] }, h, plot));
+    return [...show(story.filter(milestone)), v.evaluation ? root.TF.evaluation.episodes(v.evaluation, h, 'metadata') : [],
+      v.showcase ? root.TF.showcase.clips(v.showcase) : [], latestVideo(v), ...show(story.filter((s) => !milestone(s)))]
+      .filter((nodes) => nodes.length);
   }
 
+  /** Final evaluation (tacfind/report/final.py): the success rates, right under the first video. */
+  const final = (f) => (f ? [h('h4', {}, f.heading), h('p', {}, f.note), root.TF.story.table(f.table, h)] : []);
+
   function detail(v) {
-    const lead = videosFirst(v.version);
     const box = h('div', { class: 'panel', id: 'report-detail' });
     const when = v.start ? `${v.start.replace('T', ' ').slice(0, 16)} to ${(v.end || 'now').replace('T', ' ').slice(0, 16)}` : v.date;
     box.append(h('h3', {}, v.title, ' ', pill(v.status)),
       h('p', { class: 'muted' }, `${v.status}; ${msteps(v.steps)} env steps; ${when}.`));
-    if (lead && v.fetched) box.append(...leadVideos(v));
+    const [first = [], ...more] = v.fetched ? videos(v) : [];
+    const player = first.findIndex((n) => n.tagName === 'FIGURE') + 1;  // the clip buttons come below the numbers
+    box.append(...first.slice(0, player), ...final(v.final), ...first.slice(player), ...more.flat());
     for (const w of v.warnings) box.append(h('p', { class: 'callout' }, w));
     if (!v.fetched) {
       box.append(h('p', {}, `No run files fetched yet: python scripts/milestone.py ${v.version}`));
       return box;
     }
-    const story = v.story && lead ? { ...v.story, sections: v.story.sections.filter((s) => !s.video) } : v.story;
-    if (story) box.append(...root.TF.story.render(story, h, plot));  // the visual summary first
+    if (v.story) {
+      const told = { ...v.story, sections: v.story.sections.filter((s) => !s.video) };
+      box.append(...root.TF.story.render(told, h, plot));
+    }
     box.append(h('h4', {}, 'What defines this version'), h('div', { class: 'scroll-x' }, h('table', { class: 'defs' },
       h('tbody', {}, v.defines.map(([k, val]) => h('tr', {}, h('th', { scope: 'row' }, k), h('td', {}, val)))))));
     box.append(h('h4', {}, 'Status at the last log (measured)'), h('ul', {}, v.lines.map((l) => h('li', {}, l))));
     if (v.architecture) {
       box.append(h('h4', {}, 'Architecture'), plot(v.architecture.src, 'Architecture', v.architecture.caption));
     }
-    if (v.evaluation) box.append(root.TF.evaluation.render(v.evaluation, h, !lead));
+    if (v.evaluation) box.append(root.TF.evaluation.render(v.evaluation, h, false));
     const f = v.figures;
     if (v.perception) box.append(...root.TF.perception.detail(v, h, plot));
     if (v.trace && v.trace.video) {
@@ -94,8 +101,7 @@
     if (f.objects) box.append(h('h4', {}, 'Per-object lift success'), plot(f.objects, 'Per-object lift success'));
     if (f.health) box.append(h('h4', {}, 'Health'), plot(f.health, 'Run health',
       'Env steps/s, worlds with a buffer overflow, constraint rows per world, PPO KL, policy entropy, value loss.'));
-    if (!lead) box.append(...latestVideo(v));
-    if (v.showcase && !lead) box.append(root.TF.showcase.render(v.showcase));
+    if (v.showcase) box.append(root.TF.showcase.render(v.showcase, false));
     if (v.links.length) {
       box.append(h('p', {}, 'Links: ', v.links.flatMap((l, i) => [i ? ' · ' : '',
         h('a', { href: l.href, target: '_blank', rel: 'noopener' }, l.label)])));

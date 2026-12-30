@@ -321,11 +321,34 @@ def test_preset():
     assert preset("blind_after_touch_ycb", "env.collect.posture=null").env.collect.posture is None  # the G1's setting
 
 
+def test_v42_is_v39_but_for_the_named_changes():
+    old, new = preset("blind_touch_stop_ycb"), preset("blind_feel_then_grip_ycb")
+    changed = {"train.stages.collector.iters": 3815, "history": 60,
+               "touch_encoder.dilations": [1, 1, 2, 2, 4, 4, 8, 8],
+               "env.start.pregrasp.anneal": 0.6, "env.start.beside.anneal": 0.4,
+               "env.obs_groups": [*old.env.obs_groups, "last_touch"], "env.hand.code.corr_touch": 0.6,
+               "env.randomize.hand_friction": None, "env.collect.after.w_follow": 10.0,
+               "env.collect.after.w_wrap": 10.0, "env.collect.w_first_touch": 10.0, "env.collect.w_new_point": 0.15,
+               "env.collect.novel_cap": 0.5, "env.collect.thumb_point_scale": 1.0,
+               "env.collect.point_speed": [0.10, 0.25], "env.collect.w_off": -30.0, "env.collect.clamp.level": "grab",
+               "env.collect.clamp.q_low": 0.0, "env.collect.grip.tight": 0.2, "env.collect.grip.best": True,
+               "env.collect.posture.w": 0.0}
+    for key, value in changed.items():
+        assert OmegaConf.select(old, key) != value
+        OmegaConf.update(old, key, value)
+    for key in ("name", "version", "description"):
+        old[key] = new[key]
+    assert old == new and new.version == "v42" and new.init_from is None and new.touch_encoder.depth == 8
+    assert new.env.collect.after.w_quick == 0
+
+
 def test_everything_is_off_by_default():
     env, root = (OmegaConf.load(REPO / "configs" / f) for f in ("env/bin.yaml", "config.yaml"))
     after = env.collect.after
     assert not (after.w_follow or after.w_wrap or after.w_quick or env.collect.posture.carry_only)
     assert env.hand.code.corr_touch is None and env.collect.novel_cap is None and "last_touch" not in env.obs_groups
+    c = env.collect
+    assert c.w_off == 0 and c.point_speed is None and c.grip.tight is None and not c.grip.best
     assert not root.init_widen and not root.ppo.critic_warmup
 
 
@@ -354,6 +377,19 @@ def test_env_preset_steps(cfg, tmp_path, posture):
     env.sim.pool.shutdown()
 
 
+def test_env_v42_preset_steps(cfg, tmp_path):
+    from tacfind.envs.bin_env import BinEnv
+    env = BinEnv(small(tmp_path, "blind_feel_then_grip_ycb").env, 4, history=5, device="cpu", seed=0)
+    env.reset()
+    gen = torch.Generator().manual_seed(1)
+    for _ in range(20):
+        obs, reward, _, info = env.step(torch.rand(4, env.spec.act_dim, generator=gen) * 2 - 1)
+        assert reward.isfinite().all() and obs["o"].isfinite().all() and (info["r/grip"] >= 0).all()
+    assert {"r/off", "r/follow", "r/wrap", "c/off_table", "c/lift_tight", "m/sweep_speed"} <= set(info)
+    assert "r/posture" not in info
+    env.sim.pool.shutdown()
+
+
 def test_env_defaults_change_nothing(cfg):
     """The new keys at their defaults: the same steps, bit for bit, as a config without them."""
     from tacfind.envs.bin_env import BinEnv
@@ -361,6 +397,7 @@ def test_env_defaults_change_nothing(cfg):
     cfg.collect.sense_mode, cfg.obs_groups = "novel", [*cfg.obs_groups, "tip_table"]
     old, out = cfg.copy(), []
     del old.collect["after"], old.collect["novel_cap"], old.collect.posture["carry_only"]
+    del old.collect["w_off"], old.collect["point_speed"], old.collect.grip["tight"], old.collect.grip["best"]
     del old.hand.code["corr_touch"], old.hand.code["corr_window"]
     for c in (cfg, old):
         env, gen = BinEnv(c, 2, history=5, device="cpu", seed=3), torch.Generator().manual_seed(1)
@@ -372,6 +409,18 @@ def test_env_defaults_change_nothing(cfg):
         out.append(seen + [env.gen.get_state()])
         env.sim.pool.shutdown()
     assert all(torch.equal(a, b) for a, b in zip(*out))
+
+
+def test_env_v42_trains(cfg, tmp_path):
+    """Two iterations at test size with a window longer than the rollout (60 > 8 steps) and dilated convolutions."""
+    tr = Trainer(small(tmp_path, "blind_feel_then_grip_ycb", "history=60", "touch_encoder.depth=2",
+                       "touch_encoder.dilations=[1,4]"), None, training=True)
+    start = {k: v.clone() for k, v in tr.model.state_dict().items()}
+    assert tr.H == 60 and tr.model.touch_encoder.convs[1].dilation == (4,)
+    tr.run(), tr.close()
+    now = tr.model.state_dict()
+    assert all(v.isfinite().all() for v in now.values() if v.is_floating_point())
+    assert not torch.equal(now["touch_encoder.convs.1.weight"], start["touch_encoder.convs.1.weight"])
 
 
 def test_env_training_from_a_narrower_policy(cfg, tmp_path):

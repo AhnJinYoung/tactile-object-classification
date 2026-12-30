@@ -1,7 +1,8 @@
 """Speed and smoothness of the collect task (`collect.tempo`) and the `skill` schedule that phases them in.
 
 Reward terms (all weights 0: off):
-    r/fast     w_fast x (1 - t / timeout) once, at the success: finishing early pays
+    r/fast     w_fast x (1 - t / timeout) once, at the success: finishing early pays (`collect.grip.tight`: x the
+               grip's share of the lift reward, collect.py)
     r/smooth   -skill x (w_jerk x mean over the action dimensions of (a - a_prev)^2
                          + w_motion x mean |hand target change| / hand_step, only while no pad touches an object and
                            nothing is carried: no needless finger motion during the search)

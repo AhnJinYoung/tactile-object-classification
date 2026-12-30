@@ -14,9 +14,12 @@ rollouts (`diagnostics/grip_check.py`):
              and one finger per `finger_pitch` m of its longest extent, 1 to 4 (a die: thumb + one finger);
              `sides: any`: the palm is one more pad that can fill them
     steady   1 / (1 + (slip / `slip_scale`)^2), slip = speed of the object at the contact centre seen from the palm
-Uses: the lift reward of a clamped object x (`floor` + (1 - `floor`) g); and the potential-based improvement term
+Uses: the lift reward of a clamped object x (`floor` + (1 - `floor`) g), or with `tight` set x (g - `tight`) / (`firm` -
+`tight`) within [0, 1]: nothing for a loose grip (`lift_share`); and the potential-based improvement term
 `w_improve` x (`gamma` Phi(s') - Phi(s)), Phi = g of the best-gripped object (on the table or carried), 0 at an episode
-start and at a true terminal: firming up pays, loosening or dropping costs the same, a cycle earns nothing.
+start and at a true terminal: firming up pays, loosening or dropping costs the same, a cycle earns nothing. With `best`
+it pays `w_improve` x (rise of the episode's best g so far, of any object) and never charges: opening the hand to grip
+again is free, and an episode pays at most `w_improve`.
 Simulator-only quantities (mass, contact list, poses): rewards, start states and metrics, never the observation.
 """
 
@@ -96,6 +99,14 @@ def hand_slip(p: torch.Tensor, now: tuple, last: tuple, dt: float) -> torch.Tens
     return moved.norm(dim=-1) / dt
 
 
+def lift_share(g: torch.Tensor, cfg) -> torch.Tensor:
+    """Share of the lift reward an object gripped with quality `g` (any shape, [0, 1]) earns, in [0, 1]. cfg:
+    `collect.grip`: from `floor` at g = 0 to 1 at g = 1; with `tight` set from 0 at `tight` to 1 at `firm`."""
+    if getattr(cfg, "tight", None) is None:
+        return cfg.floor + (1 - cfg.floor) * g
+    return ((g - cfg.tight) / (cfg.firm - cfg.tight)).clamp(0, 1)
+
+
 class Grip:
     """Grip quality of every slot object, its smoothing state and the improvement term.
 
@@ -107,7 +118,7 @@ class Grip:
         self.env, self.cfg, self.part = env, cfg, part_of_geom(env)
         self.any_side = getattr(cfg, "sides", "thumb") == "any"
         self.g = torch.zeros(env.n, env.k, device=env.device)  # smoothed quality
-        self.phi = torch.zeros(env.n, device=env.device)  # potential of the previous step
+        self.phi = torch.zeros(env.n, device=env.device)  # potential of the previous step (`best`: best g so far)
         self.fresh = torch.ones(env.n, dtype=torch.bool, device=env.device)  # no previous pose: slip unknown
         self.prev = None  # previous poses: object (N, K, 3), (N, K, 3, 3), palm (N, 3), (N, 3, 3)
 
@@ -174,15 +185,23 @@ class Grip:
         return x
 
     def improve(self, terminal: torch.Tensor) -> torch.Tensor:
-        """(N,) improvement term of this step; `terminal` (N,) bool: the episode ends as a failure (Phi(s') = 0)."""
+        """(N,) improvement term of this step; `terminal` (N,) bool: the episode ends as a failure (Phi(s') = 0;
+        with `best` that step pays nothing)."""
         phi = torch.where(terminal, 0.0, self.g.amax(1))
+        if getattr(self.cfg, "best", False):
+            gain = (phi - self.phi).clamp(min=0)
+            self.phi = torch.maximum(self.phi, phi)
+            return self.cfg.w_improve * gain
         gain, self.phi = self.cfg.gamma * phi - self.phi, phi
         return self.cfg.w_improve * gain
 
     def counts(self, up: torch.Tensor, x: dict) -> dict[str, torch.Tensor]:
         """Sums over carried steps, best-gripped carried object (N,) ("c/...", per `c/lift_steps` in `logger.rates`):
-        quality, firm (quality >= `firm`), digits in contact, slip m/s. up: (N, K) bool carried. x: `update`."""
+        quality, firm (quality >= `firm`), tight (>= `tight`, if set), digits in contact, slip m/s. up: (N, K) bool
+        carried. x: `update`."""
         best, on = torch.where(up, self.g, -1.0).argmax(1, keepdim=True), up.any(1)
         at = lambda v: v.gather(1, best)[:, 0].float() * on  # noqa: E731
-        return {"c/grip_quality": at(self.g), "c/grip_firm": at(self.g >= self.cfg.firm),
-                "c/grip_digits": at(x["digits"]), "c/grip_slip": at(x["slip"])}
+        out = {"c/grip_quality": at(self.g), "c/grip_firm": at(self.g >= self.cfg.firm),
+               "c/grip_digits": at(x["digits"]), "c/grip_slip": at(x["slip"])}
+        tight = getattr(self.cfg, "tight", None)
+        return out if tight is None else out | {"c/lift_tight": at(self.g >= tight)}
