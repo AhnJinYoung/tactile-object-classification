@@ -1,5 +1,5 @@
 """Story block of the matchers that learn to search from random weights (`tacfind.report.story`): v37 against v36b, v39
-against v37, v38 (the same design on the G1) against v39; it finds all fetched milestones by itself. Laptop side, CPU
+against v37, v38 (the same design on the G1), v40 and v42 against v39, v43 against v38; it finds all fetched milestones by itself. Laptop side, CPU
 (matplotlib, ffmpeg).
 Input: `runs/reports/<version>/metrics.jsonl` of both and, for the version itself, `milestones/<version>_<M>M.mp4` and
 `tests_<M>M/` (near_* / search_*: evaluation json, fail_near / fail_search: failure json) of the checkpoint at M million
