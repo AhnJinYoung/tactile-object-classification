@@ -645,10 +645,10 @@
   status: running
   model: "8 M network; YCB with the new split as v29"
   changes: >-
-    v40's design from random weights, for 1000 M env steps, with five changes. An object that falls off the table costs 30 points;
+    v40's design from random weights, for 1000 M env steps, with four changes. An object that falls off the table costs 30 points;
     before, it cost nothing. Lifting pays nothing while the grip is loose. Feeling new places of an object pays only while the hand
     moves slowly, and the bonus for a quick grip is gone. Opening the hand to grip again costs nothing, and only a tighter grip than
-    before pays. The policy remembers the last 3 s instead of 1.5 s. The stricter grip rule, the hand posture cost and the slippery
+    before pays. The stricter grip rule, the hand posture cost and the slippery
     hand of v36b to v40 are gone; the human-hand model stays.
   outcome: ""
 

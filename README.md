@@ -40,18 +40,18 @@ _Updated after every change or finished experiment. Last update: 2026-12-30._
 ### Ongoing
 
 - **What:** two matchers with the same new design, both from random weights for 1000 M env steps.
-  - **v42** (`blind_feel_then_grip_ycb`, UR10e, Sharpa hand) trains on the RTX PRO 5000 since 30 December 11:40.
+  - **v42** (`blind_feel_then_grip_ycb`, UR10e, Sharpa hand) trains on the RTX PRO 5000 since 30 December 12:07.
   - **v43** (`blind_g1_feel_then_grip_ycb`, branch `exp/g1-revo2`, seated G1, Revo 2 Touch hand) is submitted to the A100 cluster. It takes
     the place of v41, which was never trained.
 - **New in both** (v42 against v39, v43 against v38): an object that falls off the table costs 30 points; a loose grip earns no lift
   reward (grip quality below 0.2 for the Sharpa hand, 0.15 for the Revo 2, each measured on its own policies); only a firmer grip than
   before in the episode pays, so opening the hand to try again is free; new surface points pay only while the hand moves slowly; the
-  strict grip rule and the slippery hand are gone; the policy remembers 3 s instead of 1.5 s (60 steps, dilated convolutions, same
-  number of weights).
+  strict grip rule and the slippery hand are gone. The memory window stays 1.5 s: with 3 s an iteration took 58 s instead of 38 s
+  (measured), so both runs were started again after a few minutes.
 - **Why:** v40 pushed an object off the table in 50 of 300 searches, does not slow down after a touch and lifts with loose grips. Below the
   limit an object is lost within 1 s in 7 to 13 % (Sharpa) and 44 % (Revo 2) of the steps, above it in 1 to 2 % and 8 %.
-- **Speed:** v42 needs about 58 s per iteration (measured in a trial; v39 40 s), so about 61 h in all (estimate). The longer memory costs
-  most of the difference. Tests and a video every 100 M steps.
+- **Speed:** v39, with the same window, took 38 s per iteration on this GPU, so v42 needs about 40 h (estimate). Tests and a video every
+  100 M steps.
 - **Predictions (not results):** v42 in training from search starts over 40 % at 400 M steps (v29 62 %, v36b 27 %, v39 28 %) and over 75 %
   at 1000 M (v29 91 %, v36b 63 %); an object pushed off the table in fewer than 10 % of the test searches (v40 17 %). v43 over 45 % at
   600 M steps (v38 45 %).
