@@ -228,6 +228,8 @@ class Trainer:
             roll = self.collect(stage, it)
             t1 = time.time()
             upd = self.update(stage, opt, params, warmup=it < (cfg.ppo.get("critic_warmup") or 0))
+            if self.dev.type == "cuda":  # the simulator allocates outside PyTorch: without this v43 ran out of memory
+                torch.cuda.empty_cache()
             if self.skill:  # every worker: reduced sums
                 upd |= self._update_skill(roll)
             if self.probe and (self.perceives(stage) or self.find) and (it % self.probe.every == 0
