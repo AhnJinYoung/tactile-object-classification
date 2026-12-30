@@ -193,7 +193,7 @@ def test_v43_is_v38_with_v42s_reward():
     assert all(a[k] == c[k] for k in changed) and a.w_off == -30 and a.posture is None
     assert all(a[k] == b[k] for k in b if k not in (*changed, "grip"))  # the rest is the G1's own
     assert (a.grip.tight, a.grip.best, a.grip.force_cap) == (0.15, True, 13.5)
-    assert new.history == 60 and new.touch_encoder == v42.touch_encoder and new.init_from is None
+    assert new.history == v38.history == 30 and new.touch_encoder == v42.touch_encoder and new.init_from is None
     assert new.train.stages.collector == v42.train.stages.collector and new.ppo == v38.ppo
     assert new.env.start.beside == v42.env.start.beside and new.env.start.pregrasp.anneal == 0.6
     assert new.env.randomize.real.enabled and new.env.randomize.table_height == v38.env.randomize.table_height
