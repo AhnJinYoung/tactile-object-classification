@@ -1,0 +1,45 @@
+# @package _global_
+# v43: v42 (blind_feel_then_grip_ycb: feel first, then grip) for the seated G1 with the Revo 2 Touch hand, from random
+# weights. Against v38 (blind_g1_revo2_ycb), whose robot, touch sensors, scenes and randomisation it keeps:
+#  as v42
+#   falling       an object that leaves the table costs 30; moving it on the table costs nothing (v38 pushed one off in
+#                 46 of 300 search attempts)
+#   tight         no lift reward below grip quality 0.15, all of it from 0.6 on; the early-finish bonus likewise.
+#                 Measured on v38's 600 M policy: below 0.15 a carried object is lost within 1 s in 44 % of the steps,
+#                 above it in 8 %. v42's 0.2 would refuse 23 % of this weaker hand's carried steps, 0.15 refuses 15 %
+#                 (0.2 on the Sharpa hand: 12 to 22 %)
+#   best          only a firmer grip than before in the episode pays: opening the hand to grip again costs nothing
+#   feeling       0.15 per new surface point, until 50 % of an object was felt, in full up to 0.10 m/s and nothing from
+#                 0.25 m/s on (v38's hand moves at 0.25 m/s when it touches an object, as v39's and v40's)
+#   follow, wrap  potentials for staying at the object touched last and closing thumb and fingers around it
+#   last_touch    where and how long ago a sensor last felt an object, from the pressure points
+#   first touch   10 instead of 20
+#   clamp         any two of thumb, fingers and palm that squeeze from opposing sides, not v36b's stricter rule
+#   friction      the hand's friction is not randomised; the other gaps to the real robot (randomize.real) stay
+#   memory        3 s: 60 steps, dilated convolutions, every step sees the whole window
+#   length        1000 M env steps; near-object starts fade over 600 M, starts beside an object over 400 M
+#  not here       v42's wider corrections (corr_touch): they belong to the human hand code, which this hand does not use
+defaults:
+  - blind_g1_revo2_ycb
+  - _self_
+name: blind_g1_feel_then_grip_ycb
+version: v43
+description: v43 G1 - v42's feel, then grip on the seated G1 with the Revo 2 Touch hand; from random weights.
+history: 60
+touch_encoder: {dilations: [1, 1, 2, 2, 4, 4, 8, 8]}
+env:
+  randomize: {hand_friction: null}
+  obs_groups: [arm_q, arm_qd, hand_q, hand_qd, q_target, tcp_pose, arm_tau, hand_tau, touch, touch_sum, tip_contact,
+               touch_point, prev_action, low_point, tip_table, last_touch]
+  start: {pregrasp: {anneal: 0.6}, beside: {anneal: 0.4}}
+  collect:
+    after: {w_follow: 10.0, w_wrap: 10.0, w_quick: 0.0}
+    w_first_touch: 10.0
+    w_new_point: 0.15
+    novel_cap: 0.5
+    thumb_point_scale: 1.0
+    point_speed: [0.10, 0.25]
+    w_off: -30.0
+    clamp: {level: grab, q_low: 0.0}
+    grip: {tight: 0.15, best: true}
+train: {stages: {collector: {iters: 3815}}}   # x 8192 worlds x 32 steps = 1000 M env steps on one GPU

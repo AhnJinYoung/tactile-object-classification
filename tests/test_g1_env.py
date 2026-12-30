@@ -182,3 +182,31 @@ def test_v38_has_v39s_changes_but_its_own_update_size():
     assert all(new.env.collect[k] == v39.env.collect[k] for k in ("cell_speed", "w_new_cell"))
     assert new.env.obs_groups[-1] == "tip_table" and new.ppo.target_kl == 0.02
     assert (new.ppo.max_kl, new.ppo.lr_adapt) == (0.2, 1.5)
+
+
+def test_v43_is_v38_with_v42s_reward():
+    with initialize_config_dir(str(ROOT / "configs"), version_base=None):
+        new, v38, v42 = (compose("config", overrides=[f"+experiment={e}"]) for e in (
+            "blind_g1_feel_then_grip_ycb", "blind_g1_revo2_ycb", "blind_feel_then_grip_ycb"))
+    a, b, c = new.env.collect, v38.env.collect, v42.env.collect
+    changed = ("after", "w_first_touch", "w_new_point", "novel_cap", "thumb_point_scale", "point_speed", "w_off", "clamp")
+    assert all(a[k] == c[k] for k in changed) and a.w_off == -30 and a.posture is None
+    assert all(a[k] == b[k] for k in b if k not in (*changed, "grip"))  # the rest is the G1's own
+    assert (a.grip.tight, a.grip.best, a.grip.force_cap) == (0.15, True, 13.5)
+    assert new.history == 60 and new.touch_encoder == v42.touch_encoder and new.init_from is None
+    assert new.train.stages.collector == v42.train.stages.collector and new.ppo == v38.ppo
+    assert new.env.start.beside == v42.env.start.beside and new.env.start.pregrasp.anneal == 0.6
+    assert new.env.randomize.real.enabled and new.env.randomize.table_height == v38.env.randomize.table_height
+
+
+def test_v43_steps():
+    with initialize_config_dir(str(ROOT / "configs"), version_base=None):
+        cfg = compose("config", overrides=["+experiment=blind_g1_feel_then_grip_ycb", "env.sim=cpu", "env.n_threads=4",
+                                           "env.bank_size=8", "env.start.pose.count=256", "env.start.pregrasp.enabled=false"])
+    env, gen = BinEnv(cfg.env, 8, history=4, device="cpu", seed=0), torch.Generator().manual_seed(1)
+    env.reset()
+    for _ in range(30):
+        o, reward, _, info = env.step(torch.rand(8, 13, generator=gen) * 2 - 1)
+        assert reward.isfinite().all() and o["o"].isfinite().all() and (info["r/grip"] >= 0).all()
+    assert {"r/off", "r/follow", "r/wrap", "r/fast", "c/off_table", "c/lift_tight"} <= set(info)
+    env.sim.pool.shutdown()
