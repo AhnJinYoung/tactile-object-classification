@@ -1,4 +1,4 @@
-"""The run queue of the report's Results tab (tacfind/report/queue.py) on fake run files: progress and end time, each
+"""The run queue of the report's Running tab (tacfind/report/queue.py) on fake run files: progress and end time, each
 health rule at its limits, the reference at the same step, and which versions are listed."""
 
 import json

@@ -1,14 +1,14 @@
 // Boot: read the inlined data, render the tabs (Ideas is already in the page: docs/report/ideas.html), route on
-// #results / #reports[/<version>] / #ideas / #architecture / #objects.
+// #running / #reports[/<version>] / #ideas / #architecture / #objects.
 (function (root) {
   'use strict';
   const doc = root.document;
   const data = JSON.parse(doc.getElementById('report-data').textContent);
-  const VIEWS = ['results', 'reports', 'ideas', 'architecture', 'objects'];
+  const VIEWS = ['running', 'reports', 'ideas', 'architecture', 'objects'];
 
   function route() {
     const head = root.location.hash.slice(1).split('/')[0];  // #reports/v4 names a version of the reports tab
-    const name = VIEWS.includes(head) ? head : 'results';
+    const name = VIEWS.includes(head) ? head : 'running';
     for (const v of VIEWS) {
       doc.getElementById(`view-${v}`).hidden = v !== name;
       const tab = doc.getElementById(`tab-${v}`);
@@ -18,7 +18,7 @@
     if (name === 'reports') root.TF.reports.select(root.TF.reports.hashVersion(root.location.hash));
   }
 
-  root.TF.results.render(doc.getElementById('view-results'), data);
+  root.TF.results.render(doc.getElementById('view-running'), data);
   root.TF.reports.render(doc.getElementById('view-reports'), data);
   root.TF.arch.init(doc.getElementById('view-architecture'), data);
   root.TF.objectsTab.render(doc.getElementById('view-objects'), data);  // YCB, the GSO dataset, how it was chosen

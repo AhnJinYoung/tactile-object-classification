@@ -1,4 +1,4 @@
-// Small SVG line charts with stage boundaries and a crosshair tooltip (results tab).
+// Small SVG line charts with stage boundaries and a crosshair tooltip (Running tab).
 (function (root) {
   'use strict';
   const NS = 'http://www.w3.org/2000/svg';

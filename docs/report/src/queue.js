@@ -1,4 +1,4 @@
-// Results tab, the run queue (tacfind/report/queue.py): one card per running experiment (health gauge, four checks,
+// Running tab, the run queue (tacfind/report/queue.py): one card per running experiment (health gauge, four checks,
 // progress, end time, success so far), what comes next, what finished lately. The page is static: between
 // measurements the browser estimates the progress; newer measurements come from the page's database (queue/status).
 (function (root) {

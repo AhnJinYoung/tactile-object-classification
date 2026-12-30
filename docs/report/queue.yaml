@@ -1,4 +1,4 @@
-# The run queue at the top of the report's Results tab (tacfind/report/queue.py). Words only: every number is read from
+# The run queue at the top of the report's Running tab (tacfind/report/queue.py). Words only: every number is read from
 # the run files. `running` and `next` are in order; names and stars come from runs.yaml.
 running:
   - version: v42

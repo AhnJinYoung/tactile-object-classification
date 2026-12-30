@@ -1,4 +1,4 @@
-// Results tab: the run queue (queue.js); below it, folded away, a chart that compares older runs and the environment
+// Running tab: the run queue (queue.js); below it, folded away, a chart that compares older runs and the environment
 // check video.
 (function (root) {
   'use strict';
