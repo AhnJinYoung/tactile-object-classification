@@ -79,7 +79,10 @@
       + `background-position:${pos(col, sp.cols)}% ${pos(row, sp.rows)}%;aspect-ratio:${sp.w} / ${sp.h}`;
   }
 
-  function render(sc) {
+  const clips = (sc) => (sc.groups.length ? [h('h5', {}, 'Clips (choose one to play it)'), ...gallery(sc)] : []);
+
+  /** The block; `withClips` false when the report shows the clips elsewhere (`clips`). */
+  function render(sc, withClips = true) {
     const parts = [h('h4', {}, 'Showcase'), ...sc.summary.map((l) => h('p', {}, l)), table(sc),
       h('p', { class: 'muted' }, `Real pad sensor range: 30 N; the hand's maximum load: ${sc.forceLimit} N. `
         + `Peak pad forces above ${sc.forceLimit} N are marked ▲.`)];
@@ -93,11 +96,11 @@
       parts.push(h('h5', {}, `Contact sheet: ${s.title.toLowerCase()}`), h('figure', { class: 'plot' },
         h('img', { src: s.src, alt: `Contact sheet of the hand view at the lift, ${s.title.toLowerCase()}`, loading: 'lazy' })));
     }
-    if (sc.groups.length) parts.push(h('h5', {}, 'Clips (choose one to play it)'), ...gallery(sc));
+    if (withClips) parts.push(...clips(sc));
     return h('section', { class: 'showcase', 'aria-label': 'Showcase' }, parts);
   }
 
   root.TF = root.TF || {};
-  root.TF.showcase = { render, forceText, thumbStyle, clipSrc };
+  root.TF.showcase = { render, clips, forceText, thumbStyle, clipSrc };
   if (typeof module === 'object' && module.exports) module.exports = root.TF.showcase;
 })(typeof window !== 'undefined' ? window : globalThis);

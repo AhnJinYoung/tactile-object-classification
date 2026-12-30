@@ -18,6 +18,7 @@ from tacfind.report.configs import REPO
 from tacfind.report.confuse_block import confuse_data
 from tacfind.report.evaluation import eval_data
 from tacfind.report.failure_block import failures_data
+from tacfind.report.final import final_data
 from tacfind.report.perception_figs import is_perception, perception_figures, perception_summary
 from tacfind.report.probe import probe_data
 from tacfind.report.progress import object_rates, status
@@ -190,6 +191,9 @@ def collect_versions(path: Path = VERSIONS, store: Path = STORE, top_n: int = TO
         if (store / v / "latest.mp4").is_file() and run is not None:
             data["video"] = f"reports/{v}/latest.mp4"
             files[data["video"]] = store / v / "latest.mp4"
+        if run is not None:
+            data["final"] = final_data(store, v, run["rows"], entry.get("compare_with"),
+                                       entry.get("status") == "running")
         told = story_data(store / v / "story", f"reports/{v}/story", v)
         if told:
             data["story"], side = told

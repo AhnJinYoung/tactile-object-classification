@@ -109,7 +109,7 @@ def check_goal(rows: list[dict], planned: float) -> dict:
         return out
     end = min(max(now + (now - before) * (planned - step) / TREND_STEPS, 0.0), 1.0)
     level = 1 if end >= GOAL_GOOD * GOAL else 0 if end < GOAL_BAD * GOAL else 0.5
-    return out | {"level": level, "text": f"at this pace about {100 * end:.0f} % on its own at the end, "
+    return out | {"level": level, "text": f"at this pace about {100 * end:.0f} % success rate at the end, "
                                           f"the goal is {100 * GOAL:.0f} %"}
 
 

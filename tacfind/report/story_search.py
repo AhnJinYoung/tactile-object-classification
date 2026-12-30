@@ -74,20 +74,6 @@ def scene_table(tests: dict[int, Path]) -> dict:
                      for start, label in STARTS for m, t in tests.items()]}
 
 
-def final_table(tests: dict[int, Path], ref: dict[int, Path], names: tuple[str, str]) -> dict:
-    """Success rates of the last checkpoint in the tests (no action noise), beside the reference's last one: one object
-    on the table (30 training objects, 10 attempts each) and scenes with several objects."""
-    share = lambda n, total: f"{100 * n / total:.0f} % ({n} of {total})"  # noqa: E731
-    last = [(f"{n}, {max(t)} M", t[max(t)]) for n, t in zip(names, (tests, ref)) if t]
-    rows = [[f"Success rate, {label}", *(share(*map(sum, zip(*object_counts(t, s).values()))) for _, t in last)]
-            for s, label in STARTS]
-    for s, label in STARTS:
-        ends = [json.loads((t / f"fail_{s}" / "clutter_failures_train.json").read_text())[0] for _, t in last]
-        rows.append([f"Success rate, several objects, {label}",
-                     *(share(c["episodes"] - c["failures"], c["episodes"]) for c in ends)])
-    return {"head": ["Final evaluation", *[label for label, _ in last]], "rows": rows}
-
-
 def versus(table: Callable[[dict[int, Path]], dict], tests: dict[int, Path], ref: dict[int, Path],
            names: tuple[str, str], continued: bool = False) -> dict:
     """`table` of the run's milestones and, where the reference has the same ones, its rows below, named by version.
@@ -147,10 +133,8 @@ def build(store: Path, ref_store: Path) -> None:
     out.mkdir(parents=True, exist_ok=True)
     collector_figure(rows, ref, names, out / "curves.webp", panels, "upper left", x_max=planned)
     objects_figure(tests, out / "objects.webp")
-    videos = video_sections(store, out)  # newest first; `lead`: shown among the videos that open the page
     sections = [
-        *videos[:1], {"id": "final", "heading": f"Final evaluation at {newest} M env steps", "lead": True,
-                      "table": final_table(tests, ref_tests, names)}, *videos[1:],
+        *video_sections(store, out),  # newest first; the page opens with them
         {"id": "result", "heading": f"Success rate in training at {newest} M env steps ({state})",
          "table": result_table(rows, ref, names, checkpoint_step(newest, rows[0]["step"]), continued)},
         *diagnosis_sections(store, out, rows, ref, names, continued),
