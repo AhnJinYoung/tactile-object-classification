@@ -5,10 +5,7 @@
 #  length: 1000 M env steps instead of 600 M
 #   starts        near-object starts fade over 600 M steps, as in v29 (v39: 510 M), starts beside an object over 400 M
 #                 (v39: 360 M): the shares of the run are set so that the longer run does not stretch them
-#  memory: 3 s instead of 1.5 s
-#   history       60 steps instead of 30
-#   dilations     the touch encoder's 8 conv layers, same number of weights: each step, the newest too, sees the 60 steps
-#                 before and after it, i.e. the whole window (before: 16 each way)
+#  memory: 1.5 s as v39 (3 s made an update 58 s long instead of 40 s)
 #  as in v40 (blind_after_touch_ycb)
 #   follow, wrap  potentials for staying at the object touched last and closing thumb and fingers around it. Not v40's
 #                 `quick`: a bonus for gripping soon after the touch works against feeling first
@@ -35,9 +32,7 @@ defaults:
   - _self_
 name: blind_feel_then_grip_ycb
 version: v42
-description: v42 feel, then grip - falling off the table costs, only a tight grip is paid for lifting, 3 s of memory.
-history: 60
-touch_encoder: {dilations: [1, 1, 2, 2, 4, 4, 8, 8]}
+description: v42 feel, then grip - falling off the table costs, only a tight grip is paid for lifting.
 env:
   hand: {code: {corr_touch: 0.6}}
   randomize: {hand_friction: null}
