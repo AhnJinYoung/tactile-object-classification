@@ -207,8 +207,8 @@ class CollectTask:
         firm = self.grip.update(r["slot_force"]) if self.grip else None
         tight = self.grip and getattr(self.grip.cfg, "tight", None) is not None  # a loose grip earns no lift reward
         if self.grip:  # a firm grip earns all of the lift reward, a barely clamped one `floor` of it (`tight`: nothing)
-            share = lift_share(self.grip.g, self.grip.cfg)  # (N, K)
-            q = torch.where(clamp, share, q * share if tight else q)
+            firmness = lift_share(self.grip.g, self.grip.cfg)  # (N, K) share of the lift reward
+            q = torch.where(clamp, firmness, q * firmness if tight else q)
         hold_prev = self.hold
         self.hold = torch.where(up & (h >= c.lift_height) & (clamp if cl and cl.success else True), self.hold + 1, 0)
         done_k = self.hold >= self.hold_steps
@@ -273,15 +273,15 @@ class CollectTask:
         link, metrics = self._physical(r, raw)
         if getattr(c, "w_overforce", 0.0):
             table = getattr(c, "overforce_table", 1.0)  # < 1: feeling for the table must not cost more than it finds
-            share = torch.where(touch.any(2), 1.0, table + (1 - table) * self.skill)  # (N, 5)
-            excess = ((raw - c.pad_force_limit).clamp(min=0) * share).sum(1) + (link - c.link_force_limit).clamp(min=0)
+            pay = torch.where(touch.any(2), 1.0, table + (1 - table) * self.skill)  # (N, 5)
+            excess = ((raw - c.pad_force_limit).clamp(min=0) * pay).sum(1) + (link - c.link_force_limit).clamp(min=0)
             if getattr(c, "overforce_max", None):  # a broken contact reports 1e5 N and would ruin the critic
                 excess = excess.clamp(max=c.overforce_max)
             terms["r/overforce"] = c.w_overforce * excess
         if self.tempo:
             more, moves = self.tempo(success, ~sense & ~up.any(1), action, prev_action, self.skill)
             if tight:  # no bonus for finishing early with a loose grip
-                more["r/fast"] = more["r/fast"] * (share * (done_k & elig)).amax(1)
+                more["r/fast"] = more["r/fast"] * (firmness * (done_k & elig)).amax(1)
             terms, metrics = terms | more, metrics | moves
         if self.posture:
             penalty, odd = self.posture(palmar)
