@@ -11,6 +11,7 @@ from tacfind.networks.matcher import PointTokenizer
 from tacfind.networks.point_transformer import VectorAttention, farthest_point_sample, gather, knn
 from tacfind.networks.scene_set import Candidates, candidate_logits, scene_stats, scene_top1
 from tacfind.networks.target_encoder import TargetCode
+from tacfind.networks.touch_encoder import CNN1dEncoder
 from tacfind.spec import EnvSpec
 from tacfind.train.losses import confidence_loss, contrastive_loss, uniformity_loss
 
@@ -468,3 +469,32 @@ def test_memory_policy_from_blind_acts_as_blind_and_sends_no_gradient_to_percept
     assert all(q.grad is None for n, q in model.named_parameters() if n.startswith(("target_encoder.", "matcher.")))
     assert model.policy.actor[0].weight.grad[:, -327:].abs().sum() > 0  # the memory's columns learn
     assert model.policy.critic[0].weight.grad[:, -327 - SPEC.priv_dim:-SPEC.priv_dim].abs().sum() > 0
+
+
+def test_dilated_convolutions_see_the_whole_window():
+    """v42's 8 layers over 60 steps (features per step, before the pooling)."""
+    dilations, H = [1, 1, 2, 2, 4, 4, 8, 8], 60
+
+    def make(d) -> CNN1dEncoder:
+        torch.manual_seed(0)
+        return CNN1dEncoder(3, H, 8, 8, dilations=d)
+
+    def seen(enc: CNN1dEncoder, step: int) -> list[int]:
+        """Input steps that reach the features at output `step`, from the gradient."""
+        x, features = torch.randn(1, H, 3, requires_grad=True), []
+        last = enc.convs[-1].register_forward_hook(lambda m, i, out: features.append(out))
+        assert enc(x, torch.ones(1, H, dtype=torch.bool)).shape == (1, 8)
+        last.remove()
+        assert features[0].shape == (1, 8, H)  # the length stays H
+        g = torch.autograd.grad(features[0][0, :, step].sum(), x)[0][0].abs().sum(-1)
+        return [int(g.nonzero().min()), int(g.nonzero().max())]
+
+    old, one, new = make(None), make([1] * 8), make(dilations)
+    assert seen(new, 30) == [0, 59] and seen(old, 30) == [14, 46]  # the middle of the window
+    assert seen(new, 59) == [0, 59] and seen(old, 59) == [43, 59]  # the newest step
+    a, b = old.state_dict(), new.state_dict()
+    assert {k: v.shape for k, v in a.items()} == {k: v.shape for k, v in b.items()}
+    x, m = torch.randn(2, H, 3), torch.ones(2, H, dtype=torch.bool)
+    assert torch.equal(old(x, m), one(x, m))
+    with pytest.raises(ValueError, match="dilations"):
+        make([1, 2])

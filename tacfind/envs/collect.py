@@ -22,12 +22,13 @@ above are then unchanged):
                   and another pad touch one object (resting on the table or not)
     success       w_success once, at the step the lift succeeds (kept by the truncation bootstrap below)
     reach         w_reach x (1 - tanh(d / reach_scale)), d = grasp distance (`privileged.py`: thumb-finger pad
-                  midpoint to the box) of the nearest object still on the table, m; 0 while any object is held, so
-                  hovering next to an object never pays more than holding it (privileged shaping, teacher runs);
-                  logs "m/reach_dist" (that d, capped at 1 m)
+                  midpoint to the box) of the nearest object still on the table, m; 0 while any object is held (with
+                  the grip terms or the stable clamp level: held or carried), so hovering next to an object never pays
+                  more than holding it (privileged shaping, teacher runs); logs "m/reach_dist" (that d, at most 1 m)
     sense_mode    "novel": no per-step sense; instead w_new_point per object surface point felt for the first time in
                   the episode and w_new_object per object touched for the first time (`novelty.py`);
-                  `novel_cap`: points pay only until this share of the object's points was felt
+                  `novel_cap`: points pay only until this share of the object's points was felt; `point_speed`
+                  [lo, hi] m/s: points pay x (hi - v) / (hi - lo) within [0, 1], v as for `cell_speed` below
     new_cell      w_new_cell per table cell a fingertip visits for the first time in the episode; `new_cell_free`: not
                   while an object is carried; `new_cell_search`: only until a pad first feels an object, else sweeping
                   on pays more than staying with what was found; `cell_speed` [lo, hi] m/s: x (hi - v) / (hi - lo)
@@ -39,6 +40,7 @@ above are then unchanged):
                   beyond `away_end` m the episode fails (terminal) and costs w_left (<= 0) once. Far from the table
                   every other term is 0, and the lift learned from near-object starts carries the empty hand up; logs
                   "m/away_dist"
+    off           w_off (<= 0) in the step in which an object newly leaves the table; always counts "c/off_table"
     closed        w_closed (<= 0) x (1 - gap / open_gap) while no pad feels an object and nothing is carried, gap =
                   thumb pad to index-middle pads: a closed hand pushes what it finds away; logs "m/hand_gap"
     tempo         (`tempo.py`) a bonus for finishing early and, scaled with the training's `skill`, a smoothness term
@@ -47,7 +49,9 @@ above are then unchanged):
                   share `overforce_table`, which grows to 1 with `skill`; `pad_force_max`: a pad above it ends the
                   episode
     grip          (`grip.py`) the lift reward of a clamped object also scales with how firm the grip is, and a
-                  potential-based term pays firming up and charges loosening or dropping the same
+                  potential-based term pays firming up and charges loosening or dropping the same; `grip.tight`: a
+                  grip looser than that earns no lift reward, and tempo's early-finish bonus scales the same way;
+                  `grip.best`: only a firmer grip than any before in the episode pays, loosening costs nothing
     posture       (`posture.py`) a small penalty for clearly odd hands: scissored fingers, a finger bent backwards,
                   pushing with the sides or backs of the fingers; `carry_only`: paid only while an object is carried
     after         (`after_touch.py`) terms about the object touched last: potentials for staying with it and for closing
@@ -66,7 +70,7 @@ import torch
 from tacfind.envs.after_touch import AfterTouch
 from tacfind.envs.clamp import Shake, held_tight, pad_clamp, part_contacts, relaxed_clamp, tip_contacts
 from tacfind.envs.grab import Grab
-from tacfind.envs.grip import Grip
+from tacfind.envs.grip import Grip, lift_share
 from tacfind.envs.novelty import Novelty
 from tacfind.envs.palmar import Palmar, Stable
 from tacfind.envs.posture import Posture
@@ -125,6 +129,7 @@ class CollectTask:
         self.novel = getattr(c, "sense_mode", "per_step") == "novel"
         self.novelty = Novelty(env)
         self.cell_speed = getattr(c, "cell_speed", None)  # [lo, hi] m/s: new cells pay less when swept faster
+        self.point_speed = getattr(c, "point_speed", None)  # [lo, hi] m/s: the same for new surface points
         self.tcp_xy = torch.zeros(env.n, 2, device=env.device)  # tcp after the previous step, m ...
         self.fresh = torch.ones(env.n, dtype=torch.bool, device=env.device)  # ... which an episode's first step has not
         pr = getattr(c, "press", None)
@@ -200,15 +205,17 @@ class CollectTask:
         strict, clamp = self._clamps(r, touch, up)  # (N, K) each; `clamp` is the configured level
         q = torch.where(clamp, 1.0, cl.q_low) if cl else torch.ones_like(h)  # lift quality of each object
         firm = self.grip.update(r["slot_force"]) if self.grip else None
-        if self.grip:  # a barely clamped grasp keeps `floor` of the lift reward, a firm one earns all of it
-            q = torch.where(clamp, self.grip.cfg.floor + (1 - self.grip.cfg.floor) * self.grip.g, q)
+        tight = self.grip and getattr(self.grip.cfg, "tight", None) is not None  # a loose grip earns no lift reward
+        if self.grip:  # a firm grip earns all of the lift reward, a barely clamped one `floor` of it (`tight`: nothing)
+            share = lift_share(self.grip.g, self.grip.cfg)  # (N, K)
+            q = torch.where(clamp, share, q * share if tight else q)
         hold_prev = self.hold
         self.hold = torch.where(up & (h >= c.lift_height) & (clamp if cl and cl.success else True), self.hold + 1, 0)
         done_k = self.hold >= self.hold_steps
         success, wrong = self.gate.outcome(done_k) if self.gate else (done_k.any(1), torch.zeros_like(done_k[:, 0]))
         sense = touch.any(2).any(1)  # an object, not the table (pads may feel it: `tactile_table`)
         nov = self.novelty(r)
-        speed, moved = self._tcp_speed() if self.cell_speed else (None, None)
+        speed, moved = self._tcp_speed() if self.cell_speed or self.point_speed else (None, None)
         per_step = 0.0 if self.novel else c.w_sense  # novel mode: pay new points / objects instead (below)
         terms = {"r/sense": per_step * self._budget("sense", sense, self.sense_cap).float(),
                  "r/grab": c.w_grab * (held & elig).any(1).float(),
@@ -221,6 +228,8 @@ class CollectTask:
             terms["r/multi"] = c.w_multi * self._budget("multi", multi, self.ladder_cap).float()
         if self.novel:
             terms["r/new_point"] = c.w_new_point * nov["new_points"].float()
+            if self.point_speed:
+                terms["r/new_point"] = terms["r/new_point"] * self._slow(speed, self.point_speed)
             terms["r/new_object"] = c.w_new_object * nov["new_objects"].float()
         if getattr(c, "w_new_cell", 0.0):
             terms["r/new_cell"] = c.w_new_cell * nov["new_cells"].float()
@@ -229,11 +238,10 @@ class CollectTask:
             if getattr(c, "new_cell_search", False):  # `touched`: before this step, so the step of the touch still pays
                 terms["r/new_cell"] = terms["r/new_cell"] * ~self.touched
             if self.cell_speed:
-                lo, hi = self.cell_speed
-                terms["r/new_cell"] = terms["r/new_cell"] * ((hi - speed) / (hi - lo)).clamp(0, 1)
+                terms["r/new_cell"] = terms["r/new_cell"] * self._slow(speed, self.cell_speed)
         terms |= self._ladder(touch, up, clamp, elig) | self._search(r, sense)
         reach, left = {}, torch.zeros_like(sense)
-        if self.cell_speed:
+        if speed is not None:
             free = moved & ~sense & ~up.any(1)
             reach["m/sweep_speed"] = ((speed * free).sum() / free.sum().clamp(min=1)).expand(env.n)
         if getattr(c, "w_away", 0.0):
@@ -241,6 +249,8 @@ class CollectTask:
             terms["r/away"] = c.w_away * d / 0.25 * empty
             reach["m/away_dist"], left = d, empty & (d > (c.away_end or torch.inf))
             terms["r/left"] = c.w_left * left.float()
+        if getattr(c, "w_off", 0.0):
+            terms["r/off"] = c.w_off * info["dropped"].float()
         if getattr(c, "w_closed", 0.0):
             gap = self._pad_gap()
             terms["r/closed"] = c.w_closed * (1 - gap / c.open_gap).clamp(min=0) * (~sense & ~up.any(1))
@@ -257,7 +267,7 @@ class CollectTask:
             terms["r/success"] = c.w_success * success.float()
         if getattr(c, "w_reach", 0.0):
             d = env.geometry.grasp_distance().amin(1)  # (N,) inf when nothing is left on the table
-            free = ~(held | up if self.stable else held).any(1)  # stable: any carried object counts as held
+            free = ~(held | up if self.stable or self.grip else held).any(1)  # these: any carried object is held
             terms["r/reach"] = c.w_reach * (1 - torch.tanh(d / c.reach_scale)) * free
             reach |= {"m/reach_dist": d.clamp(max=1.0)}
         link, metrics = self._physical(r, raw)
@@ -269,8 +279,10 @@ class CollectTask:
                 excess = excess.clamp(max=c.overforce_max)
             terms["r/overforce"] = c.w_overforce * excess
         if self.tempo:
-            more, speed = self.tempo(success, ~sense & ~up.any(1), action, prev_action, self.skill)
-            terms, metrics = terms | more, metrics | speed
+            more, moves = self.tempo(success, ~sense & ~up.any(1), action, prev_action, self.skill)
+            if tight:  # no bonus for finishing early with a loose grip
+                more["r/fast"] = more["r/fast"] * (share * (done_k & elig)).amax(1)
+            terms, metrics = terms | more, metrics | moves
         if self.posture:
             penalty, odd = self.posture(palmar)
             metrics |= odd
@@ -300,6 +312,8 @@ class CollectTask:
             episode["ep/carry_budget_used"] = self.paid["carry"].float() / self.carry_cap * done
         counts_extra = {"c/wedge_end": wedge_end.float(), "c/left_end": left.float(),
                         "c/lift_clamped_strict": (up & strict).any(1).float()}
+        if "dropped" in info:
+            counts_extra["c/off_table"] = info["dropped"].float()
         if getattr(env, "grab", None) is not None:  # grab primitive: grip, squeeze force of the touching digits
             f = env.grab_force
             on = f > env.grab.touch
@@ -346,6 +360,12 @@ class CollectTask:
         known, v = ~self.fresh, ((xy - self.tcp_xy).norm(dim=1) / self.dt).nan_to_num(0.0, 0.0)  # broken physics: 0
         self.tcp_xy, self.fresh = xy, torch.zeros_like(self.fresh)
         return v * known, known
+
+    @staticmethod
+    def _slow(speed: torch.Tensor, band: list[float]) -> torch.Tensor:
+        """Share of the pay (N,) at `speed` (N,), m/s: 1 up to band[0], 0 from band[1] m/s on, linear in between."""
+        lo, hi = band
+        return ((hi - speed) / (hi - lo)).clamp(0, 1)
 
     def _pad_gap(self) -> torch.Tensor:
         """(N,) distance from the thumb pad centre to the centroid of the index and middle pad centres, m."""
@@ -426,7 +446,7 @@ class CollectTask:
         pay = self._shape((h / c.lift_height).clamp(0, 1)) * up  # (N, K)
         if not self.carry_cap:
             return c.w_lift * (pay * q).amax(1)
-        full, low = (pay * clamp * (q if self.grip else 1.0)).amax(1), (pay * ~clamp).amax(1) * self.clamp.q_low
+        full, low = (pay * clamp * q).amax(1), (pay * ~clamp * q).amax(1)
         low = low * self._budget("carry", (full == 0) & (low > 0), self.carry_cap)
         return c.w_lift * torch.where(full > 0, full, low)
 

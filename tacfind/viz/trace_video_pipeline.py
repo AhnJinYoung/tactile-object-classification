@@ -17,9 +17,9 @@ NEG, POS, SEQ, LABEL, PRED = rgb("#257de0"), rgb("#f47230"), rgb("#1d5f8c"), rgb
 TITLES = {letter: title for _, letter, title in SCENARIOS}
 AZ, EL = 0.6, 0.45  # the page's default view of the target shape, rad
 STAGES = (
-    ("Fingertips", "Pad force of the five fingertips over the last 1.5 s: rows thumb to pinky, newest at the right, "
-                   "blank = no contact."),
-    ("Touch encoder", "A 1-D CNN turns the last 30 observations into z_touch, 128 numbers (top); a linear layer "
+    ("Fingertips", "Pad force of the five fingertips over the last {seconds:.1f} s: rows thumb to pinky, newest at the "
+                   "right, blank = no contact."),
+    ("Touch encoder", "A 1-D CNN turns the last {steps} observations into z_touch, 128 numbers (top); a linear layer "
                       "splits it into 8 touch tokens (rows)."),
     ("Target encoder", "The target's point cloud (512 points) is summarised into 64 target tokens at the circled "
                        "points."),
@@ -168,16 +168,18 @@ def frame(ep: dict, letter: str, k: int, ctx: dict) -> np.ndarray:
     d = ImageDraw.Draw(im)
     im.paste(clip := clip_image(ep, k, W), (0, 0))
     y = clip.height + 14
-    best = ep["top1"][k]
+    best, seconds = ep["top1"][k], ep["history"] * ep["dt"]
     head = f"{letter}: {TITLES.get(letter, ep['kind'])}"
     d.text((16, y), head, font=font(24, True), fill=FG)
     d.text((56 + font(24, True).getlength(head), y), f"Touched: {name(ep['touched'][k])}, best guess: "
-                     f"{name(best) if best else 'none (no contact in the last 1.5 s)'}.", font=font(24), fill=FG)
+                     f"{name(best) if best else f'none (no contact in the last {seconds:.1f} s)'}.",
+           font=font(24), fill=FG)
     d.text((W - 16, y), f"t {(k + 1) * ep['dt']:.2f} s / {ep['steps'] * ep['dt']:.2f} s · step {k + 1} of "
                         f"{ep['steps']}", font=font(24, True), fill=MUTED, anchor="ra")
     for i, (head, caption) in enumerate(STAGES):
         x0 = GAP + i * (PW + GAP)
         d.rounded_rectangle((x0, TOP, x0 + PW, H - GAP), 10, fill=PANEL, outline=LINE)
+        caption = caption.format(seconds=seconds, steps=ep["history"])
         d.text((x0 + 12, TOP + 12), f"{i + 1}. {head}", font=font(22, True), fill=FG)
         paragraph(d, x0 + 12, TOP + 44, caption, 18, MUTED, PW - 24, lead=1.2)
         readout = stage_gfx(im, d, ep, k, i, x0 + 12, TOP + GFX)

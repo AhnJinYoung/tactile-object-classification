@@ -75,7 +75,7 @@ def top5(d: ImageDraw.ImageDraw, ep: dict, k: int, box: tuple[int, int, int, int
             d.text((max(zero, zero + length) + 10, y + 4), "◀ best guess " + ("✓" if right else "✗"),
                    font=font(17, True), fill=GREEN if right else RED)
     if not scored:
-        msg = "nothing touched in the last 1.5 s: not scored"
+        msg = f"nothing touched in the last {ep['history'] * ep['dt']:.1f} s: not scored"
         f = font(20, True)
         cx, cy = (x0 + x1) / 2, top + 2.5 * step - 8
         d.rounded_rectangle((cx - f.getlength(msg) / 2 - 14, cy - 20, cx + f.getlength(msg) / 2 + 14, cy + 20), 6,

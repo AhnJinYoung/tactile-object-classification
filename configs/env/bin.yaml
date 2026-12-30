@@ -350,7 +350,11 @@ collect:                       # task collect: per-step weights, sense < lift < 
   grip:                        # firm grip (envs/grip.py; needs clamp): quality g in [0, 1] of how an object is held
     enabled: false             # off: rewards and logs unchanged
     floor: 0.3                 # share of the lift reward a barely clamped grasp (g = 0) keeps; g = 1 earns all of it
+    tight: null                # g below which a carried object earns no lift reward: x (g - tight) / (firm - tight)
+                               # within [0, 1] instead of `floor`, also on tempo.w_fast (rollout/grip_tight_frac); null: off
     w_improve: 10.0            # potential-based term w x (gamma Phi(s') - Phi(s)), Phi = g of the best-gripped object
+    best: false                # true: w_improve x (rise of the episode's best g) instead, never a charge: opening the
+                               # hand to grip again is free
     gamma: 0.99                # must equal ppo.gamma
     mu: 0.8                    # nominal finger-object friction of the squeeze (the simulator's hand geoms: 1.0)
     sides: thumb               # which side squeezes: thumb: the thumb against the rest | any: the best of thumb, four
@@ -361,7 +365,8 @@ collect:                       # task collect: per-step weights, sense < lift < 
     finger_pitch: 0.022        # m of the object's longest extent per finger that has room on it (1 to 4 + the thumb)
     slip_scale: 0.02           # m/s of slip in the hand that halves g
     smooth: 0.3                # weight of the new step in g's exponential mean (~0.15 s; contacts flicker for one step)
-    firm: 0.6                  # logged as rollout/grip_firm_frac: share of carried steps with g at or above this
+    firm: 0.6                  # logged as rollout/grip_firm_frac: share of carried steps with g at or above this; with
+                               # `tight`: g that earns the full lift reward
   posture:                     # penalty for clearly odd hands (envs/posture.py): each of three parts is 0 to 1
     w: 0.0                     # (<= 0) x the sum of the parts per step; 0: nothing paid, only the metrics
     max_gap: 0.8               # rad: difference in MCP + PIP flexion between neighbouring fingers without penalty
@@ -404,11 +409,13 @@ collect:                       # task collect: per-step weights, sense < lift < 
   w_success: 0.0               # once, when the lift succeeds
   w_reach: 0.0                 # x (1 - tanh(d / reach_scale)) per step, d = grasp distance to the nearest object on
                                # the table (thumb-finger pad midpoint to its box, envs/privileged.py); 0 while any
-                               # object is held (privileged shaping: teacher runs only)
+                               # object is held, with `grip` or clamp level stable also carried (privileged
+                               # shaping: teacher runs only)
   reach_scale: 0.10            # m
   sense_mode: per_step         # per_step: w_sense each step with pad contact | novel: pay new touch only (below)
   w_new_point: 0.03            # novel: per object surface point felt for the first time in the episode (25 % of
                                # novel_points = 32 points ~ 1.0, about 1 s of per-step sense)
+  point_speed: null            # [lo, hi] m/s: new points x (hi - tcp speed) / (hi - lo) within [0, 1]: feel slowly
   w_new_object: 0.2            # novel: per object touched for the first time in the episode
   novel_cap: null              # novel: an object's new points pay until this share of them was felt; null: always
   novel_points: 128            # surface points per object tracked (a random subset of the cloud)
@@ -423,6 +430,7 @@ collect:                       # task collect: per-step weights, sense < lift < 
   away_height: 0.10            # m above the table: top of that space (fingertips 2 to 6 cm above the table)
   away_end: null               # m: the episode fails when d is larger than this; null: never
   w_left: 0.0                  # (<= 0) once, when it fails so
+  w_off: 0.0                   # (<= 0) in the step in which an object newly leaves the table (rollout/off_table_rate)
   w_closed: 0.0                # (<= 0) per step x (1 - gap / open_gap) while no pad feels an object and nothing is carried;
   open_gap: 0.08               # m, gap = thumb pad to the centroid of the index and middle pads: search with an open hand
   tempo:                       # speed and smoothness (envs/tempo.py)

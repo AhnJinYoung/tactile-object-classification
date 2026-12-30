@@ -10,8 +10,9 @@ from test_clamp import X, clamp_env, reading, step
 from test_collect import make
 
 from tacfind.envs.bin_env import BinEnv, plain
-from tacfind.envs.grip import Grip, hand_contacts, squeeze
+from tacfind.envs.grip import Grip, hand_contacts, lift_share, squeeze
 from tacfind.envs.pregrasp import PregraspBank
+from tacfind.envs.tempo import Tempo
 from tacfind.train.logger import rates
 
 CONFIGS = Path(__file__).resolve().parents[1] / "configs"
@@ -172,15 +173,77 @@ def test_grip_off_leaves_the_reward_and_the_logs_unchanged():
         assert a.keys() == b.keys() and all(torch.equal(a[k], b[k]) for k in a) and "r/grip" not in b
 
 
+def with_options(**kw) -> SimpleNamespace:
+    return SimpleNamespace(**(vars(GRIP) | kw))
+
+
+def test_best_pays_only_a_firmer_grip_than_before():
+    grip, no, yes = Grip(grip_env(pinch([1])), with_options(best=True)), torch.tensor([False]), torch.tensor([True])
+    paid = []
+    for g in (0.5, 0.0, 0.5, 0.7):  # grip, open the hand, grip again, firmer
+        grip.g[:] = g
+        paid.append(grip.improve(no).item())
+    assert paid == pytest.approx([5.0, 0.0, 0.0, 2.0])
+    grip.g[:] = 0.9
+    assert grip.improve(yes).item() == 0.0  # a failure neither pays nor charges
+    grip.reset(yes)
+    grip.g[:] = 0.3
+    assert grip.improve(no).item() == pytest.approx(3.0)  # a new episode starts from 0
+
+
+def test_tight_pays_no_lift_for_a_loose_grip():
+    cfg = with_options(tight=0.2)  # firm 0.6
+    assert lift_share(torch.tensor([0.0, 0.2, 0.3, 0.6, 1.0]), cfg).tolist() == pytest.approx([0, 0, 0.25, 1, 1])
+    clamp, wedge = reading({0: (0, X), 1: (0, [-1.0, 0, 0])}), reading({1: (0, X), 2: (0, [-1.0, 0, 0])})
+    for g, share in ((0.1, 0.0), (0.3, 0.25), (0.6, 1.0)):
+        for carry_budget in (None, 1.0):  # both paths of the lift reward
+            _, task = clamp_env(carry_budget=carry_budget)
+            task.grip = StubGrip(g)
+            task.grip.cfg = cfg
+            assert step(task, clamp, 0.1)["r/lift"][0].item() == pytest.approx(5.0 * share)
+            assert step(task, wedge, 0.1)["r/lift"][0].item() == pytest.approx(5.0 * 0.15 * share)  # x q_low
+
+
+def test_tight_scales_the_early_finish_bonus_but_not_the_success():
+    clamp = reading({0: (0, X), 1: (0, [-1.0, 0, 0])})
+    for tight, g, share in ((None, 0.1, 1.0), (0.2, 0.1, 0.0), (0.2, 0.3, 0.25), (0.2, 0.8, 1.0)):
+        env, task = clamp_env()
+        env.max_steps, env.hand_move, env.cfg.hand_step, env.t = 300, torch.zeros(2), 0.04, torch.tensor([75, 75])
+        task.tempo = Tempo(env, SimpleNamespace(w_fast=30.0, w_jerk=0.0, w_motion=0.0))
+        task.grip = StubGrip(g)
+        task.grip.cfg = with_options(tight=tight)
+        first, last = step(task, clamp, 0.12), step(task, clamp, 0.12)  # hold_time: 2 steps
+        assert first["r/fast"][0] == 0 and last["success"].tolist() == [True, False]
+        assert last["r/fast"].tolist() == pytest.approx([30 * 0.75 * share, 0.0])
+
+
+def test_tight_steps_are_counted_on_the_best_gripped_carried_object():
+    x = {"digits": torch.tensor([[2, 3]]), "slip": torch.zeros(1, 2)}
+    for g, up, tight in (([0.3, 0.1], [True, True], 1), ([0.3, 0.1], [False, True], 0), ([0.3, 0.1], [False] * 2, 0)):
+        me = SimpleNamespace(cfg=with_options(tight=0.2), g=torch.tensor([g]))
+        assert Grip.counts(me, torch.tensor([up]), x)["c/lift_tight"].item() == tight
+    assert "c/lift_tight" not in Grip.counts(SimpleNamespace(cfg=GRIP, g=me.g), torch.tensor([[True, True]]), x)
+
+
+def test_a_carried_object_counts_as_held_for_the_reach_term():
+    env, task = clamp_env()  # world 0 carries slot 0, not held by the pinch rule
+    env.cfg.collect.w_reach, env.cfg.collect.reach_scale = 1.0, 0.1
+    env.geometry = SimpleNamespace(grasp_distance=lambda: torch.zeros(2, 3))
+    assert step(task, reading({}), 0.05)["r/reach"].tolist() == [1.0, 1.0]
+    task.grip = StubGrip(0.5)
+    assert step(task, reading({}), 0.05)["r/reach"].tolist() == [0.0, 1.0]
+
+
 def test_logged_rates():
     s = {k: torch.tensor(v) for k, v in dict(episodes=4.0, steps=10.0, ret=0.0, success=2.0, wrong=0.0, len=1.0,
                                              contact=0.0, touch_target=0.0).items()}
     s |= {f"c/{k}": torch.tensor(v) for k, v in dict(grip_quality=3.0, grip_firm=2.0, grip_digits=20.0, grip_slip=0.1,
-                                                     lift_steps=5.0, ep_loose=4.0, succ_loose=1.0).items()}
+                                                     lift_steps=5.0, ep_loose=4.0, succ_loose=1.0,
+                                                     lift_tight=3.0, off_table=1.0).items()}
     out = rates(s)
     got = [out[f"rollout/{k}"].item() for k in ("grip_quality", "grip_firm_frac", "grip_digits", "grip_slip",
-                                                "success_loose")]
-    assert got == pytest.approx([0.6, 0.4, 4.0, 0.02, 0.25])
+                                                "success_loose", "grip_tight_frac", "off_table_rate")]
+    assert got == pytest.approx([0.6, 0.4, 4.0, 0.02, 0.25, 0.6, 0.25])
 
 
 def test_preset_changes_only_rewards_start_states_and_hand_friction():
