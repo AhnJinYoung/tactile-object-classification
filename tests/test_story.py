@@ -137,7 +137,7 @@ def test_v37_tables_find_every_milestone(tmp_path: Path) -> None:
     assert story_search.checkpoint_table(tests)["rows"] == [["101 M", "4 of 20", "4 of 20", "3", "3"],
                                                             ["201 M", "12 of 20", "12 of 20", "3", "3"]]
     rows = story_search.scene_table(tests)["rows"]
-    assert [r[0] for r in rows] == [f"{m} M, {s}" for s in ("search start", "start near an object") for m in (101, 201)]
+    assert [r[0] for r in rows] == [f"{m} M, {s}" for s in ("search start", "near start") for m in (101, 201)]
     pair = story_search.versus(story_search.checkpoint_table, {101: tests[101]}, tests, ("a", "b"))["rows"]
     assert pair == [[f"{v}, 101 M", "4 of 20", "4 of 20", "3", "3"] for v in "ab"]
     table = story_search.result_table([{"step": 1e6, "rollout/left_end_rate": 0.06}], [{"step": 1e6}], ("a", "b"), 1e6)
@@ -160,3 +160,21 @@ def test_v37_diagnosis_reads_the_touch_measurements(tmp_path: Path) -> None:
     assert story_search.checkpoint_step(100, 262144) == 100_000_000
     assert (near(100, [101, 201]), near(400, [302, 403]), near(150, [101, 201])) == (101, 403, None)
     assert story_search.collapse_step([{"step": 1e6, "loss/value": 9.0}, {"step": 2e6}]) == 1.0
+
+
+def test_final_table_shows_the_last_checkpoint_of_both_versions(tmp_path: Path) -> None:
+    def tests(name: str, lifts: int) -> Path:
+        for start in ("near", "search"):
+            for i in (1, 2):
+                f = tmp_path / name / f"{start}_{i}" / "results_train.json"
+                f.parent.mkdir(parents=True)
+                f.write_text(json.dumps({"objects": [{"object": f"o{i}", "successes": lifts, "attempts": 10}]}))
+            f = tmp_path / name / f"fail_{start}" / "clutter_failures_train.json"
+            f.parent.mkdir(parents=True)
+            f.write_text(json.dumps([{"episodes": 8, "failures": 2, "types": {}}]))
+        return tmp_path / name
+
+    t = story_search.final_table({50: tests("a", 1), 150: tests("b", 4)}, {600: tests("c", 3)}, ("v2", "v1"))
+    assert t["head"] == ["Final evaluation", "v2, 150 M", "v1, 600 M"]
+    assert t["rows"][0][1:] == ["40 % (8 of 20)", "30 % (6 of 20)"]
+    assert t["rows"][2][1:] == ["75 % (6 of 8)"] * 2

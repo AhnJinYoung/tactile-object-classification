@@ -22,12 +22,12 @@ PANELS = (("rollout/success_search", "success from search starts", 100, "% of ep
           ("rollout/first_touch_within_5s_search", "search: touch within 5 s", 100, "% of episodes"),
           ("rollout/left_end_rate", "ended by leaving the table", 100, "% of episodes"),
           ("rollout/pose_odd_frac", "odd hand pose", 100, "% of steps"))
-COLUMNS = (("rollout/success_pregrasp", "Success, near an object"),
-           ("rollout/success_search", "Success, search starts"),
+COLUMNS = (("rollout/success_pregrasp", "Success rate, near start"),
+           ("rollout/success_search", "Success rate, search start"),
            ("rollout/first_touch_within_5s_search", "Search: touch within 5 s"),
            ("rollout/idle_frac", "Hand high, touching nothing"), ("rollout/pose_odd_frac", "Odd hand pose"),
            ("rollout/left_end_rate", "Episodes ended by leaving"))
-STARTS = (("search", "search start"), ("near", "start near an object"))
+STARTS = (("search", "search start"), ("near", "near start"))
 
 
 def milestone_tests(store: Path) -> dict[int, Path]:
@@ -60,7 +60,7 @@ def checkpoint_table(tests: dict[int, Path]) -> dict:
     objects = lambda t, s: (o for f in t.glob(f"{s}_[12]/results_train.json")  # noqa: E731
                             for o in json.loads(f.read_text())["objects"])
     fallen = lambda t, s: str(sum(o.get("pushed_off_attempts", 0) for o in objects(t, s)))  # noqa: E731
-    return {"head": ["Env steps", "Success, hand starts near the object", "Success, search start",
+    return {"head": ["Env steps", "Success, near start", "Success, search start",
                      "Pushed off the table, near", "Pushed off the table, search"],
             "rows": [[f"{m} M", *(count(t, s) for count in (total, fallen) for s in ("near", "search"))]
                      for m, t in tests.items()]}
@@ -72,6 +72,20 @@ def scene_table(tests: dict[int, Path]) -> dict:
     return {"head": ["Env steps, start", *SCENE_HEAD],
             "rows": [scene_row(f"{m} M, {label}", counts(t, start))
                      for start, label in STARTS for m, t in tests.items()]}
+
+
+def final_table(tests: dict[int, Path], ref: dict[int, Path], names: tuple[str, str]) -> dict:
+    """Success rates of the last checkpoint in the tests (no action noise), beside the reference's last one: one object
+    on the table (30 training objects, 10 attempts each) and scenes with several objects."""
+    share = lambda n, total: f"{100 * n / total:.0f} % ({n} of {total})"  # noqa: E731
+    last = [(f"{n}, {max(t)} M", t[max(t)]) for n, t in zip(names, (tests, ref)) if t]
+    rows = [[f"Success rate, {label}", *(share(*map(sum, zip(*object_counts(t, s).values()))) for _, t in last)]
+            for s, label in STARTS]
+    for s, label in STARTS:
+        ends = [json.loads((t / f"fail_{s}" / "clutter_failures_train.json").read_text())[0] for _, t in last]
+        rows.append([f"Success rate, several objects, {label}",
+                     *(share(c["episodes"] - c["failures"], c["episodes"]) for c in ends)])
+    return {"head": ["Final evaluation", *[label for label, _ in last]], "rows": rows}
 
 
 def versus(table: Callable[[dict[int, Path]], dict], tests: dict[int, Path], ref: dict[int, Path],
@@ -133,9 +147,11 @@ def build(store: Path, ref_store: Path) -> None:
     out.mkdir(parents=True, exist_ok=True)
     collector_figure(rows, ref, names, out / "curves.webp", panels, "upper left", x_max=planned)
     objects_figure(tests, out / "objects.webp")
+    videos = video_sections(store, out)  # newest first; `lead`: shown among the videos that open the page
     sections = [
-        *video_sections(store, out),  # newest first; the page opens with them
-        {"id": "result", "heading": f"Result at {newest} M env steps ({state})",
+        *videos[:1], {"id": "final", "heading": f"Final evaluation at {newest} M env steps", "lead": True,
+                      "table": final_table(tests, ref_tests, names)}, *videos[1:],
+        {"id": "result", "heading": f"Success rate in training at {newest} M env steps ({state})",
          "table": result_table(rows, ref, names, checkpoint_step(newest, rows[0]["step"]), continued)},
         *diagnosis_sections(store, out, rows, ref, names, continued),
         {"id": "curves", "heading": f"{names[0]} against {names[1]} over training", "figure": "curves.webp"},

@@ -552,6 +552,7 @@
     leaving the space over the table, a penalty on idle finger motion.
     Solid fingers as in v36c.
   outcome: >-
+    Test success rate at 453 M from search starts 10 % (31 of 300), from near starts 56 % (167 of 300).
     Stopped at 468 M of 600 M env steps on 28 December 01:40 by the automatic guard, because the policy began to collapse a
     second time; v39 took over the RTX PRO 5000. The first collapse was at 425 M, after which the run continued from its
     403 M checkpoint. Cause of the second: with the fixed learning rate a single training step changed the policy so much
@@ -575,9 +576,9 @@
     table height, lean and position of the robot, delays, joint offsets, motor stiffness and strength, friction, sensor gain
     and dead points.
   outcome: >-
-    Finished 600 M env steps on 28 December 21:32 (2 A100). It lifts the object in 155 of 300 attempts when it starts near it and
-    in 90 of 300 from search starts. In scenes with several objects 30 of 64 searches succeed. Success from search starts in
-    training ended at 46 %, rising only half as fast as before. Main losses: it touches an object without gripping it, grips it without
+    Test success rate from search starts 30 % (90 of 300), from near starts 52 % (155 of 300), with several objects from search
+    starts 47 % (30 of 64). In training 46 % from search starts, rising only half as fast as before. Finished 600 M env steps on
+    28 December 21:32 (2 A100). Main losses: it touches an object without gripping it, grips it without
     lifting it, and pushes it off the table (57 of 300 search attempts).
 
 - version: v39
@@ -595,9 +596,9 @@
     human-hand model, the random table height and the network are those of v37; it learns from random weights in one stage.
     Its learning rate goes down when the training steps get too large, which stopped v37.
   outcome: >-
-    Finished 600 M env steps on 29 December 03:28 (25.8 h on the RTX PRO 5000). Success from search starts in training ended at 41 %
-    and was still rising slowly; near an object it is at 68 %. In the tests it lifts the object in 216 of 300 attempts when it
-    starts near it and in 94 of 300 from search starts. In scenes with several objects 38 of 64 searches succeed. Main losses: it
+    Test success rate from search starts 31 % (94 of 300), from near starts 72 % (216 of 300), with several objects from search
+    starts 59 % (38 of 64). In training 41 % from search starts, still rising slowly, and 68 % from near starts. Finished 600 M env
+    steps on 29 December 03:28 (25.8 h on the RTX PRO 5000). Main losses: it
     touches an object without gripping it, or grips it without lifting it. The plate and the wrench are never lifted.
 
 - version: v40

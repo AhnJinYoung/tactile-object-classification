@@ -45,9 +45,12 @@
       h('figcaption', {}, 'World 0 of the newest rollout video in three views: overview, side, hand close-up.'))] : [];
   }
 
-  /** The videos that open a report: the story's, the evaluation clips, the latest training video, the showcase. */
+  /** Whether a story section opens the report: its videos and the final success rates (`lead`). */
+  const opens = (s) => Boolean(s.video || s.lead);
+
+  /** What opens a report: the story's videos and final success rates, the evaluation clips, the latest training video, the showcase. */
   function leadVideos(v) {
-    return [...(v.story ? root.TF.story.render({ sections: v.story.sections.filter((s) => s.video) }, h, plot) : []),
+    return [...(v.story ? root.TF.story.render({ sections: v.story.sections.filter(opens) }, h, plot) : []),
       ...(v.evaluation ? root.TF.evaluation.episodes(v.evaluation, h, 'metadata') : []), ...latestVideo(v),
       ...(v.showcase ? [root.TF.showcase.render(v.showcase)] : [])];
   }
@@ -64,7 +67,7 @@
       box.append(h('p', {}, `No run files fetched yet: python scripts/milestone.py ${v.version}`));
       return box;
     }
-    const story = v.story && lead ? { ...v.story, sections: v.story.sections.filter((s) => !s.video) } : v.story;
+    const story = v.story && lead ? { ...v.story, sections: v.story.sections.filter((s) => !opens(s)) } : v.story;
     if (story) box.append(...root.TF.story.render(story, h, plot));  // the visual summary first
     box.append(h('h4', {}, 'What defines this version'), h('div', { class: 'scroll-x' }, h('table', { class: 'defs' },
       h('tbody', {}, v.defines.map(([k, val]) => h('tr', {}, h('th', { scope: 'row' }, k), h('td', {}, val)))))));
