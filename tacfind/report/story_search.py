@@ -129,7 +129,8 @@ def build(store: Path, ref_store: Path) -> None:
     newest, training = max(tests), run["summary"].get("status") == "running"
     state = f"still training, {planned:.0f} M planned" if training else f"stopped at {last:.0f} M of {planned:.0f} M"
     logs = {k: [n for n, log in zip(names, (rows, ref)) if any(k in r for r in log)] for k, *_ in PANELS}
-    panels = [(k, title + f" (only {logs[k][0]})" * (len(logs[k]) == 1), *rest) for k, title, *rest in PANELS]
+    panels = [(k, title + f" (only {logs[k][0]})" * (len(logs[k]) == 1), *rest)
+              for k, title, *rest in PANELS if logs[k]]  # neither G1 run logs the odd hand poses
     out.mkdir(parents=True, exist_ok=True)
     collector_figure(rows, ref, names, out / "curves.webp", panels, "upper left", x_max=planned)
     objects_figure(tests, out / "objects.webp")

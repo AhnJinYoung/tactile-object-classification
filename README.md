@@ -55,6 +55,9 @@ _Updated after every change or finished experiment. Last update: 2026-12-30._
 - **v42 at 201 M steps (tests):** success rate 16 % from search starts (47 of 300; 9 % at 101 M; v39 at the same step 5 %) and 59 % from
   near starts (176 of 300; v39 64 %, by a stricter grip rule). In 133 of 300 searches it never touches the object. It pushes the object off
   the table in 23 of the 167 searches that touch it (v39 22 of 137); in training this rose from 11 to 14 % of the episodes since 100 M.
+- **v43 at 100 M steps (tests):** success rate 16 % from search starts (49 of 300; v38 at the same step 8 %, by a stricter grip rule) and
+  44 % from near starts (133 of 300; v38 40 %). In 126 of 300 searches it touches the object but never grips it. It pushes the object off
+  the table in 15 of the 251 searches that touch it (v38 23 of 212).
 - **Predictions (not results):** v42 in training from search starts over 40 % at 400 M steps (v29 62 %, v36b 27 %, v39 28 %) and over 75 %
   at 1000 M (v29 91 %, v36b 63 %); an object pushed off the table in fewer than 10 % of the test searches (v40 17 %). v43 over 45 % at
   600 M steps (v38 45 %).
