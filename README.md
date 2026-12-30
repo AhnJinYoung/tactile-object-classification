@@ -57,7 +57,7 @@ _Updated after every change or finished experiment. Last update: 2026-12-29._
 ### Ongoing
 
 - **What:** two ideas of the user in one policy, continued for 150 M env steps from the 600 M weights of v39 and v38. **v40**
-  (`blind_after_touch_ycb`, UR10e, RTX PRO 5000) trains since 29 December 14:42. **v41** (`blind_g1_after_touch_ycb`, branch
+  (`blind_after_touch_ycb`, UR10e, RTX PRO 5000) ran on 29 December 14:42 to 21:14. **v41** (`blind_g1_after_touch_ycb`, branch
   `exp/g1-revo2`, G1) is tested and waits for an A100.
   - *Eager:* a potential for staying at the object touched last, up to 10 points for the first grip of an episode within 3 s of the
     touch, 5 instead of 20 for the first touch, more for feeling the object, and the place of the last touch as an
@@ -69,7 +69,8 @@ _Updated after every change or finished experiment. Last update: 2026-12-29._
 - **Predictions (not results):** a fingertip still on the object 2 s after the first touch in more than 60 % of the searches (v39: 33 %);
   more than 130 of 300 search attempts succeed (v39: 94). Main risk: v39's habits are hard to unlearn in 150 M steps.
 - Both ideas are in one run, so a gain cannot be credited to one of them.
-- Measured so far (30 M of 150 M steps, training success): 41 % from search starts, as v39 at its end (41 %). The Results tab holds
+- v40 finished on 29 December 21:14. Measured in training: 47 % from search starts, still rising slowly (v39 at its end: 41 %), 69 % near an
+  object; fingertip on the object 2 s after the first touch in 54 % of 68 searches (v39: 33 %). Tests and video are being made. The Results tab holds
   a continued run against the end of the run it started from, not against its first steps.
 
 ### Future works
@@ -124,6 +125,8 @@ page's Reports tab.
 <!-- runs:begin (generated from docs/report/runs.yaml) -->
 | Version | Name | Date | Reward | Physics | Env steps | Status | Outcome |
 |---|---|---|---|---|---|---|---|
+| v41 | matcher - Unitree G1, goes for what it touches ★ | 2026-12-29 |  |  | n/a | planned |  |
+| v40 | matcher - goes for what it touches ★ | 2026-12-29 | new_point, new_object, lift, reach, new_cell, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 150.2 M | done | Finished its 150 M env steps on 29 December 21:14 (6.5 h on the RTX PRO 5000). In training it finds and lifts the object on its own in 47 % of the tries (v39 at its end: 41 %) and was still rising slowly; near an object it stays at 69 %. A fingertip is still on the object 2 s after the first touch in 54 % of 68 searches (v39: 33 %). The tests and the video are being made. |
 | v39 | matcher - slows down at a touch ★ | 2026-12-28 | new_point, new_object, lift, reach, new_cell, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 600.0 M | done | Finished 600 M env steps on 29 December 03:28 (25.8 h on the RTX PRO 5000). Success from search starts in training ended at 41 % and was still rising slowly; near an object it is at 68 %. In the tests it lifts the object in 216 of 300 attempts when it starts near it and in 94 of 300 from search starts. In scenes with several objects 38 of 64 searches succeed. Main losses: it touches an object without gripping it, or grips it without lifting it. The plate and the wrench are never lifted. |
 | v38 | matcher - Unitree G1, Revo 2 Touch hand ★ | 2026-12-27 | new_point, new_object, lift, reach, new_cell, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 600.0 M | done | Finished 600 M env steps on 28 December 21:32 (2 A100). It lifts the object in 155 of 300 attempts when it starts near it and in 90 of 300 from search starts. In scenes with several objects 30 of 64 searches succeed. Success from search starts in training ended at 46 %, rising only half as fast as before. Main losses: it touches an object without gripping it, grips it without lifting it, and pushes it off the table (57 of 300 search attempts). |
 | v37 | matcher - human-like hand, random table height ★ | 2026-12-27 | new_point, new_object, lift, reach, new_cell, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 468.2 M | stopped | Stopped at 468 M of 600 M env steps on 28 December 01:40 by the automatic guard, because the policy began to collapse a second time; v39 took over the RTX PRO 5000. The first collapse was at 425 M, after which the run continued from its 403 M checkpoint. Cause of the second: with the fixed learning rate a single training step changed the policy so much that every update had to be taken back. At 453 M, its best checkpoint, it lifts the object in 167 of 300 attempts when it starts near it, but in only 31 of 300 from search starts: the hand finds objects as fast as v36b's but does not slow down when it touches one, and loses it. Settings changed on the way at 62, 81, 155, 215 and 238 M steps (see the README). Two short tries before it were stopped at 33 M and 15 M steps: the empty hand rose from the table while searching. |

@@ -607,14 +607,17 @@
   date: 2026-12-29
   run: "*_v40_blind_after_touch_ycb"
   compare_with: v39
-  status: running
+  status: done
   model: "8 M network; YCB with the new split as v29"
   changes: >-
     v39 touches an object and moves on. v40 continues from v39's weights for 150 M more env steps with two ideas. Eager: moving away
     from the object it touched costs points, a grip within 3 s of the first touch pays extra, the first touch alone pays less, and the
     policy is told where it last felt an object. Adaptive: thumb and fingers on opposite sides of the object pay, the fingers
     may move further from the human poses for 2 s after a touch, and odd poses cost only while it carries an object.
-  outcome: ""
+  outcome: >-
+    Finished its 150 M env steps on 29 December 21:14 (6.5 h on the RTX PRO 5000). In training it finds and lifts the object on its own
+    in 47 % of the tries (v39 at its end: 41 %) and was still rising slowly; near an object it stays at 69 %. A fingertip is still on
+    the object 2 s after the first touch in 54 % of 68 searches (v39: 33 %). The tests and the video are being made.
 
 - version: v41
   stage: matcher
