@@ -627,9 +627,42 @@
   date: 2026-12-29
   run: "*_v41_blind_g1_after_touch_ycb"
   compare_with: v38
-  status: planned
+  status: cancelled
   model: "8 M network; YCB with the new split as v29"
   changes: >-
     The changes of v40 for the Unitree G1, continued from v38's weights for 150 M more env steps. This hand has no human-hand model, so
     the wider corrections and the posture rule do not apply; the rest is the same.
+  outcome: >-
+    Not trained. v43 takes its place: the newer design, from random weights.
+
+- version: v42
+  stage: matcher
+  remark: "feels first, then grips"
+  star: true
+  date: 2026-12-30
+  run: "*_v42_blind_feel_then_grip_ycb"
+  compare_with: v39
+  status: running
+  model: "8 M network; YCB with the new split as v29"
+  changes: >-
+    v40's design from random weights, for 1000 M env steps, with five changes. An object that falls off the table costs 30 points;
+    before, it cost nothing. Lifting pays nothing while the grip is loose. Feeling new places of an object pays only while the hand
+    moves slowly, and the bonus for a quick grip is gone. Opening the hand to grip again costs nothing, and only a tighter grip than
+    before pays. The policy remembers the last 3 s instead of 1.5 s. The stricter grip rule, the hand posture cost and the slippery
+    hand of v36b to v40 are gone; the human-hand model stays.
+  outcome: ""
+
+- version: v43
+  stage: matcher
+  remark: "Unitree G1, feels first, then grips"
+  star: true
+  date: 2026-12-30
+  run: "*_v43_blind_g1_feel_then_grip_ycb"
+  compare_with: v38
+  status: running
+  model: "8 M network; YCB with the new split as v29"
+  changes: >-
+    The changes of v42 for the Unitree G1 with the Revo 2 Touch hand, from random weights for 1000 M env steps. A grip counts as loose
+    below quality 0.15 instead of 0.2, measured on this hand with v38's policy: below it an object is lost within a second in 44 % of
+    the steps, above it in 8 %. This hand has no human-hand model, so v42's wider finger corrections do not apply.
   outcome: ""

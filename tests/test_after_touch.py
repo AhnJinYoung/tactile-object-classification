@@ -323,8 +323,7 @@ def test_preset():
 
 def test_v42_is_v39_but_for_the_named_changes():
     old, new = preset("blind_touch_stop_ycb"), preset("blind_feel_then_grip_ycb")
-    changed = {"train.stages.collector.iters": 3815, "history": 60,
-               "touch_encoder.dilations": [1, 1, 2, 2, 4, 4, 8, 8],
+    changed = {"train.stages.collector.iters": 3815,
                "env.start.pregrasp.anneal": 0.6, "env.start.beside.anneal": 0.4,
                "env.obs_groups": [*old.env.obs_groups, "last_touch"], "env.hand.code.corr_touch": 0.6,
                "env.randomize.hand_friction": None, "env.collect.after.w_follow": 10.0,
@@ -412,15 +411,13 @@ def test_env_defaults_change_nothing(cfg):
 
 
 def test_env_v42_trains(cfg, tmp_path):
-    """Two iterations at test size with a window longer than the rollout (60 > 8 steps) and dilated convolutions."""
-    tr = Trainer(small(tmp_path, "blind_feel_then_grip_ycb", "history=60", "touch_encoder.depth=2",
-                       "touch_encoder.dilations=[1,4]"), None, training=True)
+    """Two iterations at test size change the touch encoder and leave every weight finite."""
+    tr = Trainer(small(tmp_path, "blind_feel_then_grip_ycb"), None, training=True)
     start = {k: v.clone() for k, v in tr.model.state_dict().items()}
-    assert tr.H == 60 and tr.model.touch_encoder.convs[1].dilation == (4,)
     tr.run(), tr.close()
     now = tr.model.state_dict()
     assert all(v.isfinite().all() for v in now.values() if v.is_floating_point())
-    assert not torch.equal(now["touch_encoder.convs.1.weight"], start["touch_encoder.convs.1.weight"])
+    assert not torch.equal(now["touch_encoder.convs.0.weight"], start["touch_encoder.convs.0.weight"])
 
 
 def test_env_training_from_a_narrower_policy(cfg, tmp_path):

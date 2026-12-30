@@ -1,4 +1,4 @@
-// Results tab, the run queue (queue.js): progress estimated between measurements, stale data, measurements from the
+// Running tab, the run queue (queue.js): progress estimated between measurements, stale data, measurements from the
 // page's database (newer ones win, malformed ones are ignored), and the drawn board (DOM stub).
 const test = require('node:test');
 const assert = require('node:assert/strict');

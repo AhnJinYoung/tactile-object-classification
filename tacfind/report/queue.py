@@ -1,4 +1,4 @@
-"""The run queue at the top of the report's Results tab: what is running, how well, until when, and what comes next.
+"""The run queue at the top of the report's Running tab: what is running, how well, until when, and what comes next.
 
 Input: `docs/report/queue.yaml` (order, one plain sentence and the machine of each run), `docs/report/runs.yaml` (names,
 outcomes) and the fetched run files in `runs/reports/<version>/`; every number comes from those files. The page draws it
