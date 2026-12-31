@@ -30,6 +30,7 @@ runs_dir: runs  # run directories are created under this path (relative to the r
 # --- rollout and update (placeholders, untuned) ------------------------------------------------------------------
 n_envs: 4096           # parallel worlds on the one GPU of this run (size it to the GPU with the smoke test)
 rollout_steps: 32      # T: env steps per world and iteration
+action_noise_beta: 0.0 # > 0: exploration noise correlated in time, spectrum 1/f^beta (train/noise.py); 0 = white
 perceive_chunk: 1024   # worlds per matcher call when acting (bounds the cross-attention's memory)
 optim:
   epochs: 4            # passes over each rollout (a stage may set its own `epochs`)

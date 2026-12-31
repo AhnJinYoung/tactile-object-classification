@@ -23,7 +23,7 @@ from tacfind.train.stages import Stage
 from tacfind.train.viz import DATA_OBJECT, HELDOUT_OBJECT
 
 SWAPPED = ("env", "N", "buf", "obs", "clouds", "lib_pos", "explorer", "ep_ret", "ep_len", "contact_steps", "clip",
-           "live", "augment", "memory")  # trainer state that belongs to one set of worlds
+           "live", "augment", "memory", "noise")  # trainer state that belongs to one set of worlds
 
 
 class HeldoutProbe:
@@ -43,7 +43,7 @@ class HeldoutProbe:
         self.state = dict(env=env, N=cfg.n_envs, buf=Rollout(cfg.n_envs, tr.T, tr.H, len(env.clouds), tr.dev),
                           obs=env.reset(), clouds=env.clouds[env.lib_ids], lib_pos=lib_pos, explorer=Explorer(env, seed),
                           ep_ret=zeros(), ep_len=zeros(), contact_steps=zeros(torch.long), clip=None, live=None,
-                          augment=False, memory=tr.new_memory(env))
+                          augment=False, memory=tr.new_memory(env), noise=tr.new_noise(cfg.n_envs))
         with self.lent(tr):
             tr._store_obs(tr.T + tr.H - 1, tr.obs, None)  # the "next" slot, as in the trainer
 

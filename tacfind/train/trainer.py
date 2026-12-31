@@ -30,6 +30,7 @@ from tacfind.train.find import FindCaption, add_conf_sums, add_rel_sums, candida
 from tacfind.train.logger import RunLogger, gpu_mem_gb, rates, to_floats
 from tacfind.train.losses import chamfer_loss, confidence_loss, contrastive_loss, ppo_loss, uniformity_loss
 from tacfind.train.metrics import object_share, perception_metrics, scene_mask
+from tacfind.train.noise import ColoredNoise
 from tacfind.train.optimizer import make_optimizer
 from tacfind.train import structured_loss as aux_loss
 from tacfind.train.rollout import END_FIELDS, Rollout, future_flag, gae
@@ -117,6 +118,7 @@ class Trainer:
             self.teacher = Teacher(cfg.policy.aux.imitate.ckpt, env.spec, self.dev)
         self.progress = 0.0  # finished fraction of the current stage (imitation weight schedule)
         self.memory = self.new_memory(env)  # policy=memory: the spatial grid of every world (envs/spatial_memory.py)
+        self.noise = self.new_noise(self.N)
         self.obs = env.reset()
         self._store_obs(self.T + self.H - 1, self.obs, None)  # the "next" slot: `advance` moves it to step 0
         self.ep_ret, self.ep_len = torch.zeros(self.N, device=self.dev), torch.zeros(self.N, device=self.dev)
@@ -141,6 +143,11 @@ class Trainer:
     def new_memory(self, env: BinEnv) -> SpatialMemory | None:
         """The spatial memory of `env`'s worlds for a memory policy (None for the other policies)."""
         return SpatialMemory(env, self.cfg.policy.memory) if self.model.spatial else None
+
+    def new_noise(self, n: int) -> ColoredNoise | None:
+        """Time-correlated action noise of `n` worlds (`action_noise_beta` > 0; None: drawn anew every step)."""
+        beta = self.cfg.get("action_noise_beta", 0.0)  # old run configs lack the key
+        return ColoredNoise(n, self.env.spec.act_dim, beta, self.dev) if beta > 0 else None
 
     def _init_weights(self, state: dict, only: list[str] | None) -> None:
         """Load `init_from` weights: all of them (strict), or only the sub-modules named in `only` (dotted names; e.g.
@@ -370,7 +377,10 @@ class Trainer:
             self.memory.feel(idx, p.conf)
             spatial = self.memory.view(idx)
         dist, value, aux = self.model.act(w["obs_hist"], p, w["priv"], apriv=w["apriv"], extra=self._extra(w, spatial))
-        action = dist.mean if self.deterministic else dist.sample()
+        if self.deterministic:
+            action = dist.mean
+        else:  # either noise is N(0, 1) at every single step, so the log-probability below holds for both
+            action = dist.sample() if self.noise is None else dist.mean + dist.stddev * self.noise[idx]
         out = dict(action=action, logp=dist.log_prob(action).sum(-1), value=value, z_touch=p.z_touch,
                    z_diff=p.z_diff, conf_logit=p.conf_logit)
         if spatial is not None:  # the update reads the stored block: exactly the actor's input
@@ -393,6 +403,8 @@ class Trainer:
 
     def _act_all(self, t: int, code) -> dict:
         """`_act` for all worlds in chunks of `perceive_chunk` (bounds the matcher's memory)."""
+        if self.noise is not None:  # the bootstrap call at t = T skips one sample per rollout: harmless
+            self.noise.advance()
         outs = [self._act(t, idx, code) for idx in torch.arange(self.N, device=self.dev).split(self.cfg.perceive_chunk)]
         return {k: torch.cat([o[k] for o in outs]) for k in outs[0]}
 
