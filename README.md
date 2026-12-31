@@ -42,7 +42,7 @@ _Updated after every change or finished experiment. Last update: 2026-12-31._
 - **What:** two matchers, both from random weights.
   - **v44** (`blind_smooth_noise_ycb`, UR10e, Sharpa hand, RTX PRO 5000): v42 with one change, exploration noise that is correlated in
     time (colored noise, spectrum 1/f^0.5, arXiv 2312.11091; `train/noise.py`, `action_noise_beta`). Since
-    31 December 15:10, until 403 M env steps (about 17 h, estimate from v42's speed), then a decision.
+    31 December 15:10, until 403 M env steps (about 18 h, estimate from its first iterations), then a decision.
   - **v43** (`blind_g1_feel_then_grip_ycb`, branch `exp/g1-revo2`, seated G1, Revo 2 Touch hand): v42's design for the G1, 1000 M env
     steps on one A100 of the cluster since 30 December 18:36.
 - **Why v44:** the action noise is capped at 0.368 and was drawn anew every 0.05 s, so it mostly averages out within a movement; the
