@@ -686,3 +686,19 @@
     longer movements in one direction. Network, rewards, starts and noise size are those of v42. From random weights; planned until 403 M
     env steps, then a decision.
   outcome: ""
+
+- version: v45
+  stage: matcher
+  remark: "v42 with actions in bins"
+  star: true
+  date: 2026-12-31
+  run: "*_v45_blind_bins_ycb"
+  compare_with: v42
+  status: planned
+  model: "8 M network; YCB with the new split as v29"
+  changes: >-
+    v42 with one change. So far every action number came from a bell curve: one preferred value, and the same amount of random trying in
+    every situation. Now each number is chosen from 11 fixed steps, each with its own probability. The policy can keep two different
+    movements open at once and learns for each situation how much to try. The bins know their order, and training starts with the
+    same amount of random trying as v42. From random weights; planned until 403 M env steps, then a decision.
+  outcome: ""
