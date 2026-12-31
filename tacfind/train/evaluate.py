@@ -19,7 +19,7 @@ def evaluate(tr: Trainer, actor: str, episodes: int, perception: bool, determini
     Args:
         tr: trainer holding the env and the (loaded) model. actor: "policy" | "explorer". episodes: finished
             episodes to collect. perception: also score the matcher on the collected windows (needs trained weights).
-        deterministic: the policy acts with its mean action.
+        deterministic: the policy acts with its mean action (binned: the most probable bin).
     Returns:
         the logged record.
     """

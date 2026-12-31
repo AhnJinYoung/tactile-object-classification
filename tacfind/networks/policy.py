@@ -1,4 +1,4 @@
-"""Actor-critic policy: (o_t, z_touch, z_diff, confidence) -> Gaussian over the 28-D joint-target action, and a value.
+"""Actor-critic policy: (o_t, z_touch, z_diff, confidence) -> distribution of the 28-D joint-target action, value.
 
 The critic may also see privileged simulator state (asymmetric actor-critic). A blind policy (`blind`, the collect
 task's data collector) reads only (o_t, z_touch): proprioception and touch, nothing about a target. A teacher
@@ -14,8 +14,10 @@ the hand searched, what it felt and how confident the matcher was there), append
 blind policy with zero columns as well.
 `actor_obs` false (ablation) removes o_t from the ACTOR's input only: the actor then acts from the touch code (and the
 target inputs); the critic keeps o_t, as it is a training-time aid and may see more than the actor (as it sees `priv`).
+The action distribution is a Gaussian, or with `bins` a categorical over ordered bins per dimension (`binned.py`, v45).
 """
 
+import math
 from collections.abc import Sequence
 
 import torch
@@ -23,18 +25,19 @@ from torch import Tensor, nn
 from torch.distributions import Normal
 
 from tacfind.networks import mlp
+from tacfind.networks.binned import Binned, gaussian_steps
 from tacfind.envs.spatial_memory import width as memory_width
 from tacfind.networks.scene_set import STATS
 
 
 class ActorCritic(nn.Module):
-    """Actor MLP -> Gaussian mean with a state-independent learned log-std; critic MLP -> value."""
+    """Actor MLP -> Gaussian mean with a state-independent learned log-std, or bin scores; critic MLP -> value."""
 
     def __init__(self, obs_dim: int, act_dim: int, priv_dim: int, dim: int, hidden: Sequence[int] = (256, 256, 128),
                  init_log_std: float = 0.0, blind: bool = False, actor_priv_dim: int = 0,
                  reset_log_std: float | None = None, floor_log_std: float | None = None,
                  max_log_std: float | None = None, split_norm: bool = False, from_blind: bool = False, direct: bool = False, scene_set: bool = False, scene_temp: float = 1.0,
-                 memory: dict | None = None, actor_obs: bool = True):
+                 memory: dict | None = None, actor_obs: bool = True, bins: int | None = None):
         """Args:
             obs_dim: D_o. act_dim: action size. priv_dim: privileged state size (0 = none).
             dim: width of z_touch and z_diff. hidden: hidden widths of both MLPs. init_log_std: initial log std.
@@ -52,6 +55,8 @@ class ActorCritic(nn.Module):
             memory: (split_norm, not direct) the spatial memory's config (`policy.memory`, its `grid` G sets the
                 width 5 G^2 + 7 of the extra input `spatial`); None = no memory.
             actor_obs: the actor reads o_t (default); False: only the critic does (module docstring).
+            bins: K >= 3: a categorical over K ordered bins per action dimension, whose noise follows from the state: no
+                `log_std` parameter, no `max_log_std`; init_log_std sets the noise at zero scores. None: Gaussian.
         """
         super().__init__()
         self.priv_dim, self.blind, self.actor_priv_dim = priv_dim, blind, actor_priv_dim
@@ -70,15 +75,21 @@ class ActorCritic(nn.Module):
             self.norm_diff = nn.LayerNorm(dim)
         in_dim = obs_dim + dim + self.n_target + actor_priv_dim
         self.skip = 0 if actor_obs else obs_dim  # leading o_t columns the actor does not read
-        self.actor, self.critic = mlp(in_dim - self.skip, *hidden, act_dim), mlp(in_dim + priv_dim, *hidden, 1)
+        self.actor, self.critic = mlp(in_dim - self.skip, *hidden, act_dim * (bins - 1 if bins else 1)), \
+            mlp(in_dim + priv_dim, *hidden, 1)
         self.critic_apart = False  # `ppo.critic_lr` (set by the trainer): the value loss trains the critic alone
-        self.log_std = nn.Parameter(torch.full((act_dim,), init_log_std))
+        self.bins = bins
+        if bins is None:
+            self.log_std = nn.Parameter(torch.full((act_dim,), init_log_std))
+        else:
+            assert bins >= 3, "policy.bins needs at least 3 bins"
+            self.register_buffer("base", gaussian_steps(bins, math.exp(init_log_std)))  # (K - 1,)
         with torch.no_grad():
             self.actor[-1].weight.mul_(0.01)  # near-zero initial actions
 
     def forward(self, obs: Tensor, z_touch: Tensor, z_diff: Tensor, conf: Tensor,
                 priv: Tensor | None = None, apriv: Tensor | None = None,
-                rel: Tensor | None = None, spatial: Tensor | None = None) -> tuple[Normal, Tensor]:
+                rel: Tensor | None = None, spatial: Tensor | None = None) -> tuple[Normal | Binned, Tensor]:
         """Args:
             obs: (B, D_o) current observation o_t. z_touch: (B, dim). z_diff: (B, dim) the target input: z_diff,
                 or z_target for a direct policy. conf: (B,) confidence in [0, 1] (unused by a direct policy).
@@ -100,7 +111,9 @@ class ActorCritic(nn.Module):
             x = torch.cat([obs, self.norm(torch.cat([z_touch, z_diff], -1)), conf[:, None]], -1)
         if self.actor_priv_dim:
             x = torch.cat([x, apriv], -1)
-        dist = Normal(self.actor(x[:, self.skip:]), self.log_std.exp().expand(x.shape[0], -1))
+        out = self.actor(x[:, self.skip:])  # (B, act_dim), or (B, act_dim * (K - 1)) scores of the steps between bins
+        dist = Normal(out, self.log_std.exp().expand(x.shape[0], -1)) if self.bins is None else \
+            Binned.from_steps(out.unflatten(-1, (-1, self.bins - 1)) + self.base)
         if self.priv_dim:
             x = torch.cat([x, priv], -1)
         return dist, self.critic(x.detach() if self.critic_apart else x).squeeze(-1)

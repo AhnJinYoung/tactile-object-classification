@@ -144,9 +144,15 @@ class Trainer:
         """The spatial memory of `env`'s worlds for a memory policy (None for the other policies)."""
         return SpatialMemory(env, self.cfg.policy.memory) if self.model.spatial else None
 
+    @property
+    def binned(self) -> bool:
+        """The policy's actions are bins (`policy.bins`), not Gaussian."""
+        return bool(getattr(self.model.policy, "bins", None))
+
     def new_noise(self, n: int) -> ColoredNoise | None:
         """Time-correlated action noise of `n` worlds (`action_noise_beta` > 0; None: drawn anew every step)."""
         beta = self.cfg.get("action_noise_beta", 0.0)  # old run configs lack the key
+        assert not (beta and self.binned), "action_noise_beta > 0 is not supported with policy.bins"
         return ColoredNoise(n, self.env.spec.act_dim, beta, self.dev) if beta > 0 else None
 
     def _init_weights(self, state: dict, only: list[str] | None) -> None:
@@ -164,6 +170,8 @@ class Trainer:
             assert not [k for k in missing if any(k.startswith(f"{m}.") for m in only)], "init_only: missing weights"
         else:
             self.model.load_state_dict(state)
+        for k in ("reset_log_std", "floor_log_std"):
+            assert not self.binned or self.cfg.policy.get(k) is None, f"policy.{k}: a binned policy has no log std"
         if self.cfg.policy.get("reset_log_std") is not None:  # a fresh, smaller action noise for the new task
             with torch.no_grad():
                 self.model.policy.log_std.fill_(self.cfg.policy.reset_log_std)
@@ -172,10 +180,12 @@ class Trainer:
                 self.model.policy.log_std.clamp_(min=self.cfg.policy.floor_log_std)
 
     def cap_log_std(self) -> None:
-        """Clamp the policy's log std in place to `policy.max_log_std` (None: no cap). Called after loading and after
-        every optimiser step; every worker steps with the same averaged gradient and clamps, so all copies agree."""
+        """Clamp the policy's log std in place to `policy.max_log_std` (None: no cap; a binned policy has no log std).
+        Called after loading and after every optimiser step; every worker steps with the same averaged gradient
+        and clamps, so all copies agree."""
         cap = self.cfg.policy.get("max_log_std")
-        if cap is not None:  # v24e: the entropy bonus grew the noise std from 0.37 to 11.5
+        if cap is not None and hasattr(self.model.policy, "log_std"):
+            # v24e: the entropy bonus grew the noise std from 0.37 to 11.5
             with torch.no_grad():
                 self.model.policy.log_std.clamp_(max=cap)
 
@@ -378,7 +388,7 @@ class Trainer:
             spatial = self.memory.view(idx)
         dist, value, aux = self.model.act(w["obs_hist"], p, w["priv"], apriv=w["apriv"], extra=self._extra(w, spatial))
         if self.deterministic:
-            action = dist.mean
+            action = dist.mode  # a Gaussian's mean; bins: never an action between two peaks
         else:  # either noise is N(0, 1) at every single step, so the log-probability below holds for both
             action = dist.sample() if self.noise is None else dist.mean + dist.stddev * self.noise[idx]
         out = dict(action=action, logp=dist.log_prob(action).sum(-1), value=value, z_touch=p.z_touch,
