@@ -55,9 +55,9 @@ _Updated after every change or finished experiment. Last update: 2026-12-30._
 - **v42 at 503 M steps (tests):** success rate 28 % from search starts (84 of 300; 16 % at 302 M, 21 % at 403 M; v39 at 503 M 28 %) and
   64 % from near starts (193 of 300; v39 72 %, by a stricter grip rule). It pushes the object off the table in 38 of the 212 searches
   that touch it (v39 39 of 243). In training: 29 % and 62 % (v39 35 % and 69 %, v29 77 % and 90 %).
-- **v43 at 300 M steps (tests):** success rate 24 % from search starts (71 of 300; 16 % at 100 M; v38 at 300 M 18 %, by a stricter grip
-  rule) and 52 % from near starts (156 of 300; v38 45 %). In 107 of 300 searches it touches the object but never grips it. It pushes the
-  object off the table in 27 of the 255 searches that touch it (v38 51 of 251).
+- **v43 at 300 M steps (tests):** success rate 24 % from search starts (71 of 300; 16 % at 100 M, 20 % at 200 M; v38 at 300 M 18 %, by a
+  stricter grip rule) and 52 % from near starts (156 of 300; v38 45 %). In 107 of 300 searches it touches the object but never grips
+  it. It pushes the object off the table in 27 of the 255 searches that touch it (v38 51 of 251).
 - **Missed prediction:** v42 in training from search starts over 40 % at 400 M steps; measured 27 % (v39 28 %, v29 62 %).
 - **Predictions (not results):** v42 in training from search starts over 75 % at 1000 M steps (v29 91 %, v36b 63 %; at the present pace
   about 49 %); an object pushed off the table in fewer than 10 % of the test searches (v40 17 %). v43 over 45 % at
@@ -114,8 +114,8 @@ page's Reports tab.
 <!-- runs:begin (generated from docs/report/runs.yaml) -->
 | Version | Name | Date | Reward | Physics | Env steps | Status | Outcome |
 |---|---|---|---|---|---|---|---|
-| v43 | matcher - Unitree G1, feels first, then grips ★ | 2026-12-30 | new_point, new_object, lift, reach, new_cell, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 124.3 M | running |  |
-| v42 | matcher - feels first, then grips ★ | 2026-12-30 | new_point, new_object, lift, reach, new_cell, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 308.3 M | running |  |
+| v43 | matcher - Unitree G1, feels first, then grips ★ | 2026-12-30 | new_point, new_object, lift, reach, new_cell, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 326.9 M | running |  |
+| v42 | matcher - feels first, then grips ★ | 2026-12-30 | new_point, new_object, lift, reach, new_cell, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 573.8 M | running |  |
 | v41 | matcher - Unitree G1, goes for what it touches ★ | 2026-12-29 |  |  | n/a | cancelled | Not trained. v43 takes its place: the newer design, from random weights. |
 | v40 | matcher - goes for what it touches ★ | 2026-12-29 | new_point, new_object, lift, reach, new_cell, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 150.2 M | done | Test success rate from search starts 40 % (119 of 300; v39: 31 %), from near starts 71 % (v39: 72 %). In training 47 % from search starts after 150 M env steps (v39 at its end: 41 %). A fingertip is still on the object 2 s after the first touch in 54 % of the searches (v39: 33 %). It gains on v39 but stays far below v29 (91 % in training). Finished on 29 December 21:14. |
 | v39 | matcher - slows down at a touch ★ | 2026-12-28 | new_point, new_object, lift, reach, new_cell, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 600.0 M | done | Test success rate from search starts 31 % (94 of 300), from near starts 72 % (216 of 300), with several objects from search starts 59 % (38 of 64). In training 41 % from search starts, still rising slowly, and 68 % from near starts. Finished 600 M env steps on 29 December 03:28 (25.8 h on the RTX PRO 5000). Main losses: it touches an object without gripping it, or grips it without lifting it. The plate and the wrench are never lifted. |
