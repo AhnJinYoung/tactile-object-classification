@@ -52,9 +52,9 @@ _Updated after every change or finished experiment. Last update: 2026-12-30._
   limit an object is lost within 1 s in 7 to 13 % (Sharpa) and 44 % (Revo 2) of the steps, above it in 1 to 2 % and 8 %.
 - **Speed:** v39, with the same window, took 38 s per iteration on this GPU, so v42 needs about 40 h (estimate). Tests and a video every
   100 M steps.
-- **v42 at 503 M steps (tests):** success rate 28 % from search starts (84 of 300; 16 % at 302 M, 21 % at 403 M; v39 at 503 M 28 %) and
-  64 % from near starts (193 of 300; v39 72 %, by a stricter grip rule). It pushes the object off the table in 38 of the 212 searches
-  that touch it (v39 39 of 243). In training: 29 % and 62 % (v39 35 % and 69 %, v29 77 % and 90 %).
+- **v42 at 604 M steps (tests):** success rate 31 % from search starts (93 of 300; 16 % at 302 M, 28 % at 503 M; v39 at 600 M 31 %) and
+  63 % from near starts (189 of 300; v39 72 %, by a stricter grip rule). It pushes the object off the table in 31 of the 213 searches
+  that touch it (v39 46 of 253). In training it is flat since 550 M: 31 % and 61 % (v39 at 600 M 41 % and 69 %, v29 82 % and 90 %).
 - **v43 at 300 M steps (tests):** success rate 24 % from search starts (71 of 300; 16 % at 100 M, 20 % at 200 M; v38 at 300 M 18 %, by a
   stricter grip rule) and 52 % from near starts (156 of 300; v38 45 %). In 107 of 300 searches it touches the object but never grips
   it. It pushes the object off the table in 27 of the 255 searches that touch it (v38 51 of 251).
