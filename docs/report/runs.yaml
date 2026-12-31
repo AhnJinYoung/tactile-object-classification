@@ -678,11 +678,11 @@
   date: 2026-12-31
   run: "*_v44_blind_smooth_noise_ycb"
   compare_with: v42
-  status: planned
+  status: running
   model: "8 M network; YCB with the new split as v29"
   changes: >-
     v42 with one change. While it learns, a matcher tries new movements by adding random noise to its actions. So far every step (0.05 s)
     got new noise, which mostly cancels out within a movement. Now the noise drifts slowly (colored noise, beta 0.5), so the hand tries
-    longer movements in one direction. Network, rewards, starts and noise size are those of v42. From random weights; planned until 400 M
+    longer movements in one direction. Network, rewards, starts and noise size are those of v42. From random weights; planned until 403 M
     env steps, then a decision.
   outcome: ""
