@@ -41,7 +41,8 @@ _Updated after every change or finished experiment. Last update: 2026-12-31._
 
 - **What:** two matchers, both from random weights.
   - **v44** (`blind_smooth_noise_ycb`, UR10e, Sharpa hand, RTX PRO 5000): v42 with one change, exploration noise that is correlated in
-    time (colored noise, spectrum 1/f^0.5, arXiv 2312.11091; `train/noise.py`, `action_noise_beta`). Until 403 M env steps, then a decision.
+    time (colored noise, spectrum 1/f^0.5, arXiv 2312.11091; `train/noise.py`, `action_noise_beta`). Since
+    31 December 15:10, until 403 M env steps (about 17 h, estimate from v42's speed), then a decision.
   - **v43** (`blind_g1_feel_then_grip_ycb`, branch `exp/g1-revo2`, seated G1, Revo 2 Touch hand): v42's design for the G1, 1000 M env
     steps on one A100 of the cluster since 30 December 18:36.
 - **Why v44:** the action noise is capped at 0.368 and was drawn anew every 0.05 s, so it mostly averages out within a movement; the
@@ -103,7 +104,7 @@ page's Reports tab.
 <!-- runs:begin (generated from docs/report/runs.yaml) -->
 | Version | Name | Date | Reward | Physics | Env steps | Status | Outcome |
 |---|---|---|---|---|---|---|---|
-| v44 | matcher - v42 with smoother exploration ★ | 2026-12-31 |  |  | n/a | planned |  |
+| v44 | matcher - v42 with smoother exploration ★ | 2026-12-31 |  |  | n/a | running |  |
 | v43 | matcher - Unitree G1, feels first, then grips ★ | 2026-12-30 | new_point, new_object, lift, reach, new_cell, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 326.9 M | running |  |
 | v42 | matcher - feels first, then grips ★ | 2026-12-30 | new_point, new_object, lift, reach, new_cell, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 612.4 M | stopped | Test success rate at 604 M env steps from search starts 31 % (93 of 300; v39 at its end 31 %), from near starts 63 % (189 of 300; v39: 72 %), with several objects from search starts 31 % (20 of 64; v39: 59 %). In training flat at 31 % from search starts since 550 M env steps (v39: 41 % at 600 M, v29: 82 %), so it was stopped at 612 M of 1000 M env steps on 31 December 15:02. The penalty for falling off the table did not work: 20 % of the training episodes end so. v44 tries smoother exploration. |
 | v41 | matcher - Unitree G1, goes for what it touches ★ | 2026-12-29 |  |  | n/a | cancelled | Not trained. v43 takes its place: the newer design, from random weights. |
