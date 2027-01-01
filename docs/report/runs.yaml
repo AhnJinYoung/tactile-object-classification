@@ -576,7 +576,7 @@
     table height, lean and position of the robot, delays, joint offsets, motor stiffness and strength, friction, sensor gain
     and dead points.
   outcome: >-
-    Test success rate from search starts 30 % (90 of 300), from near starts 52 % (155 of 300), with several objects from search
+    Test success rate from search starts 30 % (90 of 300), from near starts 52 % (155 of 300, older test with fewer start positions), with several objects from search
     starts 47 % (30 of 64). In training 46 % from search starts, rising only half as fast as before. Finished 600 M env steps on
     28 December 21:32 (2 A100). Main losses: it touches an object without gripping it, grips it without
     lifting it, and pushes it off the table (57 of 300 search attempts).
@@ -596,7 +596,7 @@
     human-hand model, the random table height and the network are those of v37; it learns from random weights in one stage.
     Its learning rate goes down when the training steps get too large, which stopped v37.
   outcome: >-
-    Test success rate from search starts 31 % (94 of 300), from near starts 72 % (216 of 300), with several objects from search
+    Test success rate from search starts 31 % (94 of 300), from near starts 67 % (201 of 300), with several objects from search
     starts 59 % (38 of 64). In training 41 % from search starts, still rising slowly, and 68 % from near starts. Finished 600 M env
     steps on 29 December 03:28 (25.8 h on the RTX PRO 5000). Main losses: it
     touches an object without gripping it, or grips it without lifting it. The plate and the wrench are never lifted.
@@ -616,7 +616,7 @@
     policy is told where it last felt an object. Adaptive: thumb and fingers on opposite sides of the object pay, the fingers
     may move further from the human poses for 2 s after a touch, and odd poses cost only while it carries an object.
   outcome: >-
-    Test success rate from search starts 40 % (119 of 300; v39: 31 %), from near starts 71 % (v39: 72 %). In training 47 % from
+    Test success rate from search starts 40 % (119 of 300; v39: 31 %), from near starts 69 % (v39: 67 %). In training 47 % from
     search starts after 150 M env steps (v39 at its end: 41 %). A fingertip is still on the object 2 s after the first touch in 54 %
     of the searches (v39: 33 %). It gains on v39 but stays far below v29 (91 % in training). Finished on 29 December 21:14.
 
@@ -651,8 +651,8 @@
     before pays. The stricter grip rule, the hand posture cost and the slippery
     hand of v36b to v40 are gone; the human-hand model stays.
   outcome: >-
-    Test success rate at 604 M env steps from search starts 31 % (93 of 300; v39 at its end 31 %), from near starts 63 % (189 of 300;
-    v39: 72 %), with several objects from search starts 31 % (20 of 64; v39: 59 %). In training flat at 31 % from search starts since
+    Test success rate at 604 M env steps from search starts 31 % (93 of 300; v39 at its end 31 %), from near starts 70 % (210 of 300;
+    v39: 67 %), with several objects from search starts 31 % (20 of 64; v39: 59 %). In training flat at 31 % from search starts since
     550 M env steps (v39: 41 % at 600 M, v29: 82 %), so it was stopped at 612 M of 1000 M env steps on 31 December 15:02. The penalty for
     falling off the table did not work: 20 % of the training episodes end so. v44 tries smoother exploration.
 
@@ -670,8 +670,8 @@
     below quality 0.15 instead of 0.2, measured on this hand with v38's policy: below it an object is lost within a second in 44 % of
     the steps, above it in 8 %. This hand has no human-hand model, so v42's wider finger corrections do not apply.
   outcome: >-
-    Stopped by a full disk on the cluster on 1 January 05:56, at 640 M of 1000 M env steps; saved at 598 M, so it can be resumed. In
-    training 39 % from search starts and 62 % from near starts at 600 M, rising only 1 point in the last 100 M (v38 at 600 M: 46 % from
+    Stopped by a full disk on the cluster on 1 January 05:56, at 640 M of 1000 M env steps; saved at 598 M, left there by the user's decision;
+    v46 takes its place. In training 39 % from search starts and 62 % from near starts at 600 M, rising only 1 point in the last 100 M (v38 at 600 M: 46 % from
     search starts).
 
 - version: v44
@@ -707,4 +707,18 @@
     every situation. Now each number is chosen from 11 fixed steps, each with its own probability. The policy can keep two different
     movements open at once and learns for each situation how much to try. The bins know their order, and training starts with the
     same amount of random trying as v42. From random weights; planned until 403 M env steps, then a decision.
+  outcome: ""
+
+- version: v46
+  stage: matcher
+  remark: "Unitree G1, actions in bins"
+  star: true
+  date: 2027-01-02
+  run: "*_v46_blind_g1_bins_ycb"
+  compare_with: v43
+  status: planned
+  model: "8 M network; YCB with the new split as v29"
+  changes: >-
+    v43 with the one change of v45, for the Unitree G1 with the Revo 2 Touch hand: each action number is chosen from 11 fixed steps, each
+    with its own probability, instead of from a bell curve. From random weights.
   outcome: ""

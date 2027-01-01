@@ -15,43 +15,39 @@ page from opening outside the organization).
 
 ## Current state
 
-_Updated after every change or finished experiment. Last update: 2026-12-31._
+_Updated after every change or finished experiment. Last update: 2027-01-02._
 
 ### Previous work done
 
-- **What:** **v42** (`blind_feel_then_grip_ycb`, UR10e, Sharpa hand, RTX PRO 5000), 612 M of 1000 M env steps from random weights,
-  30 December 12:07 to 31 December 15:02; stopped, it can be resumed. New against v39: an object that falls off the table costs 30
-  points; a loose grip (quality below 0.2) earns no lift reward; only a firmer grip than before in the episode pays; new surface points
-  pay only while the hand moves slowly; the strict grip rule and the slippery hand are gone.
-- **Why:** v40 pushed an object off the table in 50 of 300 searches, did not slow down after a touch and lifted with loose grips.
-- **Results** (measured, tests without action noise; v39 counted grips by a stricter rule):
+- **What:** **v44** (`blind_smooth_noise_ycb`, UR10e, Sharpa hand, RTX PRO 5000), v42 with one change: exploration noise correlated in
+  time (spectrum 1/f^0.5, arXiv 2312.11091). 403 M env steps from random weights, 31 December 15:10 to 1 January 05:10; paused as planned.
+- **Why:** the action noise is drawn anew every 0.05 s and mostly averages out within a movement; the runs since v36b flatten early.
+- **Results** (measured in training, mean over the 26 M steps before; tests follow):
 
-  | Success rate | v42, 604 M | v39, 600 M |
-  |---|---|---|
-  | Search start | 31 % (93 of 300) | 31 % (94 of 300) |
-  | Near start | 63 % (189 of 300) | 72 % (216 of 300) |
-  | Several objects, search start | 31 % (20 of 64) | 59 % (38 of 64) |
-  | Several objects, near start | 69 % (44 of 64) | 77 % (49 of 64) |
+  | Success rate at 400 M steps | v44 | v42 | v29 |
+  |---|---|---|---|
+  | Search start | 4 % | 26 % | 58 % |
+  | Near start | 51 % | 62 % | 86 % |
 
-  - In training flat since 550 M steps: 31 % from search starts and 61 % from near starts (v39 at 600 M 41 % and 69 %, v29 82 % and 90 %).
-  - The penalty did not work: it pushes the object off the table in 31 of the 213 searches that touch it (v39 46 of 253).
-  - Prediction missed: over 40 % in training from search starts at 400 M steps; measured 27 %.
+  - The updates became too large (KL 0.03 at 150 M, 0.07 at 400 M; target 0.03) although the learning rate was at its floor of 1e-5,
+    so most were cut off after one of four passes. The run does not show whether smoother exploration helps.
+  - Prediction missed: over 37 % from search starts at 400 M steps.
 
 ### Ongoing
 
-- **What:** two matchers, both from random weights.
-  - **v44** (`blind_smooth_noise_ycb`, UR10e, Sharpa hand, RTX PRO 5000): v42 with one change, exploration noise that is correlated in
-    time (colored noise, spectrum 1/f^0.5, arXiv 2312.11091; `train/noise.py`, `action_noise_beta`). Since
-    31 December 15:10, until 403 M env steps (about 18 h, estimate from its first iterations), then a decision.
-  - **v43** (`blind_g1_feel_then_grip_ycb`, branch `exp/g1-revo2`, seated G1, Revo 2 Touch hand): v42's design for the G1, 1000 M env
-    steps on one A100 of the cluster since 30 December 18:36.
-- **Why v44:** the action noise is capped at 0.368 and was drawn anew every 0.05 s, so it mostly averages out within a movement; the
-  runs since v36b flatten early. In the paper beta 0.5 learned best on average over 16 tasks (none of them like ours).
-- **v43 at 300 M steps (tests):** success rate 24 % from search starts (71 of 300; 16 % at 100 M, 20 % at 200 M; v38 at 300 M 18 %, by a
-  stricter grip rule) and 52 % from near starts (156 of 300; v38 45 %). In 107 of 300 searches it touches the object but never grips
-  it. It pushes the object off the table in 27 of the 255 searches that touch it (v38 51 of 251).
-- **Predictions (not results):** v44 in training from search starts over 37 % at 400 M steps (v42 27 %, v39 28 %, v29 62 %); below 30 %
-  the noise is not the cause. v43 over 45 % at 600 M steps (v38 45 %).
+- **What:** **v45** (`blind_bins_ycb`, UR10e, Sharpa hand, RTX PRO 5000): v42 with one change, each action number is chosen from 11 ordered
+  bins (`networks/binned.py`, `policy.bins`) instead of a Gaussian. From random weights since 2 January 01:06, until 403 M env steps, then
+  a decision.
+- **Why:** the policy can keep several movements open at once and learns per situation how much to try (arXiv 1901.10500, 1808.00177).
+- **Prediction (not a result):** over 37 % in training from search starts at 400 M steps (v42 26 %); below 30 % the action distribution
+  is not the cause of the early flattening.
+- **Next on the A100 cluster:** **v46** (`blind_g1_bins_ycb`, branch `exp/g1-revo2`): v43 with v45's 11 bins, from random weights.
+- **Stopped, stays so:** **v43** (`blind_g1_feel_then_grip_ycb`, branch `exp/g1-revo2`, seated G1, Revo 2 Touch hand). Ended at
+  640 M of 1000 M env steps on 1 January 05:56 by a full disk on the cluster; saved at 598 M. In training at 600 M 39 % from search
+  starts and 62 % from near starts (v38 46 % from search starts; predicted over 45 %). Tests at 300 M: 24 % from search starts (71 of 300)
+  and 50 % from near starts (151 of 300; v38 44 %).
+- **Near-start tests corrected:** they had used about 2 start positions per object, now one per attempt. Of 300: v42 210 (was 189), v39 201
+  (216), v40 208 (212), v43 at 300 M 151 (156), v38 at 300 M 133 (136). v38 at 600 M (155) is still from the old test.
 
 ### Future works
 
@@ -104,13 +100,15 @@ page's Reports tab.
 <!-- runs:begin (generated from docs/report/runs.yaml) -->
 | Version | Name | Date | Reward | Physics | Env steps | Status | Outcome |
 |---|---|---|---|---|---|---|---|
-| v44 | matcher - v42 with smoother exploration ★ | 2026-12-31 |  |  | n/a | running |  |
-| v43 | matcher - Unitree G1, feels first, then grips ★ | 2026-12-30 | new_point, new_object, lift, reach, new_cell, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 326.9 M | running |  |
-| v42 | matcher - feels first, then grips ★ | 2026-12-30 | new_point, new_object, lift, reach, new_cell, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 612.4 M | stopped | Test success rate at 604 M env steps from search starts 31 % (93 of 300; v39 at its end 31 %), from near starts 63 % (189 of 300; v39: 72 %), with several objects from search starts 31 % (20 of 64; v39: 59 %). In training flat at 31 % from search starts since 550 M env steps (v39: 41 % at 600 M, v29: 82 %), so it was stopped at 612 M of 1000 M env steps on 31 December 15:02. The penalty for falling off the table did not work: 20 % of the training episodes end so. v44 tries smoother exploration. |
+| v46 | matcher - Unitree G1, actions in bins ★ | 2027-01-02 |  |  | n/a | planned |  |
+| v45 | matcher - v42 with actions in bins ★ | 2027-01-02 |  |  | n/a | running |  |
+| v44 | matcher - v42 with smoother exploration ★ | 2026-12-31 | new_point, new_object, lift, reach, new_cell, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 403.2 M | stopped | Much worse than v42: in training 4 % from search starts and 51 % from near starts at 403 M env steps (v42: 26 % and 62 %). The learning broke down: with this noise the updates became too large even at the lowest learning rate, and from about 150 M on most were cut off after one of four passes. So it does not show whether smoother exploration helps. Stopped as planned at 403 M on 1 January 05:10. |
+| v43 | matcher - Unitree G1, feels first, then grips ★ | 2026-12-30 | new_point, new_object, lift, reach, new_cell, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 604.2 M | stopped | Stopped by a full disk on the cluster on 1 January 05:56, at 640 M of 1000 M env steps; saved at 598 M, left there by the user's decision; v46 takes its place. In training 39 % from search starts and 62 % from near starts at 600 M, rising only 1 point in the last 100 M (v38 at 600 M: 46 % from search starts). |
+| v42 | matcher - feels first, then grips ★ | 2026-12-30 | new_point, new_object, lift, reach, new_cell, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 612.4 M | stopped | Test success rate at 604 M env steps from search starts 31 % (93 of 300; v39 at its end 31 %), from near starts 70 % (210 of 300; v39: 67 %), with several objects from search starts 31 % (20 of 64; v39: 59 %). In training flat at 31 % from search starts since 550 M env steps (v39: 41 % at 600 M, v29: 82 %), so it was stopped at 612 M of 1000 M env steps on 31 December 15:02. The penalty for falling off the table did not work: 20 % of the training episodes end so. v44 tries smoother exploration. |
 | v41 | matcher - Unitree G1, goes for what it touches ★ | 2026-12-29 |  |  | n/a | cancelled | Not trained. v43 takes its place: the newer design, from random weights. |
-| v40 | matcher - goes for what it touches ★ | 2026-12-29 | new_point, new_object, lift, reach, new_cell, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 150.2 M | done | Test success rate from search starts 40 % (119 of 300; v39: 31 %), from near starts 71 % (v39: 72 %). In training 47 % from search starts after 150 M env steps (v39 at its end: 41 %). A fingertip is still on the object 2 s after the first touch in 54 % of the searches (v39: 33 %). It gains on v39 but stays far below v29 (91 % in training). Finished on 29 December 21:14. |
-| v39 | matcher - slows down at a touch ★ | 2026-12-28 | new_point, new_object, lift, reach, new_cell, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 600.0 M | done | Test success rate from search starts 31 % (94 of 300), from near starts 72 % (216 of 300), with several objects from search starts 59 % (38 of 64). In training 41 % from search starts, still rising slowly, and 68 % from near starts. Finished 600 M env steps on 29 December 03:28 (25.8 h on the RTX PRO 5000). Main losses: it touches an object without gripping it, or grips it without lifting it. The plate and the wrench are never lifted. |
-| v38 | matcher - Unitree G1, Revo 2 Touch hand ★ | 2026-12-27 | new_point, new_object, lift, reach, new_cell, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 600.0 M | done | Test success rate from search starts 30 % (90 of 300), from near starts 52 % (155 of 300), with several objects from search starts 47 % (30 of 64). In training 46 % from search starts, rising only half as fast as before. Finished 600 M env steps on 28 December 21:32 (2 A100). Main losses: it touches an object without gripping it, grips it without lifting it, and pushes it off the table (57 of 300 search attempts). |
+| v40 | matcher - goes for what it touches ★ | 2026-12-29 | new_point, new_object, lift, reach, new_cell, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 150.2 M | done | Test success rate from search starts 40 % (119 of 300; v39: 31 %), from near starts 69 % (v39: 67 %). In training 47 % from search starts after 150 M env steps (v39 at its end: 41 %). A fingertip is still on the object 2 s after the first touch in 54 % of the searches (v39: 33 %). It gains on v39 but stays far below v29 (91 % in training). Finished on 29 December 21:14. |
+| v39 | matcher - slows down at a touch ★ | 2026-12-28 | new_point, new_object, lift, reach, new_cell, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 600.0 M | done | Test success rate from search starts 31 % (94 of 300), from near starts 67 % (201 of 300), with several objects from search starts 59 % (38 of 64). In training 41 % from search starts, still rising slowly, and 68 % from near starts. Finished 600 M env steps on 29 December 03:28 (25.8 h on the RTX PRO 5000). Main losses: it touches an object without gripping it, or grips it without lifting it. The plate and the wrench are never lifted. |
+| v38 | matcher - Unitree G1, Revo 2 Touch hand ★ | 2026-12-27 | new_point, new_object, lift, reach, new_cell, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 600.0 M | done | Test success rate from search starts 30 % (90 of 300), from near starts 52 % (155 of 300, older test with fewer start positions), with several objects from search starts 47 % (30 of 64). In training 46 % from search starts, rising only half as fast as before. Finished 600 M env steps on 28 December 21:32 (2 A100). Main losses: it touches an object without gripping it, grips it without lifting it, and pushes it off the table (57 of 300 search attempts). |
 | v37 | matcher - human-like hand, random table height ★ | 2026-12-27 | new_point, new_object, lift, reach, new_cell, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 468.2 M | stopped | Test success rate at 453 M from search starts 10 % (31 of 300), from near starts 56 % (167 of 300). Stopped at 468 M of 600 M env steps on 28 December 01:40 by the automatic guard, because the policy began to collapse a second time; v39 took over the RTX PRO 5000. The first collapse was at 425 M, after which the run continued from its 403 M checkpoint. Cause of the second: with the fixed learning rate a single training step changed the policy so much that every update had to be taken back. At 453 M, its best checkpoint, it lifts the object in 167 of 300 attempts when it starts near it, but in only 31 of 300 from search starts: the hand finds objects as fast as v36b's but does not slow down when it touches one, and loses it. Settings changed on the way at 62, 81, 155, 215 and 238 M steps (see the README). Two short tries before it were stopped at 33 M and 15 M steps: the empty hand rose from the table while searching. |
 | v36c | matcher - free grip, solid fingers, from scratch ★ | 2026-12-26 |  |  | n/a | stopped | Paused by the user at 27.8 M of 1000 M env steps on 26 December (50 minutes) to make room for v37; its checkpoint is kept and can be continued. |
 | v36b | matcher - free grip, from scratch ★ | 2026-12-24 | new_point, new_object, lift, reach, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 1000.3 M | done | Finished 1000 M env steps on 25 December (25.5 h on one RTX PRO 5000). Holds more firmly than v29 (firm grip 50 % of the carrying time against 31 %, same rule), but lifts fewer of the 30 objects: 247 against 268 of 300 attempts from near starts, 168 against 198 of 300 from search starts, mostly because of the pitcher, the wrench and the bleach bottle. More odd hand poses (44 % against 28 %) and more pad force (median 21 N against 18 N). |

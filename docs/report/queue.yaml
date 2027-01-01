@@ -7,9 +7,9 @@ running:
     stop_at: 402653184  # 403 M env steps (iteration 1536), then a decision
 
 next:
-  - version: v43
-    what: "The seated Unitree G1 with the Revo 2 Touch hand: the rest of its 1000 M steps, from the save at 598 M."
-    waits_for: a decision, and a free place on the A100 cluster
+  - version: v46
+    what: The same on the second robot, a seated Unitree G1 with the Revo 2 Touch hand. From zero.
+    waits_for: a free A100 on the cluster
   - version: v24d
     what: The arm learns from zero to find, grasp and lift a new set of objects by touch, Google's scanned household objects.
     waits_for: a decision
