@@ -642,15 +642,19 @@
   date: 2026-12-30
   run: "*_v42_blind_feel_then_grip_ycb"
   compare_with: v39
-  status: running
+  status: stopped
   model: "8 M network; YCB with the new split as v29"
   changes: >-
-    v40's design from random weights, for 1000 M env steps, with five changes. An object that falls off the table costs 30 points;
+    v40's design from random weights, for 1000 M env steps, with four changes. An object that falls off the table costs 30 points;
     before, it cost nothing. Lifting pays nothing while the grip is loose. Feeling new places of an object pays only while the hand
     moves slowly, and the bonus for a quick grip is gone. Opening the hand to grip again costs nothing, and only a tighter grip than
-    before pays. The policy remembers the last 3 s instead of 1.5 s. The stricter grip rule, the hand posture cost and the slippery
+    before pays. The stricter grip rule, the hand posture cost and the slippery
     hand of v36b to v40 are gone; the human-hand model stays.
-  outcome: ""
+  outcome: >-
+    Test success rate at 604 M env steps from search starts 31 % (93 of 300; v39 at its end 31 %), from near starts 63 % (189 of 300;
+    v39: 72 %), with several objects from search starts 31 % (20 of 64; v39: 59 %). In training flat at 31 % from search starts since
+    550 M env steps (v39: 41 % at 600 M, v29: 82 %), so it was stopped at 612 M of 1000 M env steps on 31 December 15:02. The penalty for
+    falling off the table did not work: 20 % of the training episodes end so. v44 tries smoother exploration.
 
 - version: v43
   stage: matcher
@@ -659,10 +663,48 @@
   date: 2026-12-30
   run: "*_v43_blind_g1_feel_then_grip_ycb"
   compare_with: v38
-  status: running
+  status: stopped
   model: "8 M network; YCB with the new split as v29"
   changes: >-
     The changes of v42 for the Unitree G1 with the Revo 2 Touch hand, from random weights for 1000 M env steps. A grip counts as loose
     below quality 0.15 instead of 0.2, measured on this hand with v38's policy: below it an object is lost within a second in 44 % of
     the steps, above it in 8 %. This hand has no human-hand model, so v42's wider finger corrections do not apply.
+  outcome: >-
+    Stopped by a full disk on the cluster on 1 January 05:56, at 640 M of 1000 M env steps; saved at 598 M, so it can be resumed. In
+    training 39 % from search starts and 62 % from near starts at 600 M, rising only 1 point in the last 100 M (v38 at 600 M: 46 % from
+    search starts).
+
+- version: v44
+  stage: matcher
+  remark: "v42 with smoother exploration"
+  star: true
+  date: 2026-12-31
+  run: "*_v44_blind_smooth_noise_ycb"
+  compare_with: v42
+  status: stopped
+  model: "8 M network; YCB with the new split as v29"
+  changes: >-
+    v42 with one change. While it learns, a matcher tries new movements by adding random noise to its actions. So far every step (0.05 s)
+    got new noise, which mostly cancels out within a movement. Now the noise drifts slowly (colored noise, beta 0.5), so the hand tries
+    longer movements in one direction. Network, rewards, starts and noise size are those of v42. From random weights; planned until 403 M
+    env steps, then a decision.
+  outcome: >-
+    Much worse than v42: in training 4 % from search starts and 51 % from near starts at 403 M env steps (v42: 26 % and 62 %). The learning
+    broke down: with this noise the updates became too large even at the lowest learning rate, and from about 150 M on most were cut
+    off after one of four passes. So it does not show whether smoother exploration helps. Stopped as planned at 403 M on 1 January 05:10.
+
+- version: v45
+  stage: matcher
+  remark: "v42 with actions in bins"
+  star: true
+  date: 2027-01-02
+  run: "*_v45_blind_bins_ycb"
+  compare_with: v42
+  status: running
+  model: "8 M network; YCB with the new split as v29"
+  changes: >-
+    v42 with one change. So far every action number came from a bell curve: one preferred value, and the same amount of random trying in
+    every situation. Now each number is chosen from 11 fixed steps, each with its own probability. The policy can keep two different
+    movements open at once and learns for each situation how much to try. The bins know their order, and training starts with the
+    same amount of random trying as v42. From random weights; planned until 403 M env steps, then a decision.
   outcome: ""

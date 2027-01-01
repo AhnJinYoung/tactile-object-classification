@@ -1,0 +1,11 @@
+# @package _global_
+# v46: v43 (blind_g1_feel_then_grip_ycb, the seated G1 with the Revo 2 Touch hand) with v45's one change, and nothing
+# else: every action dimension is drawn from 11 ordered bins instead of a Gaussian, at the start the discretised Gaussian
+# of v43 (see blind_bins_ycb). From random weights; the schedules and the 1000 M env steps stay those of v43.
+defaults:
+  - blind_g1_feel_then_grip_ycb
+  - _self_
+name: blind_g1_bins_ycb
+version: v46
+description: v46 G1 action bins - v43 with 11 ordered bins per action dimension instead of a Gaussian.
+policy: {bins: 11}

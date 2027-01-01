@@ -1,0 +1,15 @@
+# @package _global_
+# v45: v42 with every action dimension drawn from 11 ordered bins instead of a Gaussian, and nothing else changed.
+#  why       v42's search success stayed flat at 31 % from 550 M steps on. Its Gaussian has one peak and the same noise
+#            (capped at std 0.368) in every state; bins can hold two different actions and set the noise by the state
+#  bins      11 per dimension on [-1, 1] (arXiv 1901.10500; OpenAI's Dactyl, arXiv 1808.00177), at the start the
+#            discretised Gaussian of v42; no noise parameter, so v42's cap `max_log_std` does not apply
+#  schedule  the schedules and `iters` (3815) stay those of v42 so that only the actions differ; the run is stopped at
+#            403 M steps (iteration 1536, where v42 was tested too) for a decision
+defaults:
+  - blind_feel_then_grip_ycb
+  - _self_
+name: blind_bins_ycb
+version: v45
+description: v45 action bins - v42 with 11 ordered bins per action dimension instead of a Gaussian.
+policy: {bins: 11}

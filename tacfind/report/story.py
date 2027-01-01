@@ -8,11 +8,11 @@ docs/report/notes.yaml (`story/<version>/<section id>`, `story/<version>/decisio
     python -m tacfind.report.story v24e
     python -m tacfind.report.story v29        (v29 against v12; v30 against v14; v31 against v15; v35, v36b and
                                                v36a against v29; v37 against v36b; v39 against v37;
-                                               v38 and v40 against v39)
+                                               v38, v40 and v42 against v39; v43 against v38; v44 and v45 against v42)
 
 v24a's sections are wired here (`build_v24a`), v24e's in `tacfind.report.story_noise`, v29's and v30's in
 `tacfind.report.story_ycb`, v31's in `tacfind.report.story_find`, v35's in `tacfind.report.story_grip`, v36b's and
-v36a's in `tacfind.report.story_free`, v37's to v40's in `tacfind.report.story_search`.
+v36a's in `tacfind.report.story_free`, v37's to v43's in `tacfind.report.story_search`.
 """
 
 import argparse
@@ -170,7 +170,7 @@ def build_v24a(out: Path, ref: str, soft: Path, reach: Path | None, diag: Path |
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("version", choices=["v24a", "v24e", "v29", "v30", "v31", "v35", "v36b", "v36a", "v37", "v38",
-                                            "v39", "v40"])
+                                            "v39", "v40", "v42", "v43", "v44", "v45"])
     parser.add_argument("--ref", default="v6", help="reference version on the shared step axis")
     parser.add_argument("--soft", type=Path, help="softness diagnostics outputs (dec_*, ps_*, sq2/); v24a only")
     parser.add_argument("--reach", type=Path, help="reach.npz of tacfind.diagnostics.reach_map")
@@ -179,13 +179,16 @@ def main() -> None:
     if args.version == "v24e":
         from tacfind.report.story_noise import build_v24e
         build_v24e(STORE / "v24e")
-    elif args.version in ("v29", "v30", "v31", "v35", "v36b", "v36a", "v37", "v38", "v39", "v40"):
+    elif args.version in ("v29", "v30", "v31", "v35", "v36b", "v36a", "v37", "v38", "v39", "v40", "v42",
+                          "v43", "v44", "v45"):
         from tacfind.report import story_find, story_free, story_grip, story_search, story_ycb
         build, ref = {"v29": (story_ycb.build_v29, "v12"), "v30": (story_ycb.build_v30, "v14"),
                       "v31": (story_find.build_v31, "v15"), "v35": (story_grip.build_v35, "v29"),
                       "v36b": (story_free.build_v36b, "v29"), "v36a": (story_free.build_v36a, "v29"),
                       "v37": (story_search.build, "v36b"), "v39": (story_search.build, "v37"),
-                      "v38": (story_search.build, "v39"), "v40": (story_search.build, "v39")}[args.version]
+                      "v38": (story_search.build, "v39"), "v40": (story_search.build, "v39"),
+                      "v42": (story_search.build, "v39"), "v43": (story_search.build, "v38"),
+                      "v44": (story_search.build, "v42"), "v45": (story_search.build, "v42")}[args.version]
         build(STORE / args.version, STORE / ref)
     elif args.soft is None:
         parser.error("v24a needs --soft")

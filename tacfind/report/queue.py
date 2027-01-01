@@ -1,8 +1,9 @@
 """The run queue at the top of the report's Running tab: what is running, how well, until when, and what comes next.
 
-Input: `docs/report/queue.yaml` (order, one plain sentence and the machine of each run), `docs/report/runs.yaml` (names,
-outcomes) and the fetched run files in `runs/reports/<version>/`; every number comes from those files. The page draws it
-with `docs/report/src/queue.js`. Between page builds the running part can be written to the page's database
+Input: `docs/report/queue.yaml` (order, one plain sentence and the machine of each run; `stop_at`: the env step where it
+ends before its config's length), `docs/report/runs.yaml` (names, outcomes) and the fetched run files in
+`runs/reports/<version>/`; every number comes from those files. The page draws it with `docs/report/src/queue.js`.
+Between page builds the running part can be written to the page's database
 (document `queue/status`):
 
     python -m tacfind.report.queue           # prints {"running": [...]}, compact JSON
@@ -102,7 +103,7 @@ def check_compare(rows: list[dict], ref: list[dict], name: str | None, continued
 
 
 def check_goal(rows: list[dict], planned: float) -> dict:
-    """Where success from search starts ends when it goes on as in the last `TREND_STEPS` env steps (a straight line)."""
+    """Where success from search starts ends when it goes on as in the last `TREND_STEPS` env steps (straight line)."""
     step, out = rows[-1]["step"], {"key": "goal", "level": None, "text": "too early to say"}
     now, before = (mean([r for r in rows if r["step"] <= s][-TREND_ROWS:], SEARCH) for s in (step, step - TREND_STEPS))
     if step < TREND_MIN_STEPS or now is None or before is None:
@@ -137,15 +138,16 @@ def last_config(run: Path) -> dict:
     return yaml.safe_load((resumed[-1] if resumed else run / "config.yaml").read_text())
 
 
-def measure(run: Path, ref: list[dict], ref_name: str | None) -> dict | None:
-    """Progress, end time, success and health of one fetched run (None without its files). Times are unix seconds;
-    `start_time` in summary.json has no time zone and is read as this machine's (all machines in use share it)."""
+def measure(run: Path, ref: list[dict], ref_name: str | None, stop: float | None = None) -> dict | None:
+    """Progress, end time, success and health of one fetched run (None without its files), planned until env step `stop`
+    (None: the config's length). Times are unix seconds; `start_time` in summary.json has no time zone and is read as
+    this machine's (all machines in use share it)."""
     rows = read_metrics(run / "metrics.jsonl")
     if not rows or not (run / "config.yaml").is_file():
         return None
     cfg, summary = last_config(run), json.loads((run / "summary.json").read_text())
     per_iter = cfg["n_envs"] * cfg["rollout_steps"] * summary.get("workers", 1)
-    planned, steps = cfg["train"]["stages"]["collector"]["iters"] * per_iter, rows[-1]["step"]
+    planned, steps = stop or cfg["train"]["stages"]["collector"]["iters"] * per_iter, rows[-1]["step"]
     iter_s = float(np.median([r["perf/iter_s"] for r in rows[-SPEED_ROWS:]]))
     measured = int((run / "metrics.jsonl").stat().st_mtime)
     start = summary.get("start_time")
@@ -181,7 +183,8 @@ def queue_data(versions: Path = VERSIONS, store: Path = STORE, path: Path = QUEU
     running = named("running")
     for q in running:
         ref = known[q["version"]].get("compare_with")
-        q |= measure(store / q["version"], read_metrics(store / str(ref) / "metrics.jsonl"), ref) or {}
+        ref_rows = read_metrics(store / str(ref) / "metrics.jsonl")
+        q |= measure(store / q["version"], ref_rows, ref, q.get("stop_at")) or {}
     return {"running": running, "next": named("next"), "next_note": listed.get("next_note", ""),
             "recent": recent(entries, {q["version"] for q in running}, store)}
 

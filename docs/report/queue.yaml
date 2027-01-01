@@ -1,14 +1,15 @@
 # The run queue at the top of the report's Running tab (tacfind/report/queue.py). Words only: every number is read from
 # the run files. `running` and `next` are in order; names and stars come from runs.yaml.
 running:
-  - version: v42
-    what: The robot arm learns from zero to search carefully, feel what it has found, and lift it only with a tight grip.
+  - version: v45
+    what: v42 with each action chosen from 11 fixed steps, so that the arm can keep several movements open. From zero.
     machine: RTX PRO 5000 workstation
-  - version: v43
-    what: "The same on the second robot: a seated Unitree G1 with the Revo 2 Touch hand."
-    machine: A100 cluster
+    stop_at: 402653184  # 403 M env steps (iteration 1536), then a decision
 
 next:
+  - version: v43
+    what: "The seated Unitree G1 with the Revo 2 Touch hand: the rest of its 1000 M steps, from the save at 598 M."
+    waits_for: a decision, and a free place on the A100 cluster
   - version: v24d
     what: The arm learns from zero to find, grasp and lift a new set of objects by touch, Google's scanned household objects.
     waits_for: a decision

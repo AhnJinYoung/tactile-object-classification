@@ -1,0 +1,14 @@
+# @package _global_
+# v44: v42 with exploration noise that is correlated in time, and nothing else changed.
+#  why       v42's search success stayed flat at 31 % from 550 M steps on. Its action noise is capped at std 0.368 and
+#            drawn anew at every step, so it mostly averages out over a movement
+#  noise     spectrum 1/f^0.5 (arXiv 2312.11091), the same size as before at every single step
+#  schedule  the schedules and `iters` (3815) stay those of v42 so that only the noise differs; the run is stopped at
+#            403 M steps (iteration 1536, where v42 was tested too) for a decision
+defaults:
+  - blind_feel_then_grip_ycb
+  - _self_
+name: blind_smooth_noise_ycb
+version: v44
+description: v44 smooth noise - v42 with exploration noise that is correlated in time.
+action_noise_beta: 0.5

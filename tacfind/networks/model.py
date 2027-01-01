@@ -17,6 +17,7 @@ from omegaconf import DictConfig
 from torch import Tensor, nn
 from torch.distributions import Normal
 
+from tacfind.networks.binned import Binned
 from tacfind.networks.scene_set import Candidates, candidate_logits, scene_stats
 from tacfind.networks.target_encoder import TargetCode
 from tacfind.spec import EnvSpec
@@ -115,7 +116,7 @@ class TacFind(nn.Module):
         return Percept(z_touch, z_diff, conf_logit, e_touch, est_points, target.z, rel, cand_logit)
 
     def act(self, obs_hist: Tensor, percept: Percept, priv: Tensor | None = None, detach_matcher: bool = True,
-            apriv: Tensor | None = None, extra: dict | None = None) -> tuple[Normal, Tensor, dict]:
+            apriv: Tensor | None = None, extra: dict | None = None) -> tuple[Normal | Binned, Tensor, dict]:
         """Policy on o_t = obs_hist[:, -1].
 
         Args:
@@ -143,7 +144,7 @@ class TacFind(nn.Module):
 
     def forward(self, obs_hist: Tensor, hist_mask: Tensor, touch_pts: Tensor, touch_mask: Tensor, cloud: Tensor,
                 priv: Tensor | None = None, detach_matcher: bool = True, apriv: Tensor | None = None,
-                extra: dict | None = None, cand: Candidates | None = None) -> tuple[Normal, Tensor, Percept]:
+                extra: dict | None = None, cand: Candidates | None = None) -> tuple[Normal | Binned, Tensor, Percept]:
         """encode_target + perceive + act in one call (cand: a scene-set policy's candidates).
 
         Returns: (dist, value (B,), Percept).

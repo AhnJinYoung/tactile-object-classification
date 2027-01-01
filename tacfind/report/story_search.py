@@ -1,5 +1,5 @@
 """Story block of the matchers that learn to search from random weights (`tacfind.report.story`): v37 against v36b, v39
-against v37, v38 (the same design on the G1) against v39; it finds all fetched milestones by itself. Laptop side, CPU
+against v37, v38 (the same design on the G1), v40 and v42 against v39, v43 against v38; it finds all fetched milestones by itself. Laptop side, CPU
 (matplotlib, ffmpeg).
 Input: `runs/reports/<version>/metrics.jsonl` of both and, for the version itself, `milestones/<version>_<M>M.mp4` and
 `tests_<M>M/` (near_* / search_*: evaluation json, fail_near / fail_search: failure json) of the checkpoint at M million
@@ -129,7 +129,8 @@ def build(store: Path, ref_store: Path) -> None:
     newest, training = max(tests), run["summary"].get("status") == "running"
     state = f"still training, {planned:.0f} M planned" if training else f"stopped at {last:.0f} M of {planned:.0f} M"
     logs = {k: [n for n, log in zip(names, (rows, ref)) if any(k in r for r in log)] for k, *_ in PANELS}
-    panels = [(k, title + f" (only {logs[k][0]})" * (len(logs[k]) == 1), *rest) for k, title, *rest in PANELS]
+    panels = [(k, title + f" (only {logs[k][0]})" * (len(logs[k]) == 1), *rest)
+              for k, title, *rest in PANELS if logs[k]]  # neither G1 run logs the odd hand poses
     out.mkdir(parents=True, exist_ok=True)
     collector_figure(rows, ref, names, out / "curves.webp", panels, "upper left", x_max=planned)
     objects_figure(tests, out / "objects.webp")
