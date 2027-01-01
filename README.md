@@ -22,15 +22,21 @@ _Updated after every change or finished experiment. Last update: 2027-01-02._
 - **What:** **v44** (`blind_smooth_noise_ycb`, UR10e, Sharpa hand, RTX PRO 5000), v42 with one change: exploration noise correlated in
   time (spectrum 1/f^0.5, arXiv 2312.11091). 403 M env steps from random weights, 31 December 15:10 to 1 January 05:10; paused as planned.
 - **Why:** the action noise is drawn anew every 0.05 s and mostly averages out within a movement; the runs since v36b flatten early.
-- **Results** (measured in training, mean over the 26 M steps before; tests follow):
+- **Results** (measured; training = mean over the 26 M steps before, tests without action noise):
 
   | Success rate at 400 M steps | v44 | v42 | v29 |
   |---|---|---|---|
-  | Search start | 4 % | 26 % | 58 % |
-  | Near start | 51 % | 62 % | 86 % |
+  | Training, search start | 4 % | 26 % | 58 % |
+  | Training, near start | 51 % | 62 % | 86 % |
+  | Test, search start | 3 % (10 of 300) | 21 % (64 of 300) | |
+  | Test, near start | 59 % (177 of 300) | 70 % at 604 M (210 of 300) | |
+  | Test, several objects, search start | 9 % (6 of 64) | 36 % (23 of 64) | |
 
   - The updates became too large (KL 0.03 at 150 M, 0.07 at 400 M; target 0.03) although the learning rate was at its floor of 1e-5,
     so most were cut off after one of four passes. The run does not show whether smoother exploration helps.
+  - In the video the hand hovers with open fingers beside the objects; in 193 of 300 searches it never touches the object (v42 93).
+  - v44 was tested on the workstation GPU, v42 on the H100 server's CPU; v42 itself scored 2 to 5 points (search) and 9 points (near) higher
+    on the workstation (150 attempts each).
   - Prediction missed: over 37 % from search starts at 400 M steps.
 
 ### Ongoing
@@ -101,8 +107,8 @@ page's Reports tab.
 | Version | Name | Date | Reward | Physics | Env steps | Status | Outcome |
 |---|---|---|---|---|---|---|---|
 | v46 | matcher - Unitree G1, actions in bins ★ | 2027-01-02 |  |  | n/a | planned |  |
-| v45 | matcher - v42 with actions in bins ★ | 2027-01-02 |  |  | n/a | running |  |
-| v44 | matcher - v42 with smoother exploration ★ | 2026-12-31 | new_point, new_object, lift, reach, new_cell, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 403.2 M | stopped | Much worse than v42: in training 4 % from search starts and 51 % from near starts at 403 M env steps (v42: 26 % and 62 %). The learning broke down: with this noise the updates became too large even at the lowest learning rate, and from about 150 M on most were cut off after one of four passes. So it does not show whether smoother exploration helps. Stopped as planned at 403 M on 1 January 05:10. |
+| v45 | matcher - v42 with actions in bins ★ | 2027-01-02 | new_point, new_object, lift, reach, new_cell, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 15.7 M | running |  |
+| v44 | matcher - v42 with smoother exploration ★ | 2026-12-31 | new_point, new_object, lift, reach, new_cell, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 403.2 M | stopped | Much worse than v42. Test success rate at 403 M env steps from search starts 3 % (10 of 300; v42: 21 %), from near starts 59 % (177 of 300). In training 4 % and 51 % (v42: 26 % and 62 %). The learning broke down: with this noise the updates became too large even at the lowest learning rate, and from about 150 M on most were cut off after one of four passes. So it does not show whether smoother exploration helps. Stopped as planned at 403 M on 1 January 05:10. |
 | v43 | matcher - Unitree G1, feels first, then grips ★ | 2026-12-30 | new_point, new_object, lift, reach, new_cell, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 604.2 M | stopped | Stopped by a full disk on the cluster on 1 January 05:56, at 640 M of 1000 M env steps; saved at 598 M, left there by the user's decision; v46 takes its place. In training 39 % from search starts and 62 % from near starts at 600 M, rising only 1 point in the last 100 M (v38 at 600 M: 46 % from search starts). |
 | v42 | matcher - feels first, then grips ★ | 2026-12-30 | new_point, new_object, lift, reach, new_cell, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 612.4 M | stopped | Test success rate at 604 M env steps from search starts 31 % (93 of 300; v39 at its end 31 %), from near starts 70 % (210 of 300; v39: 67 %), with several objects from search starts 31 % (20 of 64; v39: 59 %). In training flat at 31 % from search starts since 550 M env steps (v39: 41 % at 600 M, v29: 82 %), so it was stopped at 612 M of 1000 M env steps on 31 December 15:02. The penalty for falling off the table did not work: 20 % of the training episodes end so. v44 tries smoother exploration. |
 | v41 | matcher - Unitree G1, goes for what it touches ★ | 2026-12-29 |  |  | n/a | cancelled | Not trained. v43 takes its place: the newer design, from random weights. |

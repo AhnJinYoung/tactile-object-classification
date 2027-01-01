@@ -689,7 +689,8 @@
     longer movements in one direction. Network, rewards, starts and noise size are those of v42. From random weights; planned until 403 M
     env steps, then a decision.
   outcome: >-
-    Much worse than v42: in training 4 % from search starts and 51 % from near starts at 403 M env steps (v42: 26 % and 62 %). The learning
+    Much worse than v42. Test success rate at 403 M env steps from search starts 3 % (10 of 300; v42: 21 %), from near starts 59 %
+    (177 of 300). In training 4 % and 51 % (v42: 26 % and 62 %). The learning
     broke down: with this noise the updates became too large even at the lowest learning rate, and from about 150 M on most were cut
     off after one of four passes. So it does not show whether smoother exploration helps. Stopped as planned at 403 M on 1 January 05:10.
 
