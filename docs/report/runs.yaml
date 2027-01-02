@@ -717,7 +717,7 @@
   date: 2027-01-02
   run: "*_v46_blind_g1_bins_ycb"
   compare_with: v43
-  status: planned
+  status: running
   model: "8 M network; YCB with the new split as v29"
   changes: >-
     v43 with the one change of v45, for the Unitree G1 with the Revo 2 Touch hand: each action number is chosen from 11 fixed steps, each

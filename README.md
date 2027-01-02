@@ -50,7 +50,8 @@ _Updated after every change or finished experiment. Last update: 2027-01-02._
 - **Measured so far at 201 M env steps** (v42 at the same step in brackets): in training 30 % (18 %) from search starts and 74 % (60 %) from
   near starts. Tests: search start 17 % (52 of 300; v42 16 %), with sampled actions 25 % (75 of 300; v42 13 %); near start 81 % (244 of 300;
   v42 59 %); several objects, search start 42 % (27 of 64; v42 22 %). v42 was tested on the H100 server's CPU, which scores a few points lower.
-- **Next on the A100 cluster:** **v46** (`blind_g1_bins_ycb`, branch `exp/g1-revo2`): v43 with v45's 11 bins, from random weights.
+- **Also running:** **v46** (`blind_g1_bins_ycb`, branch `exp/g1-revo2`, one A100 on the cluster, since 2 January 15:59): v43 with v45's 11
+  bins, from random weights, planned for 1000 M env steps.
 - **Stopped, stays so:** **v43** (`blind_g1_feel_then_grip_ycb`, branch `exp/g1-revo2`, seated G1, Revo 2 Touch hand). Ended at
   640 M of 1000 M env steps on 1 January 05:56 by a full disk on the cluster; saved at 598 M. In training at 600 M 39 % from search
   starts and 62 % from near starts (v38 46 % from search starts; predicted over 45 %). Tests at 300 M: 24 % from search starts (71 of 300)
