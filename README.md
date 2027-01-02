@@ -47,9 +47,9 @@ _Updated after every change or finished experiment. Last update: 2027-01-02._
 - **Why:** the policy can keep several movements open at once and learns per situation how much to try (arXiv 1901.10500, 1808.00177).
 - **Prediction (not a result):** over 37 % in training from search starts at 400 M steps (v42 26 %); below 30 % the action distribution
   is not the cause of the early flattening.
-- **Measured so far at 201 M env steps** (v42 at the same step in brackets): in training 30 % (18 %) from search starts and 74 % (60 %) from
-  near starts. Tests: search start 17 % (52 of 300; v42 16 %), with sampled actions 25 % (75 of 300; v42 13 %); near start 81 % (244 of 300;
-  v42 59 %); several objects, search start 42 % (27 of 64; v42 22 %). v42 was tested on the H100 server's CPU, which scores a few points lower.
+- **Measured so far at 302 M env steps** (v42 at the same step in brackets): in training 43 % (21 %) from search starts and 78 % (61 %) from
+  near starts. Tests: search start 27 % (81 of 300; v42 16 %), with sampled actions 35 % (105 of 300; v42 16 %); near start 81 % (242 of 300;
+  v42 65 %); several objects, search start 39 % (25 of 64; v42 31 %). v42 was tested on the H100 server's CPU, which scores a few points lower.
 - **Also running:** **v46** (`blind_g1_bins_ycb`, branch `exp/g1-revo2`, one A100 on the cluster, since 2 January 15:59): v43 with v45's 11
   bins, from random weights, planned for 1000 M env steps.
 - **Stopped, stays so:** **v43** (`blind_g1_feel_then_grip_ycb`, branch `exp/g1-revo2`, seated G1, Revo 2 Touch hand). Ended at
