@@ -701,14 +701,17 @@
   date: 2027-01-02
   run: "*_v45_blind_bins_ycb"
   compare_with: v42
-  status: running
+  status: stopped
   model: "8 M network; YCB with the new split as v29"
   changes: >-
     v42 with one change. So far every action number came from a bell curve: one preferred value, and the same amount of random trying in
     every situation. Now each number is chosen from 11 fixed steps, each with its own probability. The policy can keep two different
     movements open at once and learns for each situation how much to try. The bins know their order, and training starts with the
     same amount of random trying as v42. From random weights; planned until 403 M env steps, then a decision.
-  outcome: ""
+  outcome: >-
+    Clearly better than v42, so choosing actions from bins is kept. Test success rate at 403 M env steps from search starts 36 %
+    (107 of 300; v42: 21 %), from near starts 84 % (253 of 300), with several objects from search starts 64 % (41 of 64; v42: 36 %).
+    In training 50 % and 82 % (v42: 26 % and 62 %; v29: 59 % and 86 %). Paused as planned; it was still improving.
 
 - version: v46
   stage: matcher

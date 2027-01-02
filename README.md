@@ -19,39 +19,35 @@ _Updated after every change or finished experiment. Last update: 2027-01-02._
 
 ### Previous work done
 
-- **What:** **v44** (`blind_smooth_noise_ycb`, UR10e, Sharpa hand, RTX PRO 5000), v42 with one change: exploration noise correlated in
-  time (spectrum 1/f^0.5, arXiv 2312.11091). 403 M env steps from random weights, 31 December 15:10 to 1 January 05:10; paused as planned.
-- **Why:** the action noise is drawn anew every 0.05 s and mostly averages out within a movement; the runs since v36b flatten early.
-- **Results** (measured; training = mean over the 26 M steps before, tests without action noise):
+- **What:** **v45** (`blind_bins_ycb`, UR10e, Sharpa hand, RTX PRO 5000), v42 with one change: each action number is chosen from 11 ordered
+  bins (`networks/binned.py`, `policy.bins`) instead of a Gaussian. 403 M env steps from random weights, 2 January 01:06 to 20:33; paused
+  as planned at 403 M of 1000 M, can be continued.
+- **Why:** the policy can keep several movements open at once and learns per situation how much to try (arXiv 1901.10500, 1808.00177);
+  the runs since v36b flatten early.
+- **Results** (measured; training = mean over the 26 M steps before, tests with the most probable action):
 
-  | Success rate at 400 M steps | v44 | v42 | v29 |
+  | Success rate at 400 M steps | v45 | v42 | v29 |
   |---|---|---|---|
-  | Training, search start | 4 % | 26 % | 58 % |
-  | Training, near start | 51 % | 62 % | 86 % |
-  | Test, search start | 3 % (10 of 300) | 21 % (64 of 300) | |
-  | Test, near start | 59 % (177 of 300) | 70 % at 604 M (210 of 300) | |
-  | Test, several objects, search start | 9 % (6 of 64) | 36 % (23 of 64) | |
+  | Training, search start | 50 % | 26 % | 59 % |
+  | Training, near start | 82 % | 62 % | 86 % |
+  | Test, search start | 36 % (107 of 300) | 21 % (64 of 300) | |
+  | Test, search start, sampled actions | 39 % (118 of 300) | 18 % (53 of 300) | |
+  | Test, near start | 84 % (253 of 300) | 70 % at 604 M (210 of 300) | |
+  | Test, several objects, search start | 64 % (41 of 64) | 36 % (23 of 64) | |
 
-  - The updates became too large (KL 0.03 at 150 M, 0.07 at 400 M; target 0.03) although the learning rate was at its floor of 1e-5,
-    so most were cut off after one of four passes. The run does not show whether smoother exploration helps.
-  - In the video the hand hovers with open fingers beside the objects; in 193 of 300 searches it never touches the object (v42 93).
-  - v44 was tested on the workstation GPU, v42 on the H100 server's CPU; v42 itself scored 2 to 5 points (search) and 9 points (near) higher
-    on the workstation (150 attempts each).
-  - Prediction missed: over 37 % from search starts at 400 M steps.
+  - Prediction met: over 37 % from search starts in training at 400 M steps. It was still improving when it paused.
+  - Of 300 test searches 65 never touch the object, 40 touch but never grip it, 59 grip but never lift it, 29 do not hold it long enough.
+  - Open: whether the gain comes from the bins or from the larger exploration (std 0.46 against v42's cap of 0.368).
+  - v42 was tested on the H100 server's CPU, which scores a few points lower than the workstation.
 
 ### Ongoing
 
-- **What:** **v45** (`blind_bins_ycb`, UR10e, Sharpa hand, RTX PRO 5000): v42 with one change, each action number is chosen from 11 ordered
-  bins (`networks/binned.py`, `policy.bins`) instead of a Gaussian. From random weights since 2 January 01:06, until 403 M env steps, then
-  a decision.
-- **Why:** the policy can keep several movements open at once and learns per situation how much to try (arXiv 1901.10500, 1808.00177).
-- **Prediction (not a result):** over 37 % in training from search starts at 400 M steps (v42 26 %); below 30 % the action distribution
-  is not the cause of the early flattening.
-- **Measured so far at 302 M env steps** (v42 at the same step in brackets): in training 43 % (21 %) from search starts and 78 % (61 %) from
-  near starts. Tests: search start 27 % (81 of 300; v42 16 %), with sampled actions 35 % (105 of 300; v42 16 %); near start 81 % (242 of 300;
-  v42 65 %); several objects, search start 39 % (25 of 64; v42 31 %). v42 was tested on the H100 server's CPU, which scores a few points lower.
-- **Also running:** **v46** (`blind_g1_bins_ycb`, branch `exp/g1-revo2`, one A100 on the cluster, since 2 January 15:59): v43 with v45's 11
-  bins, from random weights, planned for 1000 M env steps.
+- **What:** **v46** (`blind_g1_bins_ycb`, branch `exp/g1-revo2`, seated G1, Revo 2 Touch hand, one A100 on the cluster, since 2 January
+  15:59): v43 with v45's 11 bins, from random weights, planned for 1000 M env steps.
+- **Why:** the same change that helped on the UR10e, on the second robot.
+- **Prediction (not a result):** above v43's 35 % from search starts in training at 400 M env steps.
+- **Measured so far at 81 M env steps** (v43 at the same step in brackets): in training 15 % (18 %) from search starts and 50 % (47 %) from
+  near starts; too early to judge.
 - **Stopped, stays so:** **v43** (`blind_g1_feel_then_grip_ycb`, branch `exp/g1-revo2`, seated G1, Revo 2 Touch hand). Ended at
   640 M of 1000 M env steps on 1 January 05:56 by a full disk on the cluster; saved at 598 M. In training at 600 M 39 % from search
   starts and 62 % from near starts (v38 46 % from search starts; predicted over 45 %). Tests at 300 M: 24 % from search starts (71 of 300)
@@ -65,6 +61,8 @@ Proposed, each waits for the user's decision:
 
 | What | Why |
 |---|---|
+| v45 continued from 403 M to 1000 M env steps | it was still improving when it paused |
+| v47: v45 with three reward changes: search pay returns 1 s after an object is lost, no pay for staying near an object, more pay for a tighter grip (10 to 30) | of 300 test searches, 99 touch the object but never lift it |
 | G1: objects at least 10 cm from the edge, a limit on lift height and arm push | v38 pushes objects off and lifts too high; needed before the real robot; v43 already makes falling off costly |
 | First contact-feeling task: one hand searches a wire held at both ends for the bare copper | the user's scenario, Ideas tab; needs finer fingertip sensing in simulation |
 
@@ -110,8 +108,8 @@ page's Reports tab.
 <!-- runs:begin (generated from docs/report/runs.yaml) -->
 | Version | Name | Date | Reward | Physics | Env steps | Status | Outcome |
 |---|---|---|---|---|---|---|---|
-| v46 | matcher - Unitree G1, actions in bins ★ | 2027-01-02 | new_point, new_object, lift, reach, new_cell, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 0.3 M | running |  |
-| v45 | matcher - v42 with actions in bins ★ | 2027-01-02 | new_point, new_object, lift, reach, new_cell, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 309.6 M | running |  |
+| v46 | matcher - Unitree G1, actions in bins ★ | 2027-01-02 | new_point, new_object, lift, reach, new_cell, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 80.7 M | running |  |
+| v45 | matcher - v42 with actions in bins ★ | 2027-01-02 | new_point, new_object, lift, reach, new_cell, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 403.2 M | stopped | Clearly better than v42, so choosing actions from bins is kept. Test success rate at 403 M env steps from search starts 36 % (107 of 300; v42: 21 %), from near starts 84 % (253 of 300), with several objects from search starts 64 % (41 of 64; v42: 36 %). In training 50 % and 82 % (v42: 26 % and 62 %; v29: 59 % and 86 %). Paused as planned; it was still improving. |
 | v44 | matcher - v42 with smoother exploration ★ | 2026-12-31 | new_point, new_object, lift, reach, new_cell, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 403.2 M | stopped | Much worse than v42. Test success rate at 403 M env steps from search starts 3 % (10 of 300; v42: 21 %), from near starts 59 % (177 of 300). In training 4 % and 51 % (v42: 26 % and 62 %). The learning broke down: with this noise the updates became too large even at the lowest learning rate, and from about 150 M on most were cut off after one of four passes. So it does not show whether smoother exploration helps. Stopped as planned at 403 M on 1 January 05:10. |
 | v43 | matcher - Unitree G1, feels first, then grips ★ | 2026-12-30 | new_point, new_object, lift, reach, new_cell, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 604.2 M | stopped | Stopped by a full disk on the cluster on 1 January 05:56, at 640 M of 1000 M env steps; saved at 598 M, left there by the user's decision; v46 takes its place. In training 39 % from search starts and 62 % from near starts at 600 M, rising only 1 point in the last 100 M (v38 at 600 M: 46 % from search starts). |
 | v42 | matcher - feels first, then grips ★ | 2026-12-30 | new_point, new_object, lift, reach, new_cell, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 612.4 M | stopped | Test success rate at 604 M env steps from search starts 31 % (93 of 300; v39 at its end 31 %), from near starts 70 % (210 of 300; v39: 67 %), with several objects from search starts 31 % (20 of 64; v39: 59 %). In training flat at 31 % from search starts since 550 M env steps (v39: 41 % at 600 M, v29: 82 %), so it was stopped at 612 M of 1000 M env steps on 31 December 15:02. The penalty for falling off the table did not work: 20 % of the training episodes end so. v44 tries smoother exploration. |
