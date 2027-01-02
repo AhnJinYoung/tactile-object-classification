@@ -46,8 +46,9 @@ _Updated after every change or finished experiment. Last update: 2027-01-02._
   15:59): v43 with v45's 11 bins, from random weights, planned for 1000 M env steps.
 - **Why:** the same change that helped on the UR10e, on the second robot.
 - **Prediction (not a result):** above v43's 35 % from search starts in training at 400 M env steps.
-- **Measured so far at 81 M env steps** (v43 at the same step in brackets): in training 15 % (18 %) from search starts and 50 % (47 %) from
-  near starts; too early to judge.
+- **Measured so far at 100 M env steps** (v43 at the same step in brackets): tests search start 16 % (49 of 300; v43 16 %), near start 48 %
+  (144 of 300; v43 48 %), several objects, search start 33 % (21 of 64; v43 33 %). Level with v43 so far; v45 pulled ahead of v42 after
+  about 120 M steps.
 - **Stopped, stays so:** **v43** (`blind_g1_feel_then_grip_ycb`, branch `exp/g1-revo2`, seated G1, Revo 2 Touch hand). Ended at
   640 M of 1000 M env steps on 1 January 05:56 by a full disk on the cluster; saved at 598 M. In training at 600 M 39 % from search
   starts and 62 % from near starts (v38 46 % from search starts; predicted over 45 %). Tests at 300 M: 24 % from search starts (71 of 300)
@@ -108,7 +109,7 @@ page's Reports tab.
 <!-- runs:begin (generated from docs/report/runs.yaml) -->
 | Version | Name | Date | Reward | Physics | Env steps | Status | Outcome |
 |---|---|---|---|---|---|---|---|
-| v46 | matcher - Unitree G1, actions in bins ★ | 2027-01-02 | new_point, new_object, lift, reach, new_cell, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 80.7 M | running |  |
+| v46 | matcher - Unitree G1, actions in bins ★ | 2027-01-02 | new_point, new_object, lift, reach, new_cell, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 113.8 M | running |  |
 | v45 | matcher - v42 with actions in bins ★ | 2027-01-02 | new_point, new_object, lift, reach, new_cell, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 403.2 M | stopped | Clearly better than v42, so choosing actions from bins is kept. Test success rate at 403 M env steps from search starts 36 % (107 of 300; v42: 21 %), from near starts 84 % (253 of 300), with several objects from search starts 64 % (41 of 64; v42: 36 %). In training 50 % and 82 % (v42: 26 % and 62 %; v29: 59 % and 86 %). Paused as planned; it was still improving. |
 | v44 | matcher - v42 with smoother exploration ★ | 2026-12-31 | new_point, new_object, lift, reach, new_cell, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 403.2 M | stopped | Much worse than v42. Test success rate at 403 M env steps from search starts 3 % (10 of 300; v42: 21 %), from near starts 59 % (177 of 300). In training 4 % and 51 % (v42: 26 % and 62 %). The learning broke down: with this noise the updates became too large even at the lowest learning rate, and from about 150 M on most were cut off after one of four passes. So it does not show whether smoother exploration helps. Stopped as planned at 403 M on 1 January 05:10. |
 | v43 | matcher - Unitree G1, feels first, then grips ★ | 2026-12-30 | new_point, new_object, lift, reach, new_cell, overforce | contacts stiff; arm force limit 40.0 N; staggered starts yes | 604.2 M | stopped | Stopped by a full disk on the cluster on 1 January 05:56, at 640 M of 1000 M env steps; saved at 598 M, left there by the user's decision; v46 takes its place. In training 39 % from search starts and 62 % from near starts at 600 M, rising only 1 point in the last 100 M (v38 at 600 M: 46 % from search starts). |
